@@ -18,6 +18,7 @@ export {
 export { remapCardIdsToDeckIndependent } from "./database/remapCardIds";
 export * from "./database/note-order";
 export * from "./database/added-columns";
+export * from "./database/review-totals";
 export * from "./database/profile-parsing";
 export * from "./database/sql-types";
 export {

@@ -30,11 +30,18 @@ import {
   toLocalDateString,
 } from "../utils/date-utils";
 import { yieldToUI } from "../utils/ui";
+import { localDayKeySQL, localDayOfKey } from "../utils/local-days";
+import {
+  REVIEW_TOTALS_STATE_SQL,
+  reviewTotalsReadSQL,
+  reviewTotalsSelect,
+  reviewTotalsState,
+  type SchemaEntry,
+} from "../database/review-totals";
 import type {
   DailyStatsRow,
   AnswerButtonStatsRow,
   PaceStatsRow,
-  ReviewTotalsRow,
   ForecastRow,
   CountResult,
   SqlJsValue,
@@ -170,17 +177,352 @@ function simulateDeckBacklog(
   return out;
 }
 
+/** The FROM clause and deck condition that read the review logs of a set of decks; both bind the deck ids once. */
+interface ReviewLogSource {
+  from: string;
+  inDecks: string;
+  /** Read card by card through the card index rather than in storage order. */
+  byCard: boolean;
+}
+
+interface CardShareRow {
+  chosen: number;
+  total: number;
+}
+
+/** A full read of the review logs pays off once the decks hold 1/4 of the cards or more. */
+const SCAN_SHARE_DENOMINATOR = 4;
+/** How long the overall statistics' pass can still serve the retention call that follows. */
+const PASS_REUSE_MS = 5_000;
+
+/** How far back an all-time activity count resolves offsets itself. */
+const ALL_TIME_DAY_KEYS_MS = 10 * 365 * 24 * 60 * 60 * 1000;
+/** How far past now the day keys' offsets reach, for clocks a little ahead. */
+const DAY_KEY_MARGIN_MS = 2 * 24 * 60 * 60 * 1000;
+
+/** The local-day key over reviewed_at for reviews since `from`. */
+function reviewDayKey(column: string, from: Date, now: Date): string {
+  return localDayKeySQL(column, from, new Date(now.getTime() + DAY_KEY_MARGIN_MS));
+}
+
+/** Rows summed into their local days, in day order (no day first, as SQL sorts NULL). */
+function foldDays<Row, Day>(rows: Row[], dayOf: (row: Row) => string | null, add: (day: Day | undefined, row: Row) => Day): Map<string, Day> {
+  const days = new Map<string | null, Day>();
+  for (const row of rows) {
+    const day = dayOf(row);
+    days.set(day, add(days.get(day), row));
+  }
+  const sorted = [...days.entries()].sort(([a], [b]) => (a === b ? 0 : a === null ? -1 : b === null ? 1 : a < b ? -1 : 1));
+  return new Map(sorted) as Map<string, Day>;
+}
+
+const RATING_KEYS = ["again", "hard", "good", "easy"] as const;
+
+function daysBefore(now: Date, days: number): Date {
+  const start = new Date(now);
+  start.setDate(start.getDate() - days);
+  return start;
+}
+
+/** The overview's answer-button and pace window; "all" has no start, anything unrecognised is 30 days. */
+interface OverviewPeriod {
+  days: number | null;
+  start: string;
+  end: string;
+}
+
+function overviewPeriod(timeframe: string, now: Date): OverviewPeriod {
+  const days = timeframe === "all" ? null : timeframe === "12months" ? 365 : timeframe === "3months" ? 90 : 30;
+  const start = new Date(days === null ? 0 : now.getTime() - days * 24 * 60 * 60 * 1000).toISOString();
+  return { days, start, end: now.toISOString() };
+}
+
+function addDaily(
+  sum: DailyStatsSum | undefined,
+  row: { reviews: number; total_time_ms: number | null; new_cards: number; learning_cards: number; review_cards: number },
+  correct: number
+): DailyStatsSum {
+  return {
+    count: (sum?.count ?? 0) + (row.reviews || 0),
+    timeMs: (sum?.timeMs ?? 0) + (row.total_time_ms || 0),
+    newCards: (sum?.newCards ?? 0) + (row.new_cards || 0),
+    learningCards: (sum?.learningCards ?? 0) + (row.learning_cards || 0),
+    reviewCards: (sum?.reviewCards ?? 0) + (row.review_cards || 0),
+    correct: (sum?.correct ?? 0) + correct,
+  };
+}
+
+function dailyDetails(sums: Map<string, DailyStatsSum>): Map<string, DailyDetail> {
+  const details = new Map<string, DailyDetail>();
+  for (const [date, sum] of sums) {
+    details.set(date, {
+      count: sum.count,
+      totalTimeSeconds: sum.timeMs / 1000,
+      newCards: sum.newCards,
+      learningCards: sum.learningCards,
+      reviewCards: sum.reviewCards,
+      correctRate: sum.count > 0 ? (sum.correct / sum.count) * 100 : 0,
+    });
+  }
+  return details;
+}
+
+function emptyStatistics(): Statistics {
+  return {
+    dailyStats: [],
+    cardStats: { new: 0, review: 0, mature: 0, total: 0 },
+    reviewStats: { totalReviews: 0, totalTimeMs: 0 },
+    answerButtons: { again: 0, hard: 0, good: 0, easy: 0 },
+    retentionRate: 0,
+    intervals: [],
+    forecast: [],
+    averagePace: 0,
+    totalReviewTime: 0,
+  };
+}
+
+interface DailyDetail {
+  count: number;
+  totalTimeSeconds: number;
+  newCards: number;
+  learningCards: number;
+  reviewCards: number;
+  correctRate: number;
+}
+
+/** The overview's parts that read review logs. */
+interface ReviewYear {
+  daily: Map<string, DailyDetail>;
+  answers: RatingCounts;
+  pace: { averagePace: number; totalTime: number };
+}
+
+/** Where each window starts (the period also ends), in ms. */
+interface WindowStarts {
+  daily: number;
+  periodStart: number;
+  periodEnd: number;
+  rating: number;
+  activity: number;
+}
+
+/** Which windows a stretch of reviews falls in. */
+interface WindowFlags {
+  daily: boolean;
+  period: boolean;
+  rating: boolean;
+  activity: boolean;
+}
+
+/** Part of one local day inside the same windows, as ISO bounds [lo, hi). */
+interface WindowSegment {
+  day: string;
+  lo: string;
+  hi: string;
+  flags: WindowFlags;
+}
+
+/** What one stretch of reviews adds to each part of the screen. */
+interface WindowPart extends WindowFlags {
+  day: string | null;
+  reviews: number;
+  timeMs: number;
+  paced: number;
+  pacedMs: number;
+  newCards: number;
+  learningCards: number;
+  reviewCards: number;
+  ratings: [number, number, number, number];
+  labels: RatingCounts;
+}
+
+/** Local days from `from` to `until`, cut wherever a window starts and just after the period ends. */
+function windowSegments(starts: WindowStarts, from: number, until: number): WindowSegment[] {
+  const cuts = new Set<number>([from, until]);
+  for (const cut of [starts.daily, starts.periodStart, starts.periodEnd + 1, starts.rating, starts.activity]) {
+    if (cut > from && cut < until) cuts.add(cut);
+  }
+  const midnight = new Date(from);
+  midnight.setHours(0, 0, 0, 0);
+  for (;;) {
+    midnight.setDate(midnight.getDate() + 1);
+    midnight.setHours(0, 0, 0, 0);
+    if (midnight.getTime() >= until) break;
+    cuts.add(midnight.getTime());
+  }
+  const sorted = [...cuts].sort((a, b) => a - b);
+  return sorted.slice(0, -1).map((lo, i) => ({
+    day: toLocalDateString(new Date(lo)),
+    lo: new Date(lo).toISOString(),
+    hi: new Date(sorted[i + 1]).toISOString(),
+    flags: {
+      daily: lo >= starts.daily,
+      period: lo >= starts.periodStart && lo <= starts.periodEnd,
+      rating: lo >= starts.rating,
+      activity: lo >= starts.activity,
+    },
+  }));
+}
+
+/** The screen's review-log parts from every stretch's sums. */
+function screenWindows(parts: WindowPart[]): { year: ReviewYear; byRating: Map<string, RatingCounts>; activity: Map<string, number> } {
+  const daily = dailyDetails(
+    foldDays(
+      parts.filter((part) => part.daily),
+      (part) => part.day,
+      (sum: DailyStatsSum | undefined, part) =>
+        addDaily(
+          sum,
+          {
+            reviews: part.reviews,
+            total_time_ms: part.timeMs,
+            new_cards: part.newCards,
+            learning_cards: part.learningCards,
+            review_cards: part.reviewCards,
+          },
+          part.ratings[2] + part.ratings[3]
+        )
+    )
+  );
+  const answers = { again: 0, hard: 0, good: 0, easy: 0 };
+  let paced = 0;
+  let pacedMs = 0;
+  for (const part of parts) {
+    if (!part.period) continue;
+    for (const label of RATING_KEYS) answers[label] += part.labels[label];
+    paced += part.paced;
+    pacedMs += part.pacedMs;
+  }
+  const byRating = foldDays(
+    parts.filter((part) => part.rating),
+    (part) => part.day,
+    (counts: RatingCounts | undefined, part) => {
+      const sum = counts ?? { again: 0, hard: 0, good: 0, easy: 0 };
+      RATING_KEYS.forEach((label, i) => (sum[label] += part.ratings[i]));
+      return sum;
+    }
+  );
+  const activity = foldDays(
+    parts.filter((part) => part.activity),
+    (part) => part.day,
+    (count: number | undefined, part) => (count ?? 0) + part.reviews
+  );
+  const pace = { averagePace: paced > 0 ? pacedMs / 1000 / paced : 0, totalTime: pacedMs / 1000 };
+  return { year: { daily, answers, pace }, byRating, activity };
+}
+
+interface ReviewWindowRow {
+  day_key: string | null;
+  rating: number;
+  rating_label: string;
+  in_daily: number;
+  in_period: number;
+  in_rating: number;
+  in_activity: number;
+  reviews: number;
+  total_time_ms: number | null;
+  paced: number;
+  paced_ms: number | null;
+  new_cards: number;
+  learning_cards: number;
+  review_cards: number;
+}
+
+export interface RatingCounts {
+  again: number;
+  hard: number;
+  good: number;
+  easy: number;
+}
+
+export interface StatisticsScreen {
+  overall: Statistics;
+  byRating: Map<string, RatingCounts>;
+  retention: TrueRetentionStats;
+  activity: Map<string, number>;
+}
+
+interface RetentionRate {
+  passed: number;
+  total: number;
+  rate: number;
+}
+
+export interface TrueRetentionStats {
+  young: RetentionRate;
+  mature: RetentionRate;
+  all: RetentionRate;
+}
+
+interface ReviewPass {
+  totalReviews: number;
+  totalTimeMs: number;
+  retention: TrueRetentionStats;
+}
+
+interface DailyStatsSum {
+  count: number;
+  timeMs: number;
+  newCards: number;
+  learningCards: number;
+  reviewCards: number;
+  correct: number;
+}
+
+interface StudyTimeRow {
+  total_ms: number;
+  month_ms: number;
+  week_ms: number;
+}
+
+interface ReviewPassRow {
+  reviews: number;
+  time_ms: number;
+  young_total: number;
+  young_passed: number;
+  mature_total: number;
+  mature_passed: number;
+}
+
 export class StatisticsService {
   private db: IDatabaseService;
   private settings: DecksSettings;
   private fsrs: FSRS;
   private logger: ILogger;
+  /** The pass the overall statistics just made, which the retention call of the same load takes once. */
+  private passForRetention: { key: string; at: number; pass: Promise<ReviewPass> } | null = null;
 
   constructor(db: IDatabaseService, settings: DecksSettings, logger?: ILogger) {
     this.db = db;
     this.settings = settings;
     this.fsrs = new FSRS({ requestRetention: 0.9, profile: "STANDARD" });
     this.logger = logger ?? { debug: () => {}, error: () => {} };
+  }
+
+  /**
+   * Review logs of the given decks: read in storage order when the decks hold a quarter of the cards or more,
+   * which a long history scans faster than it looks up card by card; card by card for a few decks.
+   */
+  private async logsOfDecks(deckIds: string[]): Promise<ReviewLogSource> {
+    const placeholders = deckIds.map(() => "?").join(",");
+    const [row] = await this.db.querySql<CardShareRow>(
+      `SELECT (SELECT COUNT(*) FROM flashcards WHERE deck_id IN (${placeholders})) AS chosen,
+              (SELECT COUNT(*) FROM flashcards) AS total`,
+      deckIds,
+      { asObject: true }
+    );
+    const scan = !!row && row.total > 0 && row.chosen * SCAN_SHARE_DENOMINATOR >= row.total;
+    return scan
+      ? {
+          from: "review_logs rl",
+          inDecks: `+rl.flashcard_id IN (SELECT id FROM flashcards WHERE deck_id IN (${placeholders}))`,
+          byCard: false,
+        }
+      : {
+          from: "review_logs rl JOIN flashcards f ON rl.flashcard_id = f.id",
+          inDecks: `f.deck_id IN (${placeholders})`,
+          byCard: true,
+        };
   }
 
   /**
@@ -192,114 +534,205 @@ export class StatisticsService {
     now: Date = new Date()
   ): Promise<Statistics> {
     try {
-      // "all" has no lower bound; anything unrecognised falls back to 30 days.
-      const daysAgo =
-        timeframe === "all"
-          ? null
-          : timeframe === "12months" ? 365 : timeframe === "3months" ? 90 : 30;
-      const startDate = new Date(
-        daysAgo === null ? 0 : now.getTime() - daysAgo * 24 * 60 * 60 * 1000
-      ).toISOString();
-      const endDate = now.toISOString();
-
+      const period = overviewPeriod(timeframe, now);
       this.logger.debug(
-        `[StatisticsService] Querying stats for timeframe: ${timeframe} (${daysAgo ?? "all"} days), deckIds: ${deckIds.length > 0 ? deckIds.join(",") : "all"}`
+        `[StatisticsService] Querying stats for timeframe: ${timeframe} (${period.days ?? "all"} days), deckIds: ${deckIds.length > 0 ? deckIds.join(",") : "all"}`
       );
-
-      // A year whatever the period: the activity summary's longest window is this year.
-      const dailyStatsData = await this.getReviewsByDateDetailed(365, deckIds, now);
-
-      // Get card stats (new, review, mature counts)
-      const cardCounts = await this.getCardCountsByMaturity(deckIds);
-
-      // Get answer button stats
-      const answerButtonStats = await this.getAnswerButtonStatsForPeriod(
-        startDate,
-        endDate,
-        deckIds
-      );
-
-      // Get interval distribution
-      const intervalData = await this.getIntervalDistribution(deckIds);
-
-      // Get pace stats
-      const paceData = await this.getPaceStatsForPeriod(
-        startDate,
-        endDate,
-        deckIds
-      );
-
-      // Get forecast data (next 30 days)
-      const forecastData = await this.getForecastDueCards(30, deckIds, now);
-
-      // Calculate retention rate from answer buttons
-      const totalReviewsInPeriod =
-        answerButtonStats.again +
-        answerButtonStats.hard +
-        answerButtonStats.good +
-        answerButtonStats.easy;
-      const correctReviews =
-        answerButtonStats.hard +
-        answerButtonStats.good +
-        answerButtonStats.easy;
-      const retentionRate =
-        totalReviewsInPeriod > 0
-          ? (correctReviews / totalReviewsInPeriod) * 100
-          : 0;
-
-      // All time, not just the period.
-      const { totalReviews: totalReviewsAllTime, totalTimeMs } =
-        await this.getReviewTotals(deckIds);
-
-      return {
-        dailyStats: Array.from(dailyStatsData.entries()).map(
-          ([date, stats]) => ({
-            date,
-            reviews: stats.count,
-            timeSpent: stats.totalTimeSeconds,
-            newCards: stats.newCards,
-            learningCards: stats.learningCards,
-            reviewCards: stats.reviewCards,
-            correctRate: stats.correctRate,
-          })
-        ),
-        cardStats: {
-          new: cardCounts.new,
-          review: cardCounts.young,
-          mature: cardCounts.mature,
-          total: cardCounts.new + cardCounts.young + cardCounts.mature,
+      return await this.overallFrom(
+        {
+          // A year whatever the period: the activity summary's longest window is this year.
+          daily: await this.getReviewsByDateDetailed(365, deckIds, now),
+          answers: await this.getAnswerButtonStatsForPeriod(period.start, period.end, deckIds),
+          pace: await this.getPaceStatsForPeriod(period.start, period.end, deckIds),
         },
-        reviewStats: {
-          totalReviews: totalReviewsAllTime,
-          totalTimeMs,
-        },
-        answerButtons: answerButtonStats,
-        retentionRate,
-        intervals: Array.from(intervalData.entries()).map(
-          ([interval, count]) => ({
-            interval,
-            count,
-          })
-        ),
-        forecast: forecastData,
-        averagePace: paceData.averagePace,
-        totalReviewTime: paceData.totalTime,
-      };
+        deckIds,
+        now
+      );
     } catch (error) {
       this.logger.error("Failed to get overall statistics:", error);
-      // Return empty stats on error
-      return {
-        dailyStats: [],
-        cardStats: { new: 0, review: 0, mature: 0, total: 0 },
-        reviewStats: { totalReviews: 0, totalTimeMs: 0 },
-        answerButtons: { again: 0, hard: 0, good: 0, easy: 0 },
-        retentionRate: 0,
-        intervals: [],
-        forecast: [],
-        averagePace: 0,
-        totalReviewTime: 0,
-      };
+      return emptyStatistics();
     }
+  }
+
+  /** The overview from its review windows, with the card-side parts read here. */
+  private async overallFrom(year: ReviewYear, deckIds: string[], now: Date): Promise<Statistics> {
+    const cardCounts = await this.getCardCountsByMaturity(deckIds);
+    const intervalData = await this.getIntervalDistribution(deckIds);
+    const forecastData = await this.getForecastDueCards(30, deckIds, now);
+    const { again, hard, good, easy } = year.answers;
+    const inPeriod = again + hard + good + easy;
+    const retentionRate = inPeriod > 0 ? ((hard + good + easy) / inPeriod) * 100 : 0;
+    // All time, not just the period.
+    const { totalReviews, totalTimeMs } = await this.getReviewTotals(deckIds);
+    return {
+      dailyStats: Array.from(year.daily.entries()).map(([date, stats]) => ({
+        date,
+        reviews: stats.count,
+        timeSpent: stats.totalTimeSeconds,
+        newCards: stats.newCards,
+        learningCards: stats.learningCards,
+        reviewCards: stats.reviewCards,
+        correctRate: stats.correctRate,
+      })),
+      cardStats: {
+        new: cardCounts.new,
+        review: cardCounts.young,
+        mature: cardCounts.mature,
+        total: cardCounts.new + cardCounts.young + cardCounts.mature,
+      },
+      reviewStats: { totalReviews, totalTimeMs },
+      answerButtons: year.answers,
+      retentionRate,
+      intervals: Array.from(intervalData.entries()).map(([interval, count]) => ({ interval, count })),
+      forecast: forecastData,
+      averagePace: year.pace.averagePace,
+      totalReviewTime: year.pace.totalTime,
+    };
+  }
+
+  /**
+   * The overview, ratings by day, true retention and activity, as the separate calls give them, reading the
+   * reviews of all their windows in one pass; a window reaching back to the first review takes the separate calls.
+   */
+  async getStatisticsScreen(
+    deckIds: string[],
+    timeframe: string,
+    ratingDays: number,
+    activityDays: number,
+    now: Date = new Date()
+  ): Promise<StatisticsScreen> {
+    const period = overviewPeriod(timeframe, now);
+    if (period.days !== null && ratingDays > 0 && activityDays > 0) {
+      try {
+        const windows = await this.readReviewWindows(deckIds, period, ratingDays, activityDays, now);
+        const overall = await this.overallFrom(windows.year, deckIds, now);
+        const retention = await this.getTrueRetentionStats(deckIds);
+        return { overall, byRating: windows.byRating, retention, activity: windows.activity };
+      } catch (error) {
+        this.logger.error("Failed to read the statistics windows together; reading them one by one:", error);
+      }
+    }
+    const overall = await this.getOverallStatistics(deckIds, timeframe, now);
+    const byRating = await this.getReviewsByDateAndRating(ratingDays, deckIds, now);
+    const retention = await this.getTrueRetentionStats(deckIds);
+    const activity = await this.getReviewCountsByDate(activityDays, deckIds, now);
+    return { overall, byRating, retention, activity };
+  }
+
+  /**
+   * The reviews of every window from the earliest start, read once: each local day, cut at every window's start, is
+   * summed through the date index; later or non-UTC reviews, and decks read card by card, are grouped by day key.
+   */
+  private async readReviewWindows(
+    deckIds: string[],
+    period: OverviewPeriod,
+    ratingDays: number,
+    activityDays: number,
+    now: Date
+  ): Promise<{ year: ReviewYear; byRating: Map<string, RatingCounts>; activity: Map<string, number> }> {
+    const starts: WindowStarts = {
+      daily: daysBefore(now, 365).getTime(),
+      periodStart: Date.parse(period.start),
+      periodEnd: Date.parse(period.end),
+      rating: daysBefore(now, ratingDays).getTime(),
+      activity: daysBefore(now, activityDays).getTime(),
+    };
+    const earliest = Math.min(starts.daily, starts.periodStart, starts.rating, starts.activity);
+    const until = now.getTime() + DAY_KEY_MARGIN_MS;
+    const logs = deckIds.length === 0 ? null : await this.logsOfDecks(deckIds);
+    const parts: WindowPart[] = [];
+    let grouped = `rl.reviewed_at >= '${new Date(earliest).toISOString()}'`;
+    if (!logs?.byCard) {
+      parts.push(...(await this.readWindowSegments(windowSegments(starts, earliest, until), logs, deckIds)));
+      grouped += ` AND (rl.reviewed_at >= '${new Date(until).toISOString()}' OR substr(rl.reviewed_at, -1) <> 'Z')`;
+    }
+    parts.push(...(await this.readGroupedWindows(starts, new Date(earliest), now, logs, deckIds, grouped)));
+    return screenWindows(parts.filter((part) => part.reviews > 0));
+  }
+
+  private async readWindowSegments(segments: WindowSegment[], logs: ReviewLogSource | null, deckIds: string[]): Promise<WindowPart[]> {
+    if (segments.length === 0) return [];
+    const values = segments.map((segment, i) => `(${i}, '${segment.lo}', '${segment.hi}')`).join(", ");
+    const sql = `
+      WITH seg(i, lo, hi) AS (VALUES ${values})
+      SELECT seg.i AS i, (
+        SELECT json_array(
+          COUNT(*), SUM(rl.time_elapsed_ms),
+          COUNT(CASE WHEN rl.time_elapsed_ms > 0 THEN 1 END), SUM(CASE WHEN rl.time_elapsed_ms > 0 THEN rl.time_elapsed_ms END),
+          SUM(CASE WHEN rl.old_repetitions = 0 THEN 1 ELSE 0 END),
+          SUM(CASE WHEN rl.old_repetitions > 0 AND rl.old_repetitions < 3 THEN 1 ELSE 0 END),
+          SUM(CASE WHEN rl.old_repetitions >= 3 THEN 1 ELSE 0 END),
+          SUM(rl.rating = 1), SUM(rl.rating = 2), SUM(rl.rating = 3), SUM(rl.rating = 4),
+          SUM(rl.rating_label = 'again'), SUM(rl.rating_label = 'hard'), SUM(rl.rating_label = 'good'), SUM(rl.rating_label = 'easy'))
+        FROM ${logs ? logs.from : "review_logs rl"}
+        WHERE rl.reviewed_at >= seg.lo AND rl.reviewed_at < seg.hi AND substr(rl.reviewed_at, -1) = 'Z'${logs ? ` AND ${logs.inDecks}` : ""}
+      ) AS sums
+      FROM seg`;
+    const rows = await this.db.querySql<{ i: number; sums: string }>(sql, deckIds, { asObject: true });
+    return rows.map(({ i, sums }) => {
+      const [reviews, timeMs, paced, pacedMs, newCards, learningCards, reviewCards, r1, r2, r3, r4, again, hard, good, easy] = (
+        JSON.parse(sums) as (number | null)[]
+      ).map((value) => value ?? 0);
+      return {
+        ...segments[i].flags,
+        day: segments[i].day,
+        reviews, timeMs, paced, pacedMs, newCards, learningCards, reviewCards,
+        ratings: [r1, r2, r3, r4],
+        labels: { again, hard, good, easy },
+      };
+    });
+  }
+
+  private async readGroupedWindows(
+    starts: WindowStarts,
+    from: Date,
+    now: Date,
+    logs: ReviewLogSource | null,
+    deckIds: string[],
+    where: string
+  ): Promise<WindowPart[]> {
+    const day = reviewDayKey("rl.reviewed_at", from, now);
+    const iso = (at: number) => new Date(at).toISOString();
+    const sql = `
+      SELECT ${day} AS day_key, rl.rating, rl.rating_label,
+        rl.reviewed_at >= ? AS in_daily,
+        (rl.reviewed_at >= ? AND rl.reviewed_at <= ?) AS in_period,
+        rl.reviewed_at >= ? AS in_rating,
+        rl.reviewed_at >= ? AS in_activity,
+        COUNT(*) AS reviews,
+        SUM(rl.time_elapsed_ms) AS total_time_ms,
+        COUNT(CASE WHEN rl.time_elapsed_ms > 0 THEN 1 END) AS paced,
+        SUM(CASE WHEN rl.time_elapsed_ms > 0 THEN rl.time_elapsed_ms END) AS paced_ms,
+        SUM(CASE WHEN rl.old_repetitions = 0 THEN 1 ELSE 0 END) AS new_cards,
+        SUM(CASE WHEN rl.old_repetitions > 0 AND rl.old_repetitions < 3 THEN 1 ELSE 0 END) AS learning_cards,
+        SUM(CASE WHEN rl.old_repetitions >= 3 THEN 1 ELSE 0 END) AS review_cards
+      FROM ${logs ? logs.from : "review_logs rl"}
+      WHERE ${logs ? `${logs.inDecks} AND ` : ""}${where}
+      GROUP BY day_key, rl.rating, rl.rating_label, in_daily, in_period, in_rating, in_activity`;
+    const params = [iso(starts.daily), iso(starts.periodStart), iso(starts.periodEnd), iso(starts.rating), iso(starts.activity), ...deckIds];
+    const rows = await this.db.querySql<ReviewWindowRow>(sql, params, { asObject: true });
+    return rows.map((row) => {
+      const ratings: [number, number, number, number] = [0, 0, 0, 0];
+      if (row.rating >= 1 && row.rating <= 4) ratings[row.rating - 1] = row.reviews;
+      const labels = { again: 0, hard: 0, good: 0, easy: 0 };
+      if (row.rating_label in labels) labels[row.rating_label as keyof RatingCounts] = row.reviews;
+      return {
+        day: localDayOfKey(row.day_key),
+        daily: !!row.in_daily,
+        period: !!row.in_period,
+        rating: !!row.in_rating,
+        activity: !!row.in_activity,
+        reviews: row.reviews,
+        timeMs: row.total_time_ms || 0,
+        paced: row.paced,
+        pacedMs: row.paced_ms || 0,
+        newCards: row.new_cards,
+        learningCards: row.learning_cards,
+        reviewCards: row.review_cards,
+        ratings,
+        labels,
+      };
+    });
   }
 
   /**
@@ -309,57 +742,36 @@ export class StatisticsService {
     days: number,
     deckIds: string[] = [],
     now: Date = new Date()
-  ): Promise<
-    Map<
-      string,
-      {
-        count: number;
-        totalTimeSeconds: number;
-        newCards: number;
-        learningCards: number;
-        reviewCards: number;
-        correctRate: number;
-      }
-    >
-  > {
-    const startDate = new Date(now);
-    startDate.setDate(startDate.getDate() - days);
+  ): Promise<Map<string, DailyDetail>> {
+    const startDate = daysBefore(now, days);
+    const day = reviewDayKey("rl.reviewed_at", startDate, now);
+    const columns = `
+          ${day} as day_key,
+          COUNT(*) as reviews,
+          SUM(rl.time_elapsed_ms) as total_time_ms,
+          SUM(CASE WHEN rl.old_repetitions = 0 THEN 1 ELSE 0 END) as new_cards,
+          SUM(CASE WHEN rl.old_repetitions > 0 AND rl.old_repetitions < 3 THEN 1 ELSE 0 END) as learning_cards,
+          SUM(CASE WHEN rl.old_repetitions >= 3 THEN 1 ELSE 0 END) as review_cards,
+          SUM(CASE WHEN rl.rating >= 3 THEN 1 ELSE 0 END) as correct`;
 
     let sql: string;
     let params: (string | number | null)[];
 
     if (deckIds.length === 0) {
       sql = `
-        SELECT
-          ${getLocalDateSQL("rl.reviewed_at")} as date,
-          COUNT(*) as reviews,
-          SUM(rl.time_elapsed_ms / 1000.0) as total_time_seconds,
-          SUM(CASE WHEN rl.old_repetitions = 0 THEN 1 ELSE 0 END) as new_cards,
-          SUM(CASE WHEN rl.old_repetitions > 0 AND rl.old_repetitions < 3 THEN 1 ELSE 0 END) as learning_cards,
-          SUM(CASE WHEN rl.old_repetitions >= 3 THEN 1 ELSE 0 END) as review_cards,
-          AVG(CASE WHEN rl.rating >= 3 THEN 1.0 ELSE 0.0 END) as correct_rate
+        SELECT ${columns}
         FROM review_logs rl
         WHERE rl.reviewed_at >= ?
-        GROUP BY ${getLocalDateSQL("rl.reviewed_at")}
-        ORDER BY date
+        GROUP BY day_key
       `;
       params = [startDate.toISOString()];
     } else {
-      const placeholders = deckIds.map(() => "?").join(",");
+      const logs = await this.logsOfDecks(deckIds);
       sql = `
-        SELECT
-          ${getLocalDateSQL("rl.reviewed_at")} as date,
-          COUNT(*) as reviews,
-          SUM(rl.time_elapsed_ms / 1000.0) as total_time_seconds,
-          SUM(CASE WHEN rl.old_repetitions = 0 THEN 1 ELSE 0 END) as new_cards,
-          SUM(CASE WHEN rl.old_repetitions > 0 AND rl.old_repetitions < 3 THEN 1 ELSE 0 END) as learning_cards,
-          SUM(CASE WHEN rl.old_repetitions >= 3 THEN 1 ELSE 0 END) as review_cards,
-          AVG(CASE WHEN rl.rating >= 3 THEN 1.0 ELSE 0.0 END) as correct_rate
-        FROM review_logs rl
-        JOIN flashcards f ON rl.flashcard_id = f.id
-        WHERE f.deck_id IN (${placeholders}) AND rl.reviewed_at >= ?
-        GROUP BY ${getLocalDateSQL("rl.reviewed_at")}
-        ORDER BY date
+        SELECT ${columns}
+        FROM ${logs.from}
+        WHERE ${logs.inDecks} AND rl.reviewed_at >= ?
+        GROUP BY day_key
       `;
       params = [...deckIds, startDate.toISOString()];
     }
@@ -367,20 +779,9 @@ export class StatisticsService {
     const results = await this.db.querySql<DailyStatsRow>(sql, params, {
       asObject: true,
     });
-    const stats = new Map();
-
-    results.forEach((row) => {
-      stats.set(row.date, {
-        count: row.reviews || 0,
-        totalTimeSeconds: row.total_time_seconds || 0,
-        newCards: row.new_cards || 0,
-        learningCards: row.learning_cards || 0,
-        reviewCards: row.review_cards || 0,
-        correctRate: (row.correct_rate || 0) * 100,
-      });
-    });
-
-    return stats;
+    return dailyDetails(
+      foldDays(results, (row) => localDayOfKey(row.day_key), (sum: DailyStatsSum | undefined, row) => addDaily(sum, row, row.correct || 0))
+    );
   }
 
   /**
@@ -403,12 +804,11 @@ export class StatisticsService {
       `;
       params = [startDate, endDate];
     } else {
-      const placeholders = deckIds.map(() => "?").join(",");
+      const logs = await this.logsOfDecks(deckIds);
       sql = `
         SELECT rl.rating_label, COUNT(*) as count
-        FROM review_logs rl
-        JOIN flashcards f ON rl.flashcard_id = f.id
-        WHERE rl.reviewed_at >= ? AND rl.reviewed_at <= ? AND f.deck_id IN (${placeholders})
+        FROM ${logs.from}
+        WHERE rl.reviewed_at >= ? AND rl.reviewed_at <= ? AND ${logs.inDecks}
         GROUP BY rl.rating_label
       `;
       params = [startDate, endDate, ...deckIds];
@@ -463,17 +863,16 @@ export class StatisticsService {
       `;
       params = [startDate, endDate];
     } else {
-      const placeholders = deckIds.map(() => "?").join(",");
+      const logs = await this.logsOfDecks(deckIds);
       sql = `
         SELECT
           AVG(rl.time_elapsed_ms / 1000.0) as avg_pace,
           SUM(rl.time_elapsed_ms / 1000.0) as total_time
-        FROM review_logs rl
-        JOIN flashcards f ON rl.flashcard_id = f.id
+        FROM ${logs.from}
         WHERE rl.reviewed_at >= ? AND rl.reviewed_at <= ?
           AND rl.time_elapsed_ms IS NOT NULL
           AND rl.time_elapsed_ms > 0
-          AND f.deck_id IN (${placeholders})
+          AND ${logs.inDecks}
       `;
       params = [startDate, endDate, ...deckIds];
     }
@@ -627,44 +1026,44 @@ export class StatisticsService {
    */
   async getReviewCountsByDate(
     days: number,
-    deckIds: string[] = []
+    deckIds: string[] = [],
+    now: Date = new Date()
   ): Promise<Map<string, number>> {
-    const startDate = new Date();
-    startDate.setDate(startDate.getDate() - days);
+    const startDate = daysBefore(now, days);
     // days <= 0 means all time, so the heatmap can reach older (e.g. migrated) reviews.
     const allTime = days <= 0;
 
     let sql: string;
     let params: (string | number | null)[];
 
+    // All time reaches back further than the key's offsets need to; older reviews go through 'localtime'.
+    const day = reviewDayKey("rl.reviewed_at", allTime ? new Date(now.getTime() - ALL_TIME_DAY_KEYS_MS) : startDate, now);
+
     if (deckIds.length === 0) {
       sql = `
-        SELECT ${getLocalDateSQL("reviewed_at")} as date, COUNT(*) as count
-        FROM review_logs
-        ${allTime ? "" : "WHERE reviewed_at >= ?"}
-        GROUP BY ${getLocalDateSQL("reviewed_at")}
+        SELECT ${day} as day_key, COUNT(*) as count
+        FROM review_logs rl
+        ${allTime ? "" : "WHERE rl.reviewed_at >= ?"}
+        GROUP BY day_key
       `;
       params = allTime ? [] : [startDate.toISOString()];
     } else {
-      const placeholders = deckIds.map(() => "?").join(",");
+      const logs = await this.logsOfDecks(deckIds);
       sql = `
-        SELECT ${getLocalDateSQL("rl.reviewed_at")} as date, COUNT(*) as count
-        FROM review_logs rl
-        JOIN flashcards f ON rl.flashcard_id = f.id
-        WHERE f.deck_id IN (${placeholders})${allTime ? "" : " AND rl.reviewed_at >= ?"}
-        GROUP BY ${getLocalDateSQL("rl.reviewed_at")}
+        SELECT ${day} as day_key, COUNT(*) as count
+        FROM ${logs.from}
+        WHERE ${logs.inDecks}${allTime ? "" : " AND rl.reviewed_at >= ?"}
+        GROUP BY day_key
       `;
       params = allTime ? [...deckIds] : [...deckIds, startDate.toISOString()];
     }
 
     const results = await this.db.querySql(sql, params);
-    const counts: Map<string, number> = new Map<string, number>();
-
-    results.forEach((row: SqlJsValue[]) => {
-      const date = row[0] as string;
-      const count = row[1] as number;
-      counts.set(date, count);
-    });
+    const counts = foldDays(
+      results,
+      (row: SqlJsValue[]) => localDayOfKey(row[0] as string | null),
+      (sum: number | undefined, row: SqlJsValue[]) => (sum ?? 0) + (row[1] as number)
+    );
 
     return counts;
   }
@@ -733,73 +1132,52 @@ export class StatisticsService {
    */
   async getReviewsByDateAndRating(
     days: number,
-    deckIds: string[] = []
-  ): Promise<
-    Map<string, { again: number; hard: number; good: number; easy: number }>
-  > {
-    const startDate = new Date();
-    startDate.setDate(startDate.getDate() - days);
+    deckIds: string[] = [],
+    now: Date = new Date()
+  ): Promise<Map<string, RatingCounts>> {
+    const startDate = daysBefore(now, days);
 
     let sql: string;
     let params: (string | number | null)[];
 
+    const day = reviewDayKey("rl.reviewed_at", startDate, now);
+
     if (deckIds.length === 0) {
       sql = `
         SELECT
-          ${getLocalDateSQL("reviewed_at")} as date,
-          rating,
-          COUNT(*) as count
-        FROM review_logs
-        WHERE reviewed_at >= ?
-        GROUP BY ${getLocalDateSQL("reviewed_at")}, rating
-      `;
-      params = [startDate.toISOString()];
-    } else {
-      const placeholders = deckIds.map(() => "?").join(",");
-      sql = `
-        SELECT
-          ${getLocalDateSQL("rl.reviewed_at")} as date,
+          ${day} as day_key,
           rl.rating,
           COUNT(*) as count
         FROM review_logs rl
-        JOIN flashcards f ON rl.flashcard_id = f.id
-        WHERE f.deck_id IN (${placeholders}) AND rl.reviewed_at >= ?
-        GROUP BY ${getLocalDateSQL("rl.reviewed_at")}, rl.rating
+        WHERE rl.reviewed_at >= ?
+        GROUP BY day_key, rl.rating
+      `;
+      params = [startDate.toISOString()];
+    } else {
+      const logs = await this.logsOfDecks(deckIds);
+      sql = `
+        SELECT
+          ${day} as day_key,
+          rl.rating,
+          COUNT(*) as count
+        FROM ${logs.from}
+        WHERE ${logs.inDecks} AND rl.reviewed_at >= ?
+        GROUP BY day_key, rl.rating
       `;
       params = [...deckIds, startDate.toISOString()];
     }
 
     const results = await this.db.querySql(sql, params);
-    const dateGroups = new Map<
-      string,
-      { again: number; hard: number; good: number; easy: number }
-    >();
-
-    results.forEach((row: SqlJsValue[]) => {
-      const date = row[0] as string;
-      const rating = row[1] as number;
-      const count = row[2] as number;
-
-      if (!dateGroups.has(date)) {
-        dateGroups.set(date, { again: 0, hard: 0, good: 0, easy: 0 });
+    const dateGroups = foldDays(
+      results,
+      (row: SqlJsValue[]) => localDayOfKey(row[0] as string | null),
+      (group: RatingCounts | undefined, row: SqlJsValue[]) => {
+        const sum = group ?? { again: 0, hard: 0, good: 0, easy: 0 };
+        const rating = RATING_KEYS[(row[1] as number) - 1];
+        if (rating) sum[rating] += row[2] as number;
+        return sum;
       }
-
-      const group = dateGroups.get(date)!;
-      switch (rating) {
-        case 1:
-          group.again = count;
-          break;
-        case 2:
-          group.hard = count;
-          break;
-        case 3:
-          group.good = count;
-          break;
-        case 4:
-          group.easy = count;
-          break;
-      }
-    });
+    );
 
     return dateGroups;
   }
@@ -821,14 +1199,13 @@ export class StatisticsService {
       `;
       params = [];
     } else {
-      const placeholders = deckIds.map(() => "?").join(",");
+      const logs = await this.logsOfDecks(deckIds);
       sql = `
         SELECT
           ${getLocalHourSQL("rl.reviewed_at")} as hour,
           COUNT(*) as count
-        FROM review_logs rl
-        JOIN flashcards f ON rl.flashcard_id = f.id
-        WHERE f.deck_id IN (${placeholders})
+        FROM ${logs.from}
+        WHERE ${logs.inDecks}
         GROUP BY hour
       `;
       params = [...deckIds];
@@ -867,15 +1244,14 @@ export class StatisticsService {
       `;
       params = [];
     } else {
-      const placeholders = deckIds.map(() => "?").join(",");
+      const logs = await this.logsOfDecks(deckIds);
       sql = `
         SELECT
           ${getLocalHourSQL("rl.reviewed_at")} as hour,
           COUNT(*) as total,
           SUM(CASE WHEN rl.rating >= 3 THEN 1 ELSE 0 END) as passed
-        FROM review_logs rl
-        JOIN flashcards f ON rl.flashcard_id = f.id
-        WHERE f.deck_id IN (${placeholders})
+        FROM ${logs.from}
+        WHERE ${logs.inDecks}
         GROUP BY hour
       `;
       params = [...deckIds];
@@ -1181,7 +1557,7 @@ export class StatisticsService {
       `;
       params = [];
     } else {
-      const placeholders = deckIds.map(() => "?").join(",");
+      const logs = await this.logsOfDecks(deckIds);
       sql = `
         SELECT
           CASE
@@ -1197,9 +1573,8 @@ export class StatisticsService {
             ELSE '90-100%'
           END as bucket,
           COUNT(*) as count
-        FROM review_logs rl
-        JOIN flashcards f ON rl.flashcard_id = f.id
-        WHERE f.deck_id IN (${placeholders})
+        FROM ${logs.from}
+        WHERE ${logs.inDecks}
           AND rl.retrievability IS NOT NULL AND rl.retrievability >= 0
         GROUP BY bucket
       `;
@@ -1221,123 +1596,65 @@ export class StatisticsService {
   /**
    * Get true retention statistics - database aggregation
    */
-  async getTrueRetentionStats(deckIds: string[] = []): Promise<{
-    young: { passed: number; total: number; rate: number };
-    mature: { passed: number; total: number; rate: number };
-    all: { passed: number; total: number; rate: number };
-  }> {
-    const MATURITY_THRESHOLD = MATURE_STABILITY_DAYS;
-    const MIN_INTERVAL = 1440; // 1 day in minutes
-
-    let sql: string;
-    let params: (string | number | null)[];
-
-    if (deckIds.length === 0) {
-      sql = `
-        SELECT
-          CASE
-            WHEN old_stability < ? THEN 'young'
-            ELSE 'mature'
-          END as maturity_type,
-          COUNT(*) as total,
-          SUM(CASE WHEN rating >= 3 THEN 1 ELSE 0 END) as passed
-        FROM review_logs
-        WHERE (old_interval_minutes > ? OR (old_state = 'new' AND new_state = 'review' AND new_interval_minutes > ?))
-        GROUP BY maturity_type
-      `;
-      params = [MATURITY_THRESHOLD, MIN_INTERVAL, MIN_INTERVAL];
-    } else {
-      const placeholders = deckIds.map(() => "?").join(",");
-      sql = `
-        SELECT
-          CASE
-            WHEN rl.old_stability < ? THEN 'young'
-            ELSE 'mature'
-          END as maturity_type,
-          COUNT(*) as total,
-          SUM(CASE WHEN rl.rating >= 3 THEN 1 ELSE 0 END) as passed
-        FROM review_logs rl
-        JOIN flashcards f ON rl.flashcard_id = f.id
-        WHERE f.deck_id IN (${placeholders})
-          AND (rl.old_interval_minutes > ? OR (rl.old_state = 'new' AND rl.new_state = 'review' AND rl.new_interval_minutes > ?))
-        GROUP BY maturity_type
-      `;
-      params = [MATURITY_THRESHOLD, ...deckIds, MIN_INTERVAL, MIN_INTERVAL];
-    }
-
-    const results = await this.db.querySql(sql, params);
-
-    const stats = {
-      young: { passed: 0, total: 0, rate: 0 },
-      mature: { passed: 0, total: 0, rate: 0 },
-      all: { passed: 0, total: 0, rate: 0 },
-    };
-
-    let allPassed = 0;
-    let allTotal = 0;
-
-    results.forEach((row: SqlJsValue[]) => {
-      const maturityType = row[0] as string;
-      const total = row[1] as number;
-      const passed = row[2] as number;
-      const rate = total > 0 ? (passed / total) * 100 : 0;
-
-      if (maturityType === "young") {
-        stats.young = { passed, total, rate };
-      } else if (maturityType === "mature") {
-        stats.mature = { passed, total, rate };
-      }
-
-      allPassed += passed;
-      allTotal += total;
-    });
-
-    stats.all = {
-      passed: allPassed,
-      total: allTotal,
-      rate: allTotal > 0 ? (allPassed / allTotal) * 100 : 0,
-    };
-
-    return stats;
-  }
-
-  /**
-   * Get flashcards for charts filtered by deck IDs
-   */
-  async getFlashcardsForChart(deckIds: string[] = []): Promise<Flashcard[]> {
-    if (deckIds.length === 0) {
-      return await this.db.getAllFlashcards();
-    } else if (deckIds.length === 1) {
-      return await this.db.getFlashcardsByDeck(deckIds[0]);
-    } else {
-      // Load multiple decks in parallel
-      const deckPromises = deckIds.map((deckId) =>
-        this.db.getFlashcardsByDeck(deckId)
-      );
-      const deckResults = await Promise.all(deckPromises);
-      return deckResults.flat();
-    }
+  async getTrueRetentionStats(deckIds: string[] = []): Promise<TrueRetentionStats> {
+    const key = deckIds.join("\n");
+    const made = this.passForRetention;
+    this.passForRetention = null;
+    const pass = made && made.key === key && Date.now() - made.at < PASS_REUSE_MS ? made.pass : this.readReviewPass(deckIds);
+    return (await pass).retention;
   }
 
   /** Every review's count and time, summed in SQL; no deck ids means every log, as getAllReviewLogs. */
   private async getReviewTotals(
     deckIds: string[]
   ): Promise<{ totalReviews: number; totalTimeMs: number }> {
-    const sql =
-      deckIds.length === 0
-        ? `SELECT COUNT(*) AS total_reviews, COALESCE(SUM(time_elapsed_ms), 0) AS total_time_ms
-           FROM review_logs`
-        : `SELECT COUNT(*) AS total_reviews, COALESCE(SUM(rl.time_elapsed_ms), 0) AS total_time_ms
-           FROM review_logs rl
-           JOIN flashcards f ON rl.flashcard_id = f.id
-           WHERE f.deck_id IN (${deckIds.map(() => "?").join(",")})`;
-    const [row] = await this.db.querySql<ReviewTotalsRow>(sql, deckIds, {
-      asObject: true,
-    });
+    // Totals and true retention share one pass over the review logs; the retention call that follows takes it.
+    const pass = this.readReviewPass(deckIds);
+    this.passForRetention = { key: deckIds.join("\n"), at: Date.now(), pass };
+    const { totalReviews, totalTimeMs } = await pass;
+    return { totalReviews, totalTimeMs };
+  }
+
+  private async readReviewPass(deckIds: string[]): Promise<ReviewPass> {
+    const row = (await this.readKeptTotals(deckIds)) ?? (await this.sumReviewLogs(deckIds));
+    const rate = (passed: number, total: number) => ({ passed, total, rate: total > 0 ? (passed / total) * 100 : 0 });
+    const youngTotal = row?.young_total ?? 0;
+    const youngPassed = row?.young_passed ?? 0;
+    const matureTotal = row?.mature_total ?? 0;
+    const maturePassed = row?.mature_passed ?? 0;
     return {
-      totalReviews: row?.total_reviews ?? 0,
-      totalTimeMs: row?.total_time_ms ?? 0,
+      totalReviews: row?.reviews ?? 0,
+      totalTimeMs: row?.time_ms ?? 0,
+      retention: {
+        young: rate(youngPassed, youngTotal),
+        mature: rate(maturePassed, matureTotal),
+        all: rate(youngPassed + maturePassed, youngTotal + matureTotal),
+      },
     };
+  }
+
+  /** The per-card totals the database keeps as reviews come and go; null where they aren't kept or are a later version's. */
+  private async readKeptTotals(deckIds: string[]): Promise<ReviewPassRow | null> {
+    if (!(await this.keptTotalsCurrent())) return null;
+    const [row] = await this.db.querySql<ReviewPassRow>(reviewTotalsReadSQL(deckIds.length), deckIds, { asObject: true });
+    return row ?? null;
+  }
+
+  private async keptTotalsCurrent(): Promise<boolean> {
+    try {
+      const entries = await this.db.querySql<SchemaEntry>(REVIEW_TOTALS_STATE_SQL, [], { asObject: true });
+      return reviewTotalsState(entries) === "current";
+    } catch (error) {
+      this.logger.debug("[StatisticsService] Kept review totals unreadable; summing the logs instead:", error);
+      return false;
+    }
+  }
+
+  private async sumReviewLogs(deckIds: string[]): Promise<ReviewPassRow | undefined> {
+    const logs = deckIds.length === 0 ? null : await this.logsOfDecks(deckIds);
+    const sql = `SELECT ${reviewTotalsSelect("rl")} FROM ${logs ? logs.from : "review_logs rl"}${logs ? ` WHERE ${logs.inDecks}` : ""}`;
+    const [row] = await this.db.querySql<ReviewPassRow>(sql, deckIds, { asObject: true });
+    return row;
   }
 
   /**
@@ -2628,6 +2945,39 @@ export class StatisticsService {
   /**
    * Get study statistics (total and past month hours)
    */
+  /** The all-time total from the kept totals, the month and week from the logs since a month ago; null without them. */
+  private async readStudyTimeFromTotals(monthAgo: Date, weekAgo: Date): Promise<StudyTimeRow | null> {
+    if (!(await this.keptTotalsCurrent())) return null;
+    const [all] = await this.db.querySql<{ total_ms: number }>(
+      "SELECT COALESCE(SUM(time_ms), 0) AS total_ms FROM review_totals",
+      [],
+      { asObject: true }
+    );
+    const [recent] = await this.db.querySql<{ month_ms: number; week_ms: number }>(
+      `SELECT COALESCE(SUM(time_elapsed_ms), 0) AS month_ms,
+              COALESCE(SUM(CASE WHEN reviewed_at >= ? THEN time_elapsed_ms ELSE 0 END), 0) AS week_ms
+       FROM review_logs WHERE reviewed_at >= ?`,
+      [weekAgo.toISOString(), monthAgo.toISOString()],
+      { asObject: true }
+    );
+    return { total_ms: all?.total_ms ?? 0, month_ms: recent?.month_ms ?? 0, week_ms: recent?.week_ms ?? 0 };
+  }
+
+  private async sumStudyTime(monthAgo: Date, weekAgo: Date): Promise<StudyTimeRow> {
+    // Summed in SQL rather than loading every review log; reviewed_at is ISO text.
+    const sql = `
+      SELECT
+        COALESCE(SUM(time_elapsed_ms), 0) AS total_ms,
+        COALESCE(SUM(CASE WHEN reviewed_at >= ? THEN time_elapsed_ms ELSE 0 END), 0) AS month_ms,
+        COALESCE(SUM(CASE WHEN reviewed_at >= ? THEN time_elapsed_ms ELSE 0 END), 0) AS week_ms
+      FROM review_logs
+    `;
+    const rows = await this.db.querySql<StudyTimeRow>(sql, [monthAgo.toISOString(), weekAgo.toISOString()], {
+      asObject: true,
+    });
+    return rows[0] ?? { total_ms: 0, month_ms: 0, week_ms: 0 };
+  }
+
   async getStudyStats(): Promise<{
     totalHours: number;
     pastMonthHours: number;
@@ -2638,22 +2988,8 @@ export class StatisticsService {
     const oneWeekAgo = new Date();
     oneWeekAgo.setDate(oneWeekAgo.getDate() - 7);
 
-    // Summed in SQL rather than loading every review log; reviewed_at is ISO text.
-    const sql = `
-      SELECT
-        COALESCE(SUM(time_elapsed_ms), 0) AS total_ms,
-        COALESCE(SUM(CASE WHEN reviewed_at >= ? THEN time_elapsed_ms ELSE 0 END), 0) AS month_ms,
-        COALESCE(SUM(CASE WHEN reviewed_at >= ? THEN time_elapsed_ms ELSE 0 END), 0) AS week_ms
-      FROM review_logs
-    `;
-    const rows = await this.db.querySql<{
-      total_ms: number;
-      month_ms: number;
-      week_ms: number;
-    }>(sql, [oneMonthAgo.toISOString(), oneWeekAgo.toISOString()], {
-      asObject: true,
-    });
-    const r = rows[0] ?? { total_ms: 0, month_ms: 0, week_ms: 0 };
+    const r =
+      (await this.readStudyTimeFromTotals(oneMonthAgo, oneWeekAgo)) ?? (await this.sumStudyTime(oneMonthAgo, oneWeekAgo));
     const HOUR_MS = 1000 * 60 * 60;
     return {
       totalHours: (r.total_ms || 0) / HOUR_MS,

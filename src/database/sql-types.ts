@@ -92,13 +92,13 @@ export interface ReviewSessionRow {
 
 // Statistics query results
 export interface DailyStatsRow {
-  date: string;
+  day_key: string | null;
   reviews: number;
-  total_time_seconds: number;
+  total_time_ms: number | null;
   new_cards: number;
   learning_cards: number;
   review_cards: number;
-  correct_rate: number;
+  correct: number;
 }
 
 export interface CardStatsRow {
