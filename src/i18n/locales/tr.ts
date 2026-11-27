@@ -105,6 +105,15 @@ export const tr: Translations = {
     cta: "App Store’dan indirin",
     playCta: "Google Play’den indirin",
   },
+  largeDatabase: {
+    title: "Bu veritabanı telefonda açılamayacak kadar büyük",
+    body: "Decks tekrarlarını {size} boyutunda bir veritabanında saklar. Telefonlardaki Obsidian bu boyutta bir veritabanını güvenilir şekilde yükleyemez, bu yüzden Decks onu burada açmadı. Hiçbir şey değiştirilmedi.",
+    appBody: "DecksMD uygulaması her boyuttaki veritabanını açar ve aynı kasayla çalışır. Tekrarların bilgisayarınla uyumlu kalır.",
+    openAnyway: "Yine de aç",
+    openAnywayNote: "Obsidian yükleme sırasında kapanabilir. Decks okuyamadığı bir veritabanını asla değiştirmez.",
+    notice: "Decks: bu veritabanı ({size}) telefonda açılamayacak kadar büyük, bu yüzden açılmadı. Onu bu kasada açan DecksMD uygulaması için Decks panelini aç.",
+    unreadable: "Decks veritabanını okuyamadı, bu yüzden açmadı ve dosyayı olduğu gibi bıraktı. Tekrar denemek için Obsidian'ı yeniden başlat. ({reason})",
+  },
   pro: {
     heading: "DecksMD Pro",
     body: "API anahtarı kurmadan notlarınızdan, PDF'lerinizden ve taranmış slaytlarınızdan kart oluşturun. Ücretsiz deneyin — Decks'teki diğer her şey ücretsiz kalır.",

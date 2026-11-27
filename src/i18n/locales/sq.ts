@@ -105,6 +105,15 @@ export const sq: Translations = {
     cta: "Shkarkoje në App Store",
     playCta: "Shkarkoje në Google Play",
   },
+  largeDatabase: {
+    title: "Kjo bazë të dhënash është shumë e madhe për t’u hapur në telefon",
+    body: "Decks i ruan përsëritjet e tua në një bazë të dhënash prej {size}. Obsidian në telefon nuk mund të ngarkojë me siguri një bazë të dhënash kaq të madhe, ndaj Decks nuk e hapi këtu. Asgjë nuk u ndryshua.",
+    appBody: "Aplikacioni DecksMD hap baza të dhënash të çdo madhësie dhe punon me të njëjtin Vault. Përsëritjet e tua mbeten në përputhje me kompjuterin.",
+    openAnyway: "Hape gjithsesi",
+    openAnywayNote: "Obsidian mund të mbyllet gjatë ngarkimit. Decks nuk zëvendëson kurrë një bazë të dhënash që nuk mundi ta lexonte.",
+    notice: "Decks: kjo bazë të dhënash ({size}) është shumë e madhe për t’u hapur në telefon, ndaj nuk u hap. Hap panelin Decks për aplikacionin DecksMD, që e hap në këtë Vault.",
+    unreadable: "Decks nuk mundi ta lexonte bazën e vet të të dhënave, ndaj nuk e hapi dhe e la skedarin siç ishte. Rinise Obsidian për të provuar përsëri. ({reason})",
+  },
   pro: {
     heading: "DecksMD Pro",
     body: "Krijo karta nga shënimet, PDF-të dhe sllajdet e skanuara pa konfiguruar një çelës API. Provoje falas — gjithçka tjetër në Decks mbetet falas.",

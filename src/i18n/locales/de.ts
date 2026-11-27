@@ -105,6 +105,15 @@ export const de: Translations = {
     cta: "Laden im App Store",
     playCta: "Jetzt bei Google Play",
   },
+  largeDatabase: {
+    title: "Diese Datenbank ist zu groß, um sie auf einem Handy zu öffnen",
+    body: "Decks speichert deine Wiederholungen in einer Datenbank von {size}. Obsidian kann auf Handys eine so große Datenbank nicht zuverlässig laden, deshalb hat Decks sie hier nicht geöffnet. Nichts wurde geändert.",
+    appBody: "Die DecksMD-App öffnet Datenbanken jeder Größe und arbeitet mit genau diesem Vault. Deine Wiederholungen bleiben mit deinem Computer abgeglichen.",
+    openAnyway: "Trotzdem öffnen",
+    openAnywayNote: "Obsidian kann sich beim Laden schließen. Decks ersetzt nie eine Datenbank, die es nicht lesen konnte.",
+    notice: "Decks: Diese Datenbank ({size}) ist zu groß, um sie auf einem Handy zu öffnen, daher wurde sie nicht geöffnet. Im Decks-Bereich findest du die DecksMD-App, die sie mit diesem Vault öffnet.",
+    unreadable: "Decks konnte seine Datenbank nicht lesen, hat sie daher nicht geöffnet und die Datei unverändert gelassen. Starte Obsidian neu, um es erneut zu versuchen. ({reason})",
+  },
   pro: {
     heading: "DecksMD Pro",
     body: "Erstelle Karteikarten aus deinen Notizen, PDFs und gescannten Folien, ohne einen API-Schlüssel einzurichten. Kostenlos testen — alles andere in Decks bleibt kostenlos.",

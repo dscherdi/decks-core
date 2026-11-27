@@ -103,6 +103,15 @@ export const en = {
     cta: "Download on the App Store",
     playCta: "Get it on Google Play",
   },
+  largeDatabase: {
+    title: "This database is too large to open on a phone",
+    body: "Decks keeps your reviews in a {size} database. Obsidian on phones can't load a database this size reliably, so Decks has not opened it here. Nothing was changed.",
+    appBody: "The DecksMD app opens databases of any size and works with this same vault. Your reviews stay in step with your computer.",
+    openAnyway: "Open it anyway",
+    openAnywayNote: "Obsidian may close while it loads. Decks never replaces a database it could not read.",
+    notice: "Decks: this database ({size}) is too large to open on a phone, so it was not opened. Open the Decks panel for the DecksMD app, which opens it on this vault.",
+    unreadable: "Decks could not read its database, so it did not open it and left the file as it is. Restart Obsidian to try again. ({reason})",
+  },
   pro: {
     heading: "DecksMD Pro",
     body: "Generate flashcards from your notes, PDFs and scanned slides without setting up an API key. Free to try — everything else in Decks stays free.",

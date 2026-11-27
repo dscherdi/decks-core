@@ -105,6 +105,15 @@ export const es: Translations = {
     cta: "Descargar en el App Store",
     playCta: "Disponible en Google Play",
   },
+  largeDatabase: {
+    title: "Esta base de datos es demasiado grande para abrirla en un teléfono",
+    body: "Decks guarda tus repasos en una base de datos de {size}. Obsidian en teléfonos no puede cargar de forma fiable una base de datos de este tamaño, así que Decks no la ha abierto aquí. No se ha cambiado nada.",
+    appBody: "La app DecksMD abre bases de datos de cualquier tamaño y funciona con este mismo vault. Tus repasos se mantienen al día con tu ordenador.",
+    openAnyway: "Abrirla de todos modos",
+    openAnywayNote: "Obsidian puede cerrarse mientras carga. Decks nunca sustituye una base de datos que no pudo leer.",
+    notice: "Decks: esta base de datos ({size}) es demasiado grande para abrirla en un teléfono, así que no se ha abierto. Abre el panel de Decks para ver la app DecksMD, que la abre en este vault.",
+    unreadable: "Decks no pudo leer su base de datos, así que no la abrió y dejó el archivo tal cual. Reinicia Obsidian para intentarlo de nuevo. ({reason})",
+  },
   pro: {
     heading: "DecksMD Pro",
     body: "Genera tarjetas a partir de tus notas, PDF y diapositivas escaneadas sin configurar una clave de API. Pruébalo gratis: todo lo demás en Decks sigue siendo gratuito.",

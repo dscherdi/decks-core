@@ -105,6 +105,15 @@ export const ja: Translations = {
     cta: "App Store からダウンロード",
     playCta: "Google Play で手に入れよう",
   },
+  largeDatabase: {
+    title: "このデータベースはスマートフォンで開くには大きすぎます",
+    body: "Decks は復習の記録を {size} のデータベースに保存しています。スマートフォンの Obsidian ではこのサイズのデータベースを確実に読み込めないため、Decks はここでは開いていません。何も変更されていません。",
+    appBody: "DecksMD アプリはどんなサイズのデータベースも開くことができ、この同じ Vault で動作します。復習の記録はパソコンと同期されたままです。",
+    openAnyway: "それでも開く",
+    openAnywayNote: "読み込み中に Obsidian が終了することがあります。Decks は読み込めなかったデータベースを置き換えることはありません。",
+    notice: "Decks: このデータベース（{size}）はスマートフォンで開くには大きすぎるため、開きませんでした。Decks パネルから、この Vault でデータベースを開ける DecksMD アプリを確認できます。",
+    unreadable: "Decks はデータベースを読み込めなかったため、開かずにファイルをそのままにしました。Obsidian を再起動して再試行してください。（{reason}）",
+  },
   pro: {
     heading: "DecksMD Pro",
     body: "APIキーを設定しなくても、ノートやPDF、スキャンしたスライドからフラッシュカードを生成できます。無料でお試し——Decksのその他の機能は引き続き無料です。",

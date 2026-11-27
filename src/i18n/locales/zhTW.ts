@@ -105,6 +105,15 @@ export const zhTW: Translations = {
     cta: "從 App Store 下載",
     playCta: "從 Google Play 下載",
   },
+  largeDatabase: {
+    title: "此資料庫太大，無法在手機上開啟",
+    body: "Decks 將你的複習紀錄儲存在一個 {size} 的資料庫中。手機上的 Obsidian 無法可靠地載入這麼大的資料庫，因此 Decks 沒有在這裡開啟它。沒有做任何變更。",
+    appBody: "DecksMD 應用程式可以開啟任何大小的資料庫，並使用同一個儲存庫。你的複習紀錄會與電腦保持同步。",
+    openAnyway: "仍然開啟",
+    openAnywayNote: "載入時 Obsidian 可能會關閉。Decks 絕不會取代它無法讀取的資料庫。",
+    notice: "Decks：此資料庫（{size}）太大，無法在手機上開啟，因此未開啟。開啟 Decks 面板取得 DecksMD 應用程式，它可以在此儲存庫中開啟該資料庫。",
+    unreadable: "Decks 無法讀取其資料庫，因此沒有開啟它，並保留檔案原樣。請重新啟動 Obsidian 再試。（{reason}）",
+  },
   pro: {
     heading: "DecksMD Pro",
     body: "無需設定 API 金鑰，即可從筆記、PDF 與掃描的投影片產生卡片。免費試用——Decks 的其他功能仍然免費。",

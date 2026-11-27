@@ -105,6 +105,15 @@ export const zh: Translations = {
     cta: "从 App Store 下载",
     playCta: "从 Google Play 下载",
   },
+  largeDatabase: {
+    title: "此数据库太大，无法在手机上打开",
+    body: "Decks 将你的复习记录保存在一个 {size} 的数据库中。手机上的 Obsidian 无法可靠地加载这么大的数据库，因此 Decks 没有在这里打开它。没有做任何更改。",
+    appBody: "DecksMD 应用可以打开任意大小的数据库，并使用同一个 Vault。你的复习记录会与电脑保持同步。",
+    openAnyway: "仍然打开",
+    openAnywayNote: "加载时 Obsidian 可能会关闭。Decks 绝不会替换它无法读取的数据库。",
+    notice: "Decks：此数据库（{size}）太大，无法在手机上打开，因此未打开。打开 Decks 面板获取 DecksMD 应用，它可以在此 Vault 中打开该数据库。",
+    unreadable: "Decks 无法读取其数据库，因此没有打开它，并保留文件原样。请重启 Obsidian 再试。（{reason}）",
+  },
   pro: {
     heading: "DecksMD Pro",
     body: "无需配置 API 密钥，即可从笔记、PDF 和扫描的幻灯片生成卡片。免费试用——Decks 的其他功能仍然免费。",
