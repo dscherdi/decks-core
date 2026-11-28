@@ -2220,6 +2220,8 @@ export const en = {
       tagName: "Canvas deck tag",
       tagNameDesc: "Tag applied to every discovered canvas deck. Used for grouping in the Tags view and for profile mapping. Defaults to #decks/canvas.",
       tagNamePlaceholder: "#decks/canvas",
+      spatialCards: "Spatial cards",
+      spatialCardsDesc: "Make a card from every edge between two text nodes. Turn off to use edges only for your map: every node is then read for the standard formats, connected or not.",
     },
 
     ui: {

@@ -35,6 +35,8 @@ export interface DecksSettings {
   canvasDecks: {
     folderPath: string;
     tagName: string;
+    // Cards from edges between text nodes (spatial cards); absent means on.
+    spatialCards?: boolean;
   };
 
   // UI Settings
@@ -122,6 +124,7 @@ export const DEFAULT_SETTINGS: DecksSettings = {
   canvasDecks: {
     folderPath: "", // Default: canvas scanning disabled
     tagName: "#decks/canvas",
+    spatialCards: true,
   },
 
   ui: {

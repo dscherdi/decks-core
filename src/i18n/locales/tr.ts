@@ -2316,6 +2316,8 @@ export const tr: Translations = {
       tagNameDesc:
         "Bulunan her canvas destesine uygulanan etiket. Etiketler görünümünde gruplama ve profil eşleştirme için kullanılır. Varsayılan: #decks/canvas.",
       tagNamePlaceholder: "#decks/canvas",
+      spatialCards: "Uzamsal kartlar",
+      spatialCardsDesc: "İki metin düğümü arasındaki her bağlantıdan bir kart oluştur. Bağlantıları yalnızca haritan için kullanmak istersen kapat: o zaman her düğüm, bağlı olsun ya da olmasın, standart biçimlerle okunur.",
     },
 
     ui: {

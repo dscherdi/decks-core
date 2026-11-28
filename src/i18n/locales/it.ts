@@ -2308,6 +2308,8 @@ export const it: Translations = {
       tagNameDesc:
         "Tag applicato a ogni mazzo canvas rilevato. Usato per il raggruppamento nella vista Tag e per la mappatura dei profili. Predefinito: #decks/canvas.",
       tagNamePlaceholder: "#decks/canvas",
+      spatialCards: "Carte spaziali",
+      spatialCardsDesc: "Crea una carta da ogni collegamento tra due nodi di testo. Disattiva per usare i collegamenti solo per la tua mappa: ogni nodo viene allora letto con i formati abituali, collegato o no.",
     },
 
     ui: {

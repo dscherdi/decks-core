@@ -2283,6 +2283,8 @@ export const ja: Translations = {
       tagNameDesc:
         "検出されたすべての Canvas デッキに付与されるタグ。タグビューでのグループ化およびプロファイルのマッピングに使用されます。既定値: #decks/canvas。",
       tagNamePlaceholder: "#decks/canvas",
+      spatialCards: "空間カード",
+      spatialCardsDesc: "2 つのテキストノードをつなぐ線ごとにカードを作ります。線をマップのためだけに使うにはオフにします。その場合、つながっているかどうかに関係なく、各ノードは通常の形式で読み取られます。",
     },
 
     ui: {
