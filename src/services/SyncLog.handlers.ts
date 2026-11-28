@@ -18,6 +18,7 @@
 import type { IDatabaseService } from "../database/DatabaseService.interface";
 import type { ILogger as Logger } from "../database/DatabaseService.interface";
 import type { SyncLogEntry } from "./SyncLog.types";
+import { SQL_QUERIES } from "../database/schemas";
 import { REMOVE_DIRECTORY_CONTENT_SQL, UPSERT_DIRECTORY_PROFILE_SETTINGS_SQL } from "./directory/DirectoryStore";
 import { isDirectoryProfileId } from "./directory/profiles";
 import { normalizeProfile } from "../algorithm/fsrs-weights";
@@ -652,6 +653,7 @@ async function handleCustomDeckUpsert(
 ): Promise<void> {
   if (entry.o !== "custom_deck_upsert") return;
   const p = entry.p;
+  await db.executeSql(SQL_QUERIES.RELEASE_DELETED_CUSTOM_DECK_NAME, [p.name, p.id]);
   await db.executeSql(
     `INSERT INTO custom_decks (id, name, deck_type, filter_definition, last_reviewed, created, modified, deleted_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, NULL)
