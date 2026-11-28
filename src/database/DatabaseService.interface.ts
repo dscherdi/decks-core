@@ -356,7 +356,8 @@ export interface IDatabaseService {
   createCustomDeck(
     name: string,
     deckType?: CustomDeckType,
-    filterDefinition?: string | null
+    filterDefinition?: string | null,
+    id?: string
   ): Promise<string>;
   getCustomDeckById(id: string): Promise<CustomDeck | null>;
   getCustomDeckByName(name: string): Promise<CustomDeck | null>;

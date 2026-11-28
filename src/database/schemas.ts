@@ -2033,10 +2033,28 @@ export const SQL_QUERIES = {
   `,
 
   // Custom deck operations
+  // A deleted deck with the same id is revived as the new deck.
   INSERT_CUSTOM_DECK: `
     INSERT INTO custom_decks (id, name, deck_type, filter_definition, last_reviewed, created, modified)
     VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      name = excluded.name,
+      deck_type = excluded.deck_type,
+      filter_definition = excluded.filter_definition,
+      last_reviewed = excluded.last_reviewed,
+      created = excluded.created,
+      modified = excluded.modified,
+      deleted_at = NULL
+    WHERE custom_decks.deleted_at IS NOT NULL
   `,
+
+  // Deleted decks keep their row, so they give up the unique name for a live one.
+  RELEASE_DELETED_CUSTOM_DECK_NAME: `
+    UPDATE custom_decks SET name = id
+    WHERE name = ? AND deleted_at IS NOT NULL AND id <> ?
+  `,
+
+  IS_CUSTOM_DECK_ID_LIVE: `SELECT 1 FROM custom_decks WHERE id = ? AND deleted_at IS NULL`,
 
   GET_CUSTOM_DECK_BY_ID: `SELECT * FROM custom_decks WHERE id = ? AND deleted_at IS NULL`,
 

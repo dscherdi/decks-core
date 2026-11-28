@@ -1,10 +1,13 @@
 import type {
   CustomDeck,
   CustomDeckGroup,
+  CustomDeckType,
   DeckStats,
   FilterDefinition,
 } from "../database/types";
 import type { IDatabaseService } from "../database/DatabaseService.interface";
+import { SQL_QUERIES } from "../database/schemas";
+import { generateCustomDeckId } from "../utils/hash";
 import { compileFilter, type FilterCompileOptions } from "./FilterEngine";
 
 export class CustomDeckService {
@@ -17,30 +20,39 @@ export class CustomDeckService {
   }
 
   async createCustomDeck(name: string): Promise<CustomDeck> {
-    const existing = await this.db.getCustomDeckByName(name);
-    if (existing) {
-      throw new Error(`A custom deck named "${name}" already exists`);
-    }
-    const id = await this.db.createCustomDeck(name);
-    const deck = await this.db.getCustomDeckById(id);
-    if (!deck) {
-      throw new Error("Failed to create custom deck");
-    }
-    return deck;
+    return this.create(name, 'manual', null);
   }
 
   async createFilterDeck(name: string, filterDefinition: FilterDefinition): Promise<CustomDeck> {
+    return this.create(name, 'filter', JSON.stringify(filterDefinition));
+  }
+
+  private async create(
+    name: string,
+    deckType: CustomDeckType,
+    filterDefinition: string | null,
+  ): Promise<CustomDeck> {
     const existing = await this.db.getCustomDeckByName(name);
     if (existing) {
       throw new Error(`A custom deck named "${name}" already exists`);
     }
-    const filterJson = JSON.stringify(filterDefinition);
-    const id = await this.db.createCustomDeck(name, 'filter', filterJson);
-    const deck = await this.db.getCustomDeckById(id);
-    if (!deck) {
-      throw new Error("Failed to create filter deck");
+    const id = await this.newDeckId(name);
+    await this.db.executeSql(SQL_QUERIES.RELEASE_DELETED_CUSTOM_DECK_NAME, [name, id]);
+    const createdId = await this.db.createCustomDeck(name, deckType, filterDefinition, id);
+    const deck = await this.db.getCustomDeckById(createdId);
+    if (!deck || deck.name !== name) {
+      throw new Error(`Failed to create ${deckType === 'filter' ? 'filter' : 'custom'} deck`);
     }
+    // A revived deleted deck starts without its old cards.
+    if (deckType === 'manual') await this.db.removeAllCardsFromCustomDeck(createdId);
     return deck;
+  }
+
+  // The name's hash, unless a renamed deck still holds that id.
+  private async newDeckId(name: string): Promise<string> {
+    const id = generateCustomDeckId(name);
+    const live = await this.db.querySql(SQL_QUERIES.IS_CUSTOM_DECK_ID_LIVE, [id]);
+    return live.length > 0 ? generateCustomDeckId(`${name}\u0000${new Date().toISOString()}`) : id;
   }
 
   async updateFilter(id: string, filterDefinition: FilterDefinition): Promise<void> {
@@ -74,6 +86,7 @@ export class CustomDeckService {
     if (existing && existing.id !== id) {
       throw new Error(`A custom deck named "${newName}" already exists`);
     }
+    await this.db.executeSql(SQL_QUERIES.RELEASE_DELETED_CUSTOM_DECK_NAME, [newName, id]);
     await this.db.updateCustomDeck(id, { name: newName });
   }
 
