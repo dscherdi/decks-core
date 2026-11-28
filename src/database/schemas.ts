@@ -1723,6 +1723,16 @@ export const SQL_QUERIES = {
 
   DELETE_FLASHCARDS_BY_FILE: `DELETE FROM flashcards WHERE source_file = ?`,
 
+  SET_DECK_CARD_SOURCE_PATH: `UPDATE flashcards SET source_file = ? WHERE deck_id = ? AND source_file IS NOT ?`,
+
+  // Points every note deck's cards at the deck's current path.
+  REPAIR_CARD_SOURCE_PATHS: `
+    UPDATE flashcards
+    SET source_file = (SELECT d.filepath FROM decks d WHERE d.id = flashcards.deck_id)
+    WHERE deck_id IN (SELECT id FROM decks WHERE filepath NOT LIKE 'decks-directory:%')
+      AND source_file IS NOT (SELECT d.filepath FROM decks d WHERE d.id = flashcards.deck_id)
+  `,
+
   GET_NEW_CARDS_FOR_REVIEW: `
     SELECT * FROM flashcards
     WHERE deck_id = ? AND due_date <= ? AND state = 'new'
