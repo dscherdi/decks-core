@@ -16,6 +16,8 @@ import {
 import { occlusionV2HashInput, occlusionImageName } from "./occlusion/OcclusionV2";
 import { cardIdForKey, isIdKey, reverseBindingKey } from "../utils/anchors";
 import { identityOf, wideContentId, type IdentityFields } from "../utils/content-identity";
+import { isDirectoryDeckPath } from "./directory/ids";
+import { SQL_QUERIES } from "../database/schemas";
 
 export interface FlashcardUpdates {
   front: string;
@@ -1386,6 +1388,10 @@ export class FlashcardSynchronizer {
         this.executeBatchOperations(batchOperations);
       }
       this.writeNotePositions(data.deckId, notePositions);
+      // Cards keep their note's path, which a rename moves.
+      if (!isDirectoryDeckPath(data.deckFilepath)) {
+        this.db.run(SQL_QUERIES.SET_DECK_CARD_SOURCE_PATH, [data.deckFilepath, data.deckId, data.deckFilepath]);
+      }
 
       // Update deck timestamp
       progressCallback?.(95, "Finalizing deck update...");
