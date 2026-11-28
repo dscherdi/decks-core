@@ -2342,6 +2342,8 @@ export const de: Translations = {
       tagNameDesc:
         "Tag, das jedem gefundenen Canvas-Stapel zugewiesen wird. Wird für die Gruppierung in der Tag-Ansicht und für die Profilzuordnung verwendet. Standard: #decks/canvas.",
       tagNamePlaceholder: "#decks/canvas",
+      spatialCards: "Räumliche Karten",
+      spatialCardsDesc: "Aus jeder Verbindung zwischen zwei Textknoten eine Karte machen. Ausschalten, um Verbindungen nur für deine Map zu nutzen: Dann wird jeder Knoten nach den üblichen Formaten gelesen, ob verbunden oder nicht.",
     },
 
     ui: {

@@ -16,6 +16,7 @@ import { edgeBindingKey, nodeBindingKey, stripAnchorTokens } from "../utils/anch
  *
  * 2. **Standalone cards**: text nodes with no edges fall through to the regular
  *    FlashcardParser (header-paragraph / table / cloze / image-occlusion).
+ *    With `spatialCards` off, edges are ignored and every text node takes this path.
  *
  * Cards are sorted in a deterministic order so re-syncing is a no-op.
  */
@@ -27,18 +28,20 @@ export class CanvasFlashcardExtractor {
     headerLevel: number | number[] = 2,
     fileTitle?: string,
     clozeEnabled = false,
+    spatialCards = true,
   ): ParsedFlashcard[] {
     const canvas = CanvasParser.parseCanvas(rawJson);
     const nodeText = new Map<string, string>();
     for (const n of canvas.nodes) nodeText.set(n.id, n.text);
 
+    const edges = spatialCards ? canvas.edges : [];
     const connectedNodeIds = new Set<string>();
-    for (const e of canvas.edges) {
+    for (const e of edges) {
       connectedNodeIds.add(e.fromNode);
       connectedNodeIds.add(e.toNode);
     }
 
-    const sortedEdges = [...canvas.edges].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const sortedEdges = [...edges].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
     const out: ParsedFlashcard[] = [];
 

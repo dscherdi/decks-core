@@ -2329,6 +2329,8 @@ export const fr: Translations = {
       tagNameDesc:
         "Étiquette appliquée à chaque paquet canvas découvert. Sert au regroupement dans la vue Étiquettes et à l'association de profil. Par défaut : #decks/canvas.",
       tagNamePlaceholder: "#decks/canvas",
+      spatialCards: "Cartes spatiales",
+      spatialCardsDesc: "Crée une carte pour chaque lien entre deux nœuds de texte. Désactivez pour n'utiliser les liens que pour votre carte mentale : chaque nœud est alors lu avec les formats habituels, relié ou non.",
     },
 
     ui: {

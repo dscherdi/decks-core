@@ -2268,6 +2268,8 @@ export const zhTW: Translations = {
       tagNameDesc:
         "套用於所有偵測到的 Canvas 牌組的標籤。用於「標籤」檢視中的分組以及設定檔對應。預設值：#decks/canvas。",
       tagNamePlaceholder: "#decks/canvas",
+      spatialCards: "空間卡片",
+      spatialCardsDesc: "為兩個文字節點之間的每條連線產生一張卡片。關閉後，連線只用於你的心智圖：每個節點無論是否相連，都依一般格式解析。",
     },
 
     ui: {

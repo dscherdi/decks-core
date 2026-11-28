@@ -139,6 +139,8 @@ export interface SyncData {
   reverseCards?: boolean;
   clozeEnabled?: boolean;
   examEnabled?: boolean;
+  /** Canvas files only: false ignores edges, so connected nodes parse like any other node. */
+  canvasSpatialCards?: boolean;
   /**
    * Refuse to let a parse that yields nothing delete the deck's remaining
    * cards. Set it only when the caller knows the note has not changed since the
@@ -588,6 +590,7 @@ export class FlashcardSynchronizer {
           headerLevels,
           data.fileTitle,
           data.clozeEnabled,
+          data.canvasSpatialCards ?? true,
         ),
       };
     }

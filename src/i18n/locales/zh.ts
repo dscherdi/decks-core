@@ -2246,6 +2246,8 @@ export const zh: Translations = {
       tagNameDesc:
         "应用于所有检测到的 Canvas 牌组的标签。用于「标签」视图中的分组和配置文件映射。默认值：#decks/canvas。",
       tagNamePlaceholder: "#decks/canvas",
+      spatialCards: "空间卡片",
+      spatialCardsDesc: "为两个文本节点之间的每条连线生成一张卡片。关闭后，连线只用于你的导图：每个节点无论是否相连，都按常规格式解析。",
     },
 
     ui: {

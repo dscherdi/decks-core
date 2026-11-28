@@ -2335,6 +2335,8 @@ export const sq: Translations = {
       tagNameDesc:
         "Etiketa që aplikohet në çdo pako canvas të zbuluar. Përdoret për grupimin në pamjen Etiketat dhe për lidhjen me profile. E paracaktuar: #decks/canvas.",
       tagNamePlaceholder: "#decks/canvas",
+      spatialCards: "Karta hapësinore",
+      spatialCardsDesc: "Krijo një kartë nga çdo lidhje mes dy nyjeve tekstuale. Çaktivizoje për t'i përdorur lidhjet vetëm për hartën tënde: atëherë çdo nyje lexohet me formatet e zakonshme, e lidhur apo jo.",
     },
 
     ui: {

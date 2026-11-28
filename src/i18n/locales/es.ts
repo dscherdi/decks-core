@@ -2334,6 +2334,8 @@ export const es: Translations = {
       tagNameDesc:
         "Etiqueta aplicada a cada mazo de canvas detectado. Se usa para agrupar en la vista de Etiquetas y para asignar perfiles. Por defecto: #decks/canvas.",
       tagNamePlaceholder: "#decks/canvas",
+      spatialCards: "Tarjetas espaciales",
+      spatialCardsDesc: "Crea una tarjeta por cada conexión entre dos nodos de texto. Desactívalo para usar las conexiones solo en tu mapa: cada nodo se lee entonces con los formatos habituales, esté conectado o no.",
     },
 
     ui: {
