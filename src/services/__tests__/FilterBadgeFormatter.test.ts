@@ -301,7 +301,7 @@ describe("formatBadgeParts", () => {
 
 describe("localisation", () => {
   const CODES: LanguageCode[] = [
-    "en", "de", "es", "fr", "it", "ru", "zh", "ja",
+    "en", "de", "es", "fr", "it", "pt", "ru", "zh", "ja",
     "hi", "sq", "ar", "tr", "zh-TW",
   ];
 
@@ -316,7 +316,7 @@ describe("localisation", () => {
     expect(german()).not.toBe(english);
   });
 
-  it("has every word the formatter reads, in all 13 locales", () => {
+  it("has every word the formatter reads, in all 14 locales", () => {
     for (const code of CODES) {
       speak(code);
       const rules: FilterRule[] = [

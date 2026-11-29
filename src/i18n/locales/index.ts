@@ -3,6 +3,7 @@ import { de } from "./de";
 import { es } from "./es";
 import { fr } from "./fr";
 import { it } from "./it";
+import { pt } from "./pt";
 import { ru } from "./ru";
 import { zh } from "./zh";
 import { ja } from "./ja";
@@ -18,6 +19,7 @@ export type LanguageCode =
   | "es"
   | "fr"
   | "it"
+  | "pt"
   | "ru"
   | "zh"
   | "ja"
@@ -35,6 +37,7 @@ export const LOCALES: Record<LanguageCode, Translations> = {
   es,
   fr,
   it,
+  pt,
   ru,
   zh,
   ja,
@@ -51,6 +54,7 @@ export const SUPPORTED_LANGUAGES: { code: LanguageCode; label: string }[] = [
   { code: "es", label: "Español" },
   { code: "fr", label: "Français" },
   { code: "it", label: "Italiano" },
+  { code: "pt", label: "Português (Brasil)" },
   { code: "ru", label: "Русский" },
   { code: "zh", label: "中文" },
   { code: "ja", label: "日本語" },
