@@ -59,6 +59,14 @@ function pluralBranches(body: string): Map<string, string> {
   return branches;
 }
 
+/** A count, also when the caller already formatted it ("1.234", "1,234", "1 234" are all 1234). */
+function countOf(value: string | number): number {
+  if (typeof value === "number") return value;
+  const compact = value.replace(/[\s  '’]/g, "");
+  if (/^-?\d{1,3}([.,]\d{3})+$/.test(compact)) return Number(compact.replace(/[.,]/g, ""));
+  return Number(compact.replace(",", "."));
+}
+
 function pickBranch(body: string, count: number, locale: string): string | null {
   const branches = pluralBranches(body);
   return (
@@ -102,7 +110,7 @@ export function formatSegments(
       push(out, { text: String(params[simple[1]]), value: true, name: simple[1] });
     } else if (plural && plural[1] in params) {
       const name = plural[1];
-      const branch = pickBranch(inner.slice(plural[0].length), Number(params[name]), locale);
+      const branch = pickBranch(inner.slice(plural[0].length), countOf(params[name]), locale);
       if (branch === null) {
         push(out, { text: template.slice(open, close + 1), value: false });
       } else {

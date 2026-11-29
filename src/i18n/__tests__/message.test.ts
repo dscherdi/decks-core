@@ -30,6 +30,17 @@ describe("filling a template", () => {
     expect(formatMessage("{n, plural, other {# 枚}}", { n: 1 }, "ja")).toBe("1 枚");
   });
 
+  it("reads a count the caller already formatted as the whole number", () => {
+    const pt = "{count, plural, one {# cartão} other {# cartões}}";
+    expect(formatMessage(pt, { count: "1.234" }, "pt")).toBe("1.234 cartões");
+    expect(formatMessage(pt, { count: "1" }, "pt")).toBe("1 cartão");
+    expect(formatMessage(pt, { count: 1 }, "pt")).toBe("1 cartão");
+    expect(formatMessage(CARDS, { count: "1,234" })).toBe("1,234 cards");
+    expect(formatMessage("{n, plural, one {# carte} other {# cartes}}", { n: "1 234" }, "fr")).toBe("1 234 cartes");
+    const ru = "{n, plural, one {# карточка} few {# карточки} many {# карточек} other {# карточки}}";
+    expect(formatMessage(ru, { n: "1 001" }, "ru")).toBe("1 001 карточка");
+  });
+
   it("prefers an exact match, and nests placeholders in a branch", () => {
     const t = "{count, plural, =0 {Nothing in {deck}} one {# card in {deck}} other {# cards in {deck}}}";
     expect(formatMessage(t, { count: 0, deck: "Verbs" })).toBe("Nothing in Verbs");
