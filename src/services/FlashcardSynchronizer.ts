@@ -1,4 +1,4 @@
-import { FlashcardParser, type ParsedFlashcard } from "./FlashcardParser";
+import { FlashcardParser, type ParsedFlashcard, type ParseOptions } from "./FlashcardParser";
 import { CanvasFlashcardExtractor } from "./CanvasFlashcardExtractor";
 import type { Flashcard, FlashcardType, DeckProfile, TemplateRow } from "../database/types";
 import { parseHeaderLevels } from "../database/types";
@@ -139,6 +139,8 @@ export interface SyncData {
   preParsed?: ParsedFlashcard[];
   fileTitle?: string;
   reverseCards?: boolean;
+  /** How to read `fileContent`; without it, the profile and the two flags below decide. */
+  parseOptions?: ParseOptions;
   clozeEnabled?: boolean;
   examEnabled?: boolean;
   /** Canvas files only: false ignores edges, so connected nodes parse like any other node. */
@@ -583,26 +585,26 @@ export class FlashcardSynchronizer {
 
   // Canvas cards carry no note lines; their places follow the extractor's order.
   private parseContent(data: SyncData): { cards: ParsedFlashcard[]; lines?: number[] } {
-    if (!data.deckConfig) throw new Error("A deck profile is required to parse cards");
-    const headerLevels = parseHeaderLevels(data.deckConfig);
+    const options = FlashcardSynchronizer.parseOptionsOf(data);
     if (data.deckFilepath.toLowerCase().endsWith(".canvas")) {
       return {
-        cards: CanvasFlashcardExtractor.extract(
-          data.fileContent,
-          headerLevels,
-          data.fileTitle,
-          data.clozeEnabled,
-          data.canvasSpatialCards ?? true,
-        ),
+        cards: CanvasFlashcardExtractor.extract(data.fileContent, options, data.canvasSpatialCards ?? true),
       };
     }
-    return FlashcardParser.parseWithLines(
-      data.fileContent,
-      headerLevels,
-      data.fileTitle,
-      data.clozeEnabled ?? false,
-      data.examEnabled ?? false,
-    );
+    return FlashcardParser.parseWithLines(data.fileContent, options);
+  }
+
+  static parseOptionsOf(data: SyncData): ParseOptions {
+    if (data.parseOptions) {
+      return { ...data.parseOptions, fileTitle: data.parseOptions.fileTitle ?? data.fileTitle };
+    }
+    if (!data.deckConfig) throw new Error("A deck profile is required to parse cards");
+    return {
+      headerLevels: parseHeaderLevels(data.deckConfig),
+      fileTitle: data.fileTitle,
+      cloze: data.clozeEnabled ?? false,
+      exam: data.examEnabled ?? false,
+    };
   }
 
   /**
@@ -627,32 +629,31 @@ export class FlashcardSynchronizer {
       // deleted word as a question) makes no sensible card.
       const expandedCards = [...parsedCards];
       const reverseSources: number[] = [];
-      if (data.reverseCards) {
-        for (const [source, card] of parsedCards.entries()) {
-          if (
-            card.back &&
-            card.type !== "cloze" &&
-            card.type !== "image-occlusion" &&
-            card.type !== "image-occlusion-v2" &&
-            card.type !== "spatial" &&
-            card.type !== "multiple-choice" &&
-            !card.edgeId
-          ) {
-            expandedCards.push({
-              front: card.back,
-              back: card.front,
-              notes: card.notes,
-              type: card.type,
-              breadcrumb: card.breadcrumb,
-              tags: [...card.tags],
-              isReverse: true,
-              sourceNodeId: card.sourceNodeId,
-              ...(card.anchorKey
-                ? { anchorKey: reverseBindingKey(card.anchorKey) }
-                : {}),
-            });
-            reverseSources.push(source);
-          }
+      for (const [source, card] of parsedCards.entries()) {
+        if (
+          (data.reverseCards || card.bidirectional) &&
+          card.back &&
+          card.type !== "cloze" &&
+          card.type !== "image-occlusion" &&
+          card.type !== "image-occlusion-v2" &&
+          card.type !== "spatial" &&
+          card.type !== "multiple-choice" &&
+          !card.edgeId
+        ) {
+          expandedCards.push({
+            front: card.back,
+            back: card.front,
+            notes: card.notes,
+            type: card.type,
+            breadcrumb: card.breadcrumb,
+            tags: [...card.tags],
+            isReverse: true,
+            sourceNodeId: card.sourceNodeId,
+            ...(card.anchorKey
+              ? { anchorKey: reverseBindingKey(card.anchorKey) }
+              : {}),
+          });
+          reverseSources.push(source);
         }
       }
       const noteRanks = noteOrderRanks(parsedCards.length, parseResult.lines, reverseSources);

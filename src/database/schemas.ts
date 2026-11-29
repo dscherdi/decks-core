@@ -151,7 +151,8 @@ export const CREATE_TABLES_SQL = `
     modified TEXT NOT NULL,
     deleted_at TEXT,
     new_card_order TEXT NOT NULL DEFAULT 'created',
-    cloze_group_by_line INTEGER NOT NULL DEFAULT 0
+    cloze_group_by_line INTEGER NOT NULL DEFAULT 0,
+    inline_cards INTEGER NOT NULL DEFAULT 0
   );
 
   -- Profile tag mappings table
@@ -653,6 +654,7 @@ export function buildMigrationSQL(db: Database): string {
   const needsTts = deckprofilesColumns.length > 0 && !deckprofilesColumns.includes("tts_voice");
   const needsNewCardOrder = deckprofilesColumns.length > 0 && !deckprofilesColumns.includes("new_card_order");
   const needsClozeGroupByLine = deckprofilesColumns.length > 0 && !deckprofilesColumns.includes("cloze_group_by_line");
+  const needsInlineCards = deckprofilesColumns.length > 0 && !deckprofilesColumns.includes("inline_cards");
   const customDecksColumns = getColumnNames(db, "custom_decks");
   const needsDeckType = customDecksColumns.length > 0 && !customDecksColumns.includes("deck_type");
   const needsCustomDecksDeletedAt = customDecksColumns.length > 0 && !customDecksColumns.includes("deleted_at");
@@ -797,7 +799,8 @@ export function buildMigrationSQL(db: Database): string {
       modified TEXT NOT NULL,
       deleted_at TEXT,
       new_card_order TEXT NOT NULL DEFAULT 'created',
-      cloze_group_by_line INTEGER NOT NULL DEFAULT 0
+      cloze_group_by_line INTEGER NOT NULL DEFAULT 0,
+      inline_cards INTEGER NOT NULL DEFAULT 0
     );
 
     ${needsLearningSteps ? `
@@ -840,6 +843,10 @@ export function buildMigrationSQL(db: Database): string {
 
     ${needsClozeGroupByLine ? `
     ALTER TABLE deckprofiles ADD COLUMN cloze_group_by_line INTEGER NOT NULL DEFAULT 0;
+    ` : ""}
+
+    ${needsInlineCards ? `
+    ALTER TABLE deckprofiles ADD COLUMN inline_cards INTEGER NOT NULL DEFAULT 0;
     ` : ""}
 
     INSERT OR IGNORE INTO deckprofiles (
@@ -893,7 +900,8 @@ export function buildMigrationSQL(db: Database): string {
       modified TEXT NOT NULL,
       deleted_at TEXT,
       new_card_order TEXT NOT NULL DEFAULT 'created',
-      cloze_group_by_line INTEGER NOT NULL DEFAULT 0
+      cloze_group_by_line INTEGER NOT NULL DEFAULT 0,
+      inline_cards INTEGER NOT NULL DEFAULT 0
     );
 
     INSERT OR IGNORE INTO deckprofiles_new (
@@ -906,7 +914,7 @@ export function buildMigrationSQL(db: Database): string {
       cloze_enabled, cloze_show_context,
       exam_enabled, exam_settings,
       tts_voice, tts_rate, tts_lang,
-      is_default, created, modified, deleted_at, new_card_order, cloze_group_by_line
+      is_default, created, modified, deleted_at, new_card_order, cloze_group_by_line, inline_cards
     )
     SELECT
       id, name,
@@ -923,7 +931,7 @@ export function buildMigrationSQL(db: Database): string {
       cloze_enabled, cloze_show_context,
       exam_enabled, exam_settings,
       tts_voice, tts_rate, tts_lang,
-      is_default, created, modified, deleted_at, new_card_order, cloze_group_by_line
+      is_default, created, modified, deleted_at, new_card_order, cloze_group_by_line, inline_cards
     FROM deckprofiles;
 
     DROP TABLE deckprofiles;
@@ -1543,8 +1551,8 @@ export const SQL_QUERIES = {
       cloze_enabled, cloze_show_context,
       is_default, created, modified, extra_header_levels,
       exam_enabled, exam_settings,
-      tts_voice, tts_rate, tts_lang, new_card_order, cloze_group_by_line
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      tts_voice, tts_rate, tts_lang, new_card_order, cloze_group_by_line, inline_cards
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
 
   GET_PROFILE_BY_ID: `
@@ -1555,7 +1563,7 @@ export const SQL_QUERIES = {
       cloze_enabled, cloze_show_context,
       is_default, created, modified, extra_header_levels,
       exam_enabled, exam_settings,
-      tts_voice, tts_rate, tts_lang, new_card_order, cloze_group_by_line
+      tts_voice, tts_rate, tts_lang, new_card_order, cloze_group_by_line, inline_cards
     FROM deckprofiles WHERE id = ? AND deleted_at IS NULL
   `,
 
@@ -1567,7 +1575,7 @@ export const SQL_QUERIES = {
       cloze_enabled, cloze_show_context,
       is_default, created, modified, extra_header_levels,
       exam_enabled, exam_settings,
-      tts_voice, tts_rate, tts_lang, new_card_order, cloze_group_by_line
+      tts_voice, tts_rate, tts_lang, new_card_order, cloze_group_by_line, inline_cards
     FROM deckprofiles WHERE name = ? AND deleted_at IS NULL
   `,
 
@@ -1579,7 +1587,7 @@ export const SQL_QUERIES = {
       cloze_enabled, cloze_show_context,
       is_default, created, modified, extra_header_levels,
       exam_enabled, exam_settings,
-      tts_voice, tts_rate, tts_lang, new_card_order, cloze_group_by_line
+      tts_voice, tts_rate, tts_lang, new_card_order, cloze_group_by_line, inline_cards
     FROM deckprofiles
     WHERE deleted_at IS NULL
     ORDER BY CASE WHEN is_default = 1 THEN 0 ELSE 1 END, name
@@ -1593,7 +1601,7 @@ export const SQL_QUERIES = {
       cloze_enabled, cloze_show_context,
       is_default, created, modified, extra_header_levels,
       exam_enabled, exam_settings,
-      tts_voice, tts_rate, tts_lang, new_card_order, cloze_group_by_line
+      tts_voice, tts_rate, tts_lang, new_card_order, cloze_group_by_line, inline_cards
     FROM deckprofiles WHERE is_default = 1 AND deleted_at IS NULL LIMIT 1
   `,
 
@@ -1609,7 +1617,7 @@ export const SQL_QUERIES = {
       extra_header_levels = ?,
       exam_enabled = ?, exam_settings = ?,
       tts_voice = ?, tts_rate = ?, tts_lang = ?,
-      new_card_order = ?, cloze_group_by_line = ?,
+      new_card_order = ?, cloze_group_by_line = ?, inline_cards = ?,
       modified = ?
     WHERE id = ? AND deleted_at IS NULL
   `,

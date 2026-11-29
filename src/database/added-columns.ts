@@ -10,6 +10,9 @@ export function addedColumnStatements(
   if (profileColumns.length > 0 && !profileColumns.includes("cloze_group_by_line")) {
     statements.push("ALTER TABLE deckprofiles ADD COLUMN cloze_group_by_line INTEGER NOT NULL DEFAULT 0");
   }
+  if (profileColumns.length > 0 && !profileColumns.includes("inline_cards")) {
+    statements.push("ALTER TABLE deckprofiles ADD COLUMN inline_cards INTEGER NOT NULL DEFAULT 0");
+  }
   return statements;
 }
 

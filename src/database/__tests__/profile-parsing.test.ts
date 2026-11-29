@@ -1,4 +1,4 @@
-import { decksWithChangedParsing, profileParsingKey } from "../profile-parsing";
+import { decksWithChangedParsing, parseOptionsFor, profileParsingChanged, profileParsingKey } from "../profile-parsing";
 import { DEFAULT_DECK_PROFILE, type DeckProfile, type DeckWithProfile } from "../types";
 import { directoryDeckPath } from "../../services/directory/ids";
 
@@ -53,5 +53,27 @@ describe("profile parsing changes", () => {
       deck("new", "New.md", h4),
     ];
     expect(decksWithChangedParsing(before, after).map((d) => d.id)).toEqual(["bio"]);
+  });
+});
+
+describe("profileParsingChanged", () => {
+  const base = { headerLevel: 2, extraHeaderLevels: [], clozeEnabled: true, examEnabled: false, inlineCardsEnabled: false };
+  it("sees the inline cards switch, and ignores order of extra levels", () => {
+    expect(profileParsingChanged(base, { ...base, inlineCardsEnabled: true })).toBe(true);
+    expect(profileParsingChanged(base, { ...base })).toBe(false);
+    expect(profileParsingChanged({ ...base, extraHeaderLevels: [3, 4] }, { ...base, extraHeaderLevels: [4, 3] })).toBe(false);
+  });
+
+  it("builds parse options with the global delimiters only when the profile reads inline cards", () => {
+    const parsing = { deckTag: "#decks", inlineDelimiter: ";;", inlineReverseDelimiter: ";;;" };
+    expect(parseOptionsFor(base, parsing).inline).toBeUndefined();
+    expect(parseOptionsFor({ ...base, inlineCardsEnabled: true }, parsing)).toEqual({
+      headerLevels: [2],
+      fileTitle: undefined,
+      cloze: true,
+      exam: false,
+      inline: { oneWay: ";;", twoWay: ";;;" },
+      baseTag: "#decks",
+    });
   });
 });

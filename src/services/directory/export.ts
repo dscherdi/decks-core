@@ -3,6 +3,7 @@ import { cardIdForKey, reverseBindingKey } from "../../utils/anchors";
 import { wantsReverseCards } from "../../utils/frontmatter";
 import { generateContentHash } from "../../utils/hash";
 import { FlashcardParser, type ParsedFlashcard } from "../FlashcardParser";
+import type { InlineDelimiters } from "../../utils/inline-cards";
 import { occlusionImageLinkpath, parseOcclusionBack, serializeOcclusionBack } from "../occlusion/OcclusionV2";
 import type { DirectoryCardContent } from "./deck-db";
 import { deriveDirectoryCardId } from "./ids";
@@ -84,6 +85,8 @@ export interface NoteOrderOptions {
   fileTitle?: string;
   clozeEnabled?: boolean;
   examEnabled?: boolean;
+  inline?: InlineDelimiters;
+  baseTag?: string;
 }
 
 type NoteCard = Pick<ParsedFlashcard, "type" | "front" | "back" | "breadcrumb" | "clozeOrder" | "anchorKey">;
@@ -102,9 +105,8 @@ function contentKey(card: Pick<Flashcard, "type" | "front" | "back"> & { breadcr
 
 // Reverse cards follow every note card, as a sync adds them.
 function withReverses(parsed: ParsedFlashcard[], reverse: boolean): NoteCard[] {
-  if (!reverse) return parsed;
   const reverses = parsed
-    .filter((card) => card.back && !card.edgeId && !NEVER_REVERSED.has(card.type))
+    .filter((card) => (reverse || card.bidirectional) && card.back && !card.edgeId && !NEVER_REVERSED.has(card.type))
     .map((card) => ({
       type: card.type,
       front: card.back,
@@ -120,13 +122,14 @@ function withReverses(parsed: ParsedFlashcard[], reverse: boolean): NoteCard[] {
  * token, then by content; rows the note doesn't place keep their order at the end.
  */
 export function sortCardsInNoteOrder(cards: Flashcard[], content: string, options: NoteOrderOptions): Flashcard[] {
-  const parsed = FlashcardParser.parseInNoteOrder(
-    content,
-    options.headerLevels,
-    options.fileTitle,
-    options.clozeEnabled === true,
-    options.examEnabled === true
-  );
+  const parsed = FlashcardParser.parseInNoteOrder(content, {
+    headerLevels: options.headerLevels,
+    fileTitle: options.fileTitle,
+    cloze: options.clozeEnabled === true,
+    exam: options.examEnabled === true,
+    inline: options.inline,
+    baseTag: options.baseTag,
+  });
   const byId = new Map<string, Flashcard>();
   const byAnchor = new Map<string, Flashcard>();
   const byContent = new Map<string, Flashcard[]>();

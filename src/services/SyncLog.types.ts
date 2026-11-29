@@ -252,6 +252,8 @@ export interface ProfileUpsertOp {
     newCardOrder?: "note" | "created" | "random";
     // Optional (added with cloze line groups): absent on older ops — apply keeps the stored value.
     clozeGroupByLine?: boolean;
+    // Optional (added with inline cards): absent on older ops — apply keeps the stored value.
+    inlineCardsEnabled?: boolean;
     isDefault: boolean;
     created: string;
     modified: string;

@@ -44,7 +44,10 @@ export type { JsonValue, JsonObject } from "./utils/json";
 
 // Services
 export { FlashcardParser } from "./services/FlashcardParser";
-export type { ParsedFlashcard } from "./services/FlashcardParser";
+export type { ParsedFlashcard, ParseOptions, InlineSectionStat } from "./services/FlashcardParser";
+export * from "./utils/inline-cards";
+export * from "./utils/section-decks";
+export * from "./services/InlineCards";
 export {
   isOcclusionV2,
   serializeOcclusionBack,

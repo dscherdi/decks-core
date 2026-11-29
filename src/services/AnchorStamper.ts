@@ -25,13 +25,16 @@ import {
   generateFlashcardId,
   generateReverseFlashcardId,
 } from "../utils/hash";
-import { scanClozeDeletions } from "../utils/cloze-scanner";
+import { hasClozeDeletion, scanClozeDeletions } from "../utils/cloze-scanner";
 import { splitTableLine, unescapeTableCell } from "../utils/markdown-table";
 import { parseHeaderLevels } from "../database/types";
 import { findFlashcardSegment } from "../utils/source-navigator";
 import { wantsReverseCards } from "../utils/frontmatter";
 import { isDirectoryDeckPath } from "./directory/ids";
 import { identityOf, wideContentId, type IdentityFields } from "../utils/content-identity";
+import { inlineDelimitersFrom, type InlineDelimiterSettings } from "../utils/inline-cards";
+import { locateCardHost, type CardHost } from "./InlineCards";
+import type { ParseOptions } from "./FlashcardParser";
 
 export type StampOutcome =
   | { ok: true; anchorKey: string; adopted: boolean }
@@ -122,7 +125,9 @@ export class AnchorStamper {
   constructor(
     private notes: NoteAccess,
     private db: IDatabaseService,
-    private logger?: ILogger
+    private logger?: ILogger,
+    // The global parsing settings, read at stamp time; inline cards need their delimiters.
+    private parsing?: () => (InlineDelimiterSettings & { deckTag?: string }) | undefined
   ) {}
 
   async ensureAnchored(card: Flashcard): Promise<StampOutcome> {
@@ -215,6 +220,7 @@ export class AnchorStamper {
       const missing: StampOutcome = { ok: false, reason: "file_missing" };
       return { stamped: 0, skipped: cards.length, outcomes: cards.map(() => missing) };
     }
+    const parse = await this.inlineParseOptions(cards[0]);
 
     const run = (
       initial: string,
@@ -223,7 +229,7 @@ export class AnchorStamper {
       let current = initial;
       // Only the latest text is kept; one copy per card would grow with cards × note size.
       const results = cards.map((card): StampEntry => {
-        const { content: next, outcome, host } = this.applyStamp(current, card, titleMode, resolve);
+        const { content: next, outcome, host } = this.applyStamp(current, card, titleMode, resolve, parse);
         if (outcome.ok) current = next;
         return { outcome, host };
       });
@@ -331,11 +337,32 @@ export class AnchorStamper {
     }
   }
 
+  /** How the card's note parses, when its profile reads inline cards; null otherwise. */
+  private async inlineParseOptions(card: Flashcard | undefined): Promise<ParseOptions | null> {
+    if (!card || (card.type !== "table" && card.type !== "cloze")) return null;
+    let deck: Awaited<ReturnType<IDatabaseService["getDeckWithProfile"]>> = null;
+    try {
+      deck = await this.db.getDeckWithProfile(card.deckId);
+    } catch {
+      return null;
+    }
+    if (!deck?.profile.inlineCardsEnabled) return null;
+    const parsing = this.parsing?.();
+    return {
+      headerLevels: parseHeaderLevels(deck.profile),
+      cloze: deck.profile.clozeEnabled,
+      exam: deck.profile.examEnabled ?? false,
+      inline: inlineDelimitersFrom(parsing),
+      baseTag: parsing?.deckTag,
+    };
+  }
+
   private applyStamp(
     content: string,
     card: Flashcard,
     titleMode: boolean,
-    resolve: Resolver
+    resolve: Resolver,
+    parse: ParseOptions | null = null
   ): StampResult {
     const unchanged = (reason: StampOutcome & { ok: false }): StampResult => ({
       content,
@@ -346,6 +373,13 @@ export class AnchorStamper {
     const hostBack = isReverse ? card.front : card.back;
     const lines = content.split("\n");
     const reverses = wantsReverseCards(content);
+
+    if (parse && (card.type === "table" || card.type === "cloze")) {
+      const host = locateCardHost(lines, { ...card, front: hostFront, back: hostBack }, parse);
+      if (host?.kind === "inline") {
+        return this.applyInlineStamp(content, lines, host, card, hostFront, hostBack, reverses, resolve);
+      }
+    }
 
     if (titleMode) return this.applyTitleStamp(content, card, hostBack, reverses, resolve);
     if (card.type === "image-occlusion") return this.applyOcclusionStamp(content, card);
@@ -681,6 +715,66 @@ export class AnchorStamper {
     return this.done(content, lines, host);
   }
 
+  /** Inline cards: the token goes at the end of the card's line. */
+  private applyInlineStamp(
+    content: string,
+    lines: string[],
+    located: CardHost,
+    card: Flashcard,
+    hostFront: string,
+    hostBack: string,
+    reverses: boolean,
+    resolve: Resolver
+  ): StampResult {
+    const unchanged = (reason: StampOutcome & { ok: false }): StampResult => ({
+      content,
+      outcome: reason,
+    });
+    const split = located.split;
+    if (!split) return unchanged({ ok: false, reason: "segment_not_found" });
+    const rawLine = lines[located.start];
+    const existing = extractAnchorTokens(rawLine).tokens.find((t) => t.role === "t")?.id;
+    let host: HostToken | { ok: false; reason: "stale" | "not_stampable" };
+    if (card.type === "cloze") {
+      const frontIsCloze = hasClozeDeletion(split.front);
+      const source = frontIsCloze ? split.front : split.back;
+      if (!frontIsCloze && split.back !== hostBack) return unchanged({ ok: false, reason: "stale" });
+      const deletions = scanClozeDeletions(source);
+      const slot = card.clozeOrder ?? 0;
+      if (slot >= deletions.length || deletions[slot].text !== (card.clozeText ?? deletions[slot].text)) {
+        return unchanged({ ok: false, reason: "stale" });
+      }
+      host = this.packedHost(
+        "t",
+        deletions.map((d) => ({
+          content: contentRef(generateClozeFlashcardId(hostFront, d.text, d.order), {
+            front: hostFront,
+            clozeText: d.text,
+            clozeOrder: d.order,
+          }),
+          suffix: `#${d.order}`,
+        })),
+        slot,
+        card,
+        this.trustedValue(content, "t", existing, `#${slot}`, card),
+        resolve
+      );
+    } else {
+      if (split.back !== hostBack) return unchanged({ ok: false, reason: "stale" });
+      host = this.pairHost(
+        "t",
+        card,
+        hostFront,
+        (reverses || split.bidirectional) && hostBack.trim() !== "",
+        this.trustedValue(content, "t", existing, card.id.startsWith("rcard_") ? ":rev" : "", card),
+        resolve
+      );
+    }
+    if (!("value" in host)) return unchanged(host);
+    lines[located.start] = this.writeLineToken(rawLine, "t", host.value, true);
+    return this.done(content, lines, host);
+  }
+
   /** Occlusion v1 items: the token goes at the end of the numbered list line. */
   private applyOcclusionStamp(content: string, card: Flashcard): StampResult {
     const unchanged = (reason: StampOutcome & { ok: false }): StampResult => ({
@@ -824,10 +918,13 @@ export class AnchorStamper {
     return { role, value, cards, cardKey: cards[cardSlot].anchor };
   }
 
-  /** Replace every token of `role` on a line with one carrying `value`, at the end. */
-  private writeLineToken(line: string, role: AnchorRole, value: string): string {
-    const bare = line.replace(roleTokenPattern(role), "");
-    return bare.replace(/\s*$/, "") + " " + formatAnchorToken(role, value);
+  /** Replace every token of `role` on a line with one carrying `value`, at the end (before a block id). */
+  private writeLineToken(line: string, role: AnchorRole, value: string, beforeBlockId = false): string {
+    const bare = line.replace(roleTokenPattern(role), "").replace(/\s*$/, "");
+    const blockRef = beforeBlockId ? /\s\^[A-Za-z0-9-]+$/.exec(bare) : null;
+    const token = formatAnchorToken(role, value);
+    if (!blockRef) return `${bare} ${token}`;
+    return `${bare.slice(0, blockRef.index)} ${token}${bare.slice(blockRef.index)}`;
   }
 
   /** Swap the first `role` token in lines [from, to) in place; false when there is none. */

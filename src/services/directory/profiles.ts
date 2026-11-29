@@ -59,6 +59,7 @@ export function dpkgProfileFrom(profile: DeckProfile, key: string): DpkgProfile 
     clozeShowContext: profile.clozeShowContext,
     ttsLang: profile.ttsLang && TTS_LANG_PATTERN.test(profile.ttsLang) ? profile.ttsLang : null,
     ttsRate: typeof ttsRate === "number" && ttsRate >= 0.1 && ttsRate <= 10 ? ttsRate : null,
+    ...(profile.inlineCardsEnabled ? { inlineCards: true } : {}),
   };
 }
 
@@ -169,6 +170,7 @@ export function packageProfileColumns(profile: DirectoryPackageProfile): Record<
     cloze_enabled: 1,
     cloze_show_context: s.clozeShowContext,
     cloze_group_by_line: 0,
+    inline_cards: s.inlineCards ? 1 : 0,
     exam_enabled: profile.exam ? 1 : 0,
     exam_settings: profile.exam ? JSON.stringify(profile.exam) : "{}",
     tts_voice: null,
@@ -289,6 +291,12 @@ export function packageOwnedChanges(
   }
   if (updates.clozeEnabled !== undefined && updates.clozeEnabled !== current.clozeEnabled) changed.push("clozeEnabled");
   if (updates.examEnabled !== undefined && updates.examEnabled !== (current.examEnabled ?? false)) changed.push("examEnabled");
+  if (
+    updates.inlineCardsEnabled !== undefined &&
+    updates.inlineCardsEnabled !== (current.inlineCardsEnabled ?? false)
+  ) {
+    changed.push("inlineCardsEnabled");
+  }
   if (updates.examSettings !== undefined && stableJson(updates.examSettings) !== stableJson(current.examSettings ?? null)) {
     changed.push("examSettings");
   }

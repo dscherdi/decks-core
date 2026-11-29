@@ -15,10 +15,51 @@ import {
   type LineAnchor,
 } from "../utils/anchors";
 import type { TemplateRow } from "../database/types";
-import { scanClozeDeletions } from "../utils/cloze-scanner";
+import { hasClozeDeletion, scanClozeDeletions } from "../utils/cloze-scanner";
 import { fencedLines, replaceComments } from "../utils/comments";
+import {
+  inlineScanLines,
+  splitInlineCard,
+  type InlineCardSplit,
+  type InlineDelimiters,
+} from "../utils/inline-cards";
+import { deckSectionRanges, noteHeadings, type DeckSectionScope } from "../utils/section-decks";
+import { TAG_SOURCE } from "../utils/tag-syntax";
 import { OcclusionV2Parser } from "./occlusion/OcclusionV2Parser";
 import { classifyExamBody } from "./ExamClassifier";
+
+/** How a note is read into cards. */
+export interface ParseOptions {
+  /** Header level(s) whose sections become cards (1-6), or 0 for title mode. */
+  headerLevels: number | number[];
+  /** Card front in title mode. */
+  fileTitle?: string;
+  cloze?: boolean;
+  exam?: boolean;
+  /** Present only when the profile has inline cards on. */
+  inline?: InlineDelimiters;
+  /** With a base deck tag, a deck tag on a heading limits the deck to that heading's section. */
+  baseTag?: string;
+}
+
+/** One section that gave inline cards, for the counts shown before a change. */
+export interface InlineSectionStat {
+  headingLine: number;
+  lines: number[];
+  cards: ParsedFlashcard[];
+}
+
+function toParseOptions(
+  levelOrOptions: ParseOptions | number | number[] | undefined,
+  fileTitle?: string,
+  clozeEnabled = false,
+  examEnabled = false
+): ParseOptions {
+  if (levelOrOptions !== undefined && typeof levelOrOptions === "object" && !Array.isArray(levelOrOptions)) {
+    return levelOrOptions;
+  }
+  return { headerLevels: levelOrOptions ?? 2, fileTitle, cloze: clozeEnabled, exam: examEnabled };
+}
 
 export interface ParsedFlashcard {
   front: string;
@@ -53,6 +94,9 @@ export interface ParsedFlashcard {
   // content hash are taken as given instead of derived from the content.
   fixedId?: string;
   fixedContentHash?: string;
+  // Inline cards only: written on one `Question::Answer` line; two-way ones also make their reverse.
+  inline?: boolean;
+  bidirectional?: boolean;
 }
 
 /**
@@ -71,11 +115,7 @@ export class FlashcardParser {
   // Opening/closing fences for a V2 `decks-occlusion` codeblock.
   private static readonly OCCLUSION_FENCE_OPEN_REGEX = /^(`{3,}|~{3,})\s*decks-occlusion\s*$/;
   private static readonly CODE_FENCE_REGEX = /^(`{3,}|~{3,})/;
-  // Obsidian tag syntax: Unicode letters/digits/_/-//, with at least one non-digit
-  // character (so "#09-foo" and "#Trigonométrie" are tags but a pure number
-  // "#123" is not).
-  private static readonly HEADER_TAG_REGEX =
-    /(?:^|\s)#([\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*)/gu;
+  private static readonly HEADER_TAG_REGEX = new RegExp(TAG_SOURCE, "gu");
 
   /**
    * Extract Obsidian-style tags from header text and return cleaned text.
@@ -161,12 +201,13 @@ export class FlashcardParser {
    */
   private static extractOcclusionV2Blocks(
     content: string,
-    levelSet: Set<number>
+    levelSet: Set<number>,
+    cardHeadingLines: ReadonlySet<number> = new Set()
   ): { cards: ParsedFlashcard[]; cardLines: number[]; maskedContent: string } {
     const lines = content.split("\n");
     const cards: ParsedFlashcard[] = [];
     const cardLines: number[] = [];
-    const headerStack: Array<{ text: string; level: number; tags: string[] }> = [];
+    const headerStack: Array<{ text: string; level: number; tags: string[]; line: number }> = [];
     let inFrontmatter = false;
 
     for (let i = 0; i < lines.length; i++) {
@@ -194,7 +235,7 @@ export class FlashcardParser {
         ) {
           headerStack.pop();
         }
-        headerStack.push({ text: cleaned, level, tags });
+        headerStack.push({ text: cleaned, level, tags, line: i });
         continue;
       }
 
@@ -217,7 +258,7 @@ export class FlashcardParser {
         // section header (stack top) must be at the configured level.
         const top = headerStack[headerStack.length - 1];
         const inConfiguredHeader =
-          levelSet.has(0) || (!!top && levelSet.has(top.level));
+          levelSet.has(0) || (!!top && (levelSet.has(top.level) || cardHeadingLines.has(top.line)));
         if (inConfiguredHeader) {
           const breadcrumb = headerStack.map((h) => h.text).join(" > ");
           const tags = FlashcardParser.collectStackTags(headerStack);
@@ -288,35 +329,50 @@ export class FlashcardParser {
   }
 
   /**
-   * Parse flashcards from content string (optimized single-pass parsing)
-   * @param content - Markdown content to parse
-   * @param headerLevel - Target header level(s) for header-paragraph flashcards
-   *   (1-6, default: 2), or 0 for title mode. Accepts a single level or a set of levels.
-   * @param fileTitle - File title used as card front when in title mode (level 0)
-   * @param clozeEnabled - When true, ==highlighted== text generates cloze cards
-   * @param examEnabled - When true, a task list under a heading generates a
-   *   multiple-choice card
-   * @returns Array of parsed flashcards
+   * Parse flashcards from content. Takes `ParseOptions`, or the older positional
+   * `(headerLevel, fileTitle, clozeEnabled, examEnabled)` form.
    */
+  static parseFlashcardsFromContent(content: string, options: ParseOptions): ParsedFlashcard[];
   static parseFlashcardsFromContent(
     content: string,
-    headerLevel: number | number[] = 2,
+    headerLevel?: number | number[],
+    fileTitle?: string,
+    clozeEnabled?: boolean,
+    examEnabled?: boolean
+  ): ParsedFlashcard[];
+  static parseFlashcardsFromContent(
+    content: string,
+    levelOrOptions?: ParseOptions | number | number[],
     fileTitle?: string,
     clozeEnabled = false,
     examEnabled = false
   ): ParsedFlashcard[] {
-    return FlashcardParser.parseWithLines(content, headerLevel, fileTitle, clozeEnabled, examEnabled).cards;
+    return FlashcardParser.parseNote(
+      content,
+      toParseOptions(levelOrOptions, fileTitle, clozeEnabled, examEnabled)
+    ).cards;
   }
 
   /** The same cards, sorted by the line each starts on; occlusion blocks sit where they are in the note. */
+  static parseInNoteOrder(content: string, options: ParseOptions): ParsedFlashcard[];
   static parseInNoteOrder(
     content: string,
-    headerLevel: number | number[] = 2,
+    headerLevel?: number | number[],
+    fileTitle?: string,
+    clozeEnabled?: boolean,
+    examEnabled?: boolean
+  ): ParsedFlashcard[];
+  static parseInNoteOrder(
+    content: string,
+    levelOrOptions?: ParseOptions | number | number[],
     fileTitle?: string,
     clozeEnabled = false,
     examEnabled = false
   ): ParsedFlashcard[] {
-    const { cards, lines } = FlashcardParser.parseWithLines(content, headerLevel, fileTitle, clozeEnabled, examEnabled);
+    const { cards, lines } = FlashcardParser.parseNote(
+      content,
+      toParseOptions(levelOrOptions, fileTitle, clozeEnabled, examEnabled)
+    );
     return cards
       .map((card, index) => ({ card, line: lines[index], index }))
       .sort((a, b) => a.line - b.line || a.index - b.index)
@@ -324,25 +380,110 @@ export class FlashcardParser {
   }
 
   /** Cards in parse order (occlusion blocks first), each with the note line it starts on. */
+  static parseWithLines(content: string, options: ParseOptions): { cards: ParsedFlashcard[]; lines: number[] };
   static parseWithLines(
     content: string,
     headerLevel: number | number[],
     fileTitle: string | undefined,
     clozeEnabled: boolean,
     examEnabled: boolean
+  ): { cards: ParsedFlashcard[]; lines: number[] };
+  static parseWithLines(
+    content: string,
+    levelOrOptions: ParseOptions | number | number[],
+    fileTitle?: string,
+    clozeEnabled = false,
+    examEnabled = false
+  ): { cards: ParsedFlashcard[]; lines: number[] } {
+    return FlashcardParser.parseNote(content, toParseOptions(levelOrOptions, fileTitle, clozeEnabled, examEnabled));
+  }
+
+  /** The sections that give inline cards under `options`, each with its cards and their lines. */
+  static inlineSections(content: string, options: ParseOptions): InlineSectionStat[] {
+    const stats: InlineSectionStat[] = [];
+    FlashcardParser.parseNote(content, options, stats);
+    return stats;
+  }
+
+  /** The deck headings' scope for `options`, or null when the note isn't limited to sections. */
+  static deckScope(content: string, options: ParseOptions): DeckSectionScope | null {
+    if (!options.baseTag) return null;
+    const lines = content.split("\n");
+    const levels = Array.isArray(options.headerLevels) ? options.headerLevels : [options.headerLevels];
+    const keeps = options.exam
+      ? FlashcardParser.exerciseSubHeadings(lines, new Set(levels))
+      : new Set<number>();
+    return deckSectionRanges(lines, options.baseTag, { levels, keepsBody: (line) => keeps.has(line) });
+  }
+
+  /**
+   * The note as a deck sees it: lines outside its deck sections blanked (line numbers kept).
+   * Headings stay so breadcrumbs keep their ancestors; title mode blanks them too.
+   */
+  static scopedContent(content: string, options: ParseOptions): string {
+    const scope = FlashcardParser.deckScope(content, options);
+    if (!scope) return content;
+    const levels = Array.isArray(options.headerLevels) ? options.headerLevels : [options.headerLevels];
+    return FlashcardParser.applyScope(content, scope, !levels.includes(0));
+  }
+
+  private static applyScope(content: string, scope: DeckSectionScope, keepHeadings: boolean): string {
+    const lines = content.split("\n");
+    const headingLines = keepHeadings ? new Set(noteHeadings(lines).map((h) => h.line)) : new Set<number>();
+    let frontmatterEnd = -1;
+    if (lines[0]?.trim() === "---") {
+      for (let i = 1; i < lines.length; i++) {
+        if (lines[i].trim() === "---") {
+          frontmatterEnd = i;
+          break;
+        }
+      }
+    }
+    return lines
+      .map((line, i) => (scope.inScope[i] || i <= frontmatterEnd || headingLines.has(i) ? line : ""))
+      .join("\n");
+  }
+
+  private static parseNote(
+    content: string,
+    options: ParseOptions,
+    stats?: InlineSectionStat[]
   ): { cards: ParsedFlashcard[]; lines: number[] } {
     const levelSet = new Set(
-      Array.isArray(headerLevel) ? headerLevel : [headerLevel]
+      Array.isArray(options.headerLevels) ? options.headerLevels : [options.headerLevels]
     );
+    const fileTitle = options.fileTitle;
+    const clozeEnabled = options.cloze === true;
+    const examEnabled = options.exam === true;
+    const inline = options.inline;
+
+    const scope = FlashcardParser.deckScope(content, options);
+    if (scope) content = FlashcardParser.applyScope(content, scope, true);
+    const cardHeadingLines = scope?.cardHeadingLines ?? new Set<number>();
+    const deckHeadingLines = scope?.deckHeadingLines ?? new Set<number>();
+    const isCardHeading = (level: number, line: number): boolean =>
+      levelSet.has(level) || cardHeadingLines.has(line);
 
     // Pre-pass: pull out V2 occlusion codeblocks and strip them from the
     // content so they never reach the header/table parser below.
-    const occlusion = FlashcardParser.extractOcclusionV2Blocks(content, levelSet);
+    const occlusion = FlashcardParser.extractOcclusionV2Blocks(content, levelSet, cardHeadingLines);
     content = occlusion.maskedContent;
     const occlusionCards = occlusion.cards;
 
     if (levelSet.has(0)) {
+      if (inline) {
+        const found = FlashcardParser.wholeTextInlineCards(content, inline, clozeEnabled, true);
+        if (found.cards.length > 0) {
+          stats?.push({ headingLine: 0, lines: found.lines, cards: found.cards });
+          return {
+            cards: [...occlusionCards, ...found.cards],
+            lines: [...occlusion.cardLines, ...found.lines],
+          };
+        }
+      }
       if (!fileTitle) return { cards: occlusionCards, lines: occlusion.cardLines };
+      // The note card's back is the deck sections' text alone.
+      if (scope) content = FlashcardParser.applyScope(content, scope, false);
       const view = FlashcardParser.titleBodyView(content);
       const back = view.back;
       const titleId = FlashcardParser.extractDecksId(content);
@@ -396,6 +537,7 @@ export class FlashcardParser {
     let currentHeader: { text: string; level: number; tags: string[] } | null = null;
     let currentHeaderLine = 0;
     let currentContent: string[] = [];
+    let currentContentLines: number[] = [];
     let inFrontmatter = false;
     let skipNextParagraph = false;
     let inCodeBlock = false;
@@ -410,6 +552,45 @@ export class FlashcardParser {
     const subQuestionLines = examEnabled
       ? FlashcardParser.exerciseSubHeadings(lines, levelSet)
       : new Set<number>();
+
+    const pushContent = (line: string, index: number): void => {
+      currentContent.push(line);
+      currentContentLines.push(index);
+    };
+
+    // A section with any inline card yields only those; otherwise it parses as before.
+    const finalize = (): void => {
+      // Breadcrumb excludes the card's own header (last stack item)
+      const breadcrumb = headerStack
+        .slice(0, -1)
+        .map((h) => h.text)
+        .join(" > ");
+      const stackTags = FlashcardParser.collectStackTags(headerStack);
+      const isCard = !!currentHeader && isCardHeading(currentHeader.level, currentHeaderLine);
+      if (currentHeader && isCard && inline) {
+        const crumb = headerStack.map((h) => h.text).join(" > ");
+        const found = FlashcardParser.sectionInlineCards(
+          currentContent, currentContentLines, inline, clozeEnabled, crumb, stackTags
+        );
+        if (found.cards.length > 0) {
+          flashcards.push(...found.cards);
+          cardLines.push(...found.lines);
+          stats?.push({ headingLine: currentHeaderLine, lines: found.lines, cards: found.cards });
+          return;
+        }
+      }
+      FlashcardParser.finalizeCurrentHeader(
+        currentHeader,
+        currentContent,
+        flashcards,
+        isCard,
+        breadcrumb,
+        stackTags,
+        clozeEnabled,
+        examEnabled
+      );
+      placeNewCardsAt(currentHeaderLine);
+    };
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
@@ -432,13 +613,13 @@ export class FlashcardParser {
       // (including the fences) as part of the current section's body.
       if (FlashcardParser.CODE_FENCE_REGEX.test(trimmedLine)) {
         inCodeBlock = !inCodeBlock;
-        if (currentHeader) currentContent.push(line);
+        if (currentHeader) pushContent(line, i);
         continue;
       }
       if (inCodeBlock) {
         if (currentHeader) {
           if (trimmedLine === "" && currentContent.length === 0) continue;
-          currentContent.push(line);
+          pushContent(line, i);
         }
         continue;
       }
@@ -449,7 +630,7 @@ export class FlashcardParser {
         // correctly-levelled section (no other prose, in any order).
         if (
           currentHeader &&
-          levelSet.has(currentHeader.level) &&
+          isCardHeading(currentHeader.level, currentHeaderLine) &&
           sectionIsTableOnly
         ) {
           if (!inTable) {
@@ -550,7 +731,7 @@ export class FlashcardParser {
             if (trimmedLine === "" && currentContent.length === 0) {
               continue;
             }
-            currentContent.push(line);
+            pushContent(line, i);
           }
         }
       } else {
@@ -572,28 +753,17 @@ export class FlashcardParser {
           const { cleaned: headerText, tags: headerTags } =
             FlashcardParser.extractAndStripTags(rawHeaderText);
 
-          // Check for title headers to skip
-          if (line.match(/^#\s+/) && line.toLowerCase().includes("flashcard")) {
+          // Check for title headers to skip; a deck heading is never one.
+          if (
+            line.match(/^#\s+/) &&
+            line.toLowerCase().includes("flashcard") &&
+            !deckHeadingLines.has(i)
+          ) {
             skipNextParagraph = true;
-            // Build breadcrumb excluding the card's own header (last stack item)
-            const breadcrumb = headerStack
-              .slice(0, -1)
-              .map((h) => h.text)
-              .join(" > ");
-            const stackTags = FlashcardParser.collectStackTags(headerStack);
-            FlashcardParser.finalizeCurrentHeader(
-              currentHeader,
-              currentContent,
-              flashcards,
-              levelSet,
-              breadcrumb,
-              stackTags,
-              clozeEnabled,
-              examEnabled
-            );
-            placeNewCardsAt(currentHeaderLine);
+            finalize();
             currentHeader = null;
             currentContent = [];
+            currentContentLines = [];
             sectionIsTableOnly = false;
             // Update header stack for H1 flashcard title
             while (
@@ -606,25 +776,8 @@ export class FlashcardParser {
             continue;
           }
 
-          // Build breadcrumb excluding the card's own header (last stack item)
-          const breadcrumb = headerStack
-            .slice(0, -1)
-            .map((h) => h.text)
-            .join(" > ");
-          const stackTags = FlashcardParser.collectStackTags(headerStack);
-
           // Finalize previous header
-          FlashcardParser.finalizeCurrentHeader(
-            currentHeader,
-            currentContent,
-            flashcards,
-            levelSet,
-            breadcrumb,
-            stackTags,
-            clozeEnabled,
-            examEnabled
-          );
-          placeNewCardsAt(currentHeaderLine);
+          finalize();
 
           // Update header stack: pop all headers at same or deeper level
           while (
@@ -644,7 +797,8 @@ export class FlashcardParser {
           };
           currentHeaderLine = i;
           currentContent = [];
-          sectionIsTableOnly = FlashcardParser.isSectionTableOnly(lines, i + 1, subQuestionLines);
+          currentContentLines = [];
+          sectionIsTableOnly = FlashcardParser.isSectionTableOnly(lines, i + 1, subQuestionLines, inline);
           skipNextParagraph = false;
         } else if (skipNextParagraph) {
           if (trimmedLine === "") {
@@ -655,30 +809,117 @@ export class FlashcardParser {
           if (trimmedLine === "" && currentContent.length === 0) {
             continue;
           }
-          currentContent.push(line);
+          pushContent(line, i);
         }
       }
     }
 
     // Finalize last header (exclude card's own header from breadcrumb)
-    const finalBreadcrumb = headerStack
-      .slice(0, -1)
-      .map((h) => h.text)
-      .join(" > ");
-    const finalStackTags = FlashcardParser.collectStackTags(headerStack);
-    FlashcardParser.finalizeCurrentHeader(
-      currentHeader,
-      currentContent,
-      flashcards,
-      levelSet,
-      finalBreadcrumb,
-      finalStackTags,
-      clozeEnabled,
-      examEnabled
-    );
-    placeNewCardsAt(currentHeaderLine);
+    finalize();
 
     return { cards: flashcards, lines: cardLines };
+  }
+
+  /** Cards from one inline line; ids derive as for table rows, and a `t` token binds them. */
+  private static inlineLineCards(
+    split: InlineCardSplit,
+    tokenId: string | undefined,
+    clozeEnabled: boolean,
+    breadcrumb: string,
+    stackTags: string[]
+  ): ParsedFlashcard[] {
+    const tags = Array.from(new Set([...stackTags, ...split.tags]));
+    let cards: ParsedFlashcard[];
+    if (clozeEnabled && hasClozeDeletion(split.front)) {
+      cards = FlashcardParser.expandClozes(split.front, "", split.notes, "table", breadcrumb, tags, split.front);
+    } else if (clozeEnabled) {
+      cards = FlashcardParser.expandClozes(split.front, split.back, split.notes, "table", breadcrumb, tags, split.back);
+    } else {
+      cards = [{ front: split.front, back: split.back, notes: split.notes, type: "table", breadcrumb, tags }];
+    }
+    for (const card of cards) {
+      card.inline = true;
+      if (split.bidirectional && card.type !== "cloze") card.bidirectional = true;
+      if (tokenId) {
+        card.anchorKey =
+          card.type === "cloze" && card.clozeOrder !== undefined
+            ? tableBindingKey(tokenId, card.clozeOrder)
+            : tableBindingKey(tokenId);
+      }
+    }
+    return cards;
+  }
+
+  /** The first `t` token on a line, which names the line's cards. */
+  private static lineTokenId(line: string): string | undefined {
+    return extractAnchorTokens(line).tokens.find((t) => t.role === "t")?.id;
+  }
+
+  /** Inline cards in one section's body lines, each with its note line. */
+  private static sectionInlineCards(
+    body: string[],
+    bodyLines: number[],
+    inline: InlineDelimiters,
+    clozeEnabled: boolean,
+    breadcrumb: string,
+    stackTags: string[]
+  ): { cards: ParsedFlashcard[]; lines: number[] } {
+    const cards: ParsedFlashcard[] = [];
+    const lines: number[] = [];
+    const scan = inlineScanLines(body);
+    for (let k = 0; k < body.length; k++) {
+      if (!scan[k]) continue;
+      const split = splitInlineCard(body[k], inline);
+      if (!split) continue;
+      const found = FlashcardParser.inlineLineCards(
+        split, FlashcardParser.lineTokenId(body[k]), clozeEnabled, breadcrumb, stackTags
+      );
+      cards.push(...found);
+      lines.push(...found.map(() => bodyLines[k]));
+    }
+    return { cards, lines };
+  }
+
+  /**
+   * Inline cards anywhere in a text that is one section (a title-mode note, a canvas
+   * node); each card's breadcrumb is the headings above it.
+   */
+  static wholeTextInlineCards(
+    text: string,
+    inline: InlineDelimiters,
+    clozeEnabled: boolean,
+    hasFrontmatter: boolean
+  ): { cards: ParsedFlashcard[]; lines: number[] } {
+    const all = text.split("\n");
+    const scan = inlineScanLines(all, { frontmatter: hasFrontmatter });
+    const headings = new Map(noteHeadings(all).map((h) => [h.line, h.level]));
+    const stack: Array<{ text: string; level: number; tags: string[] }> = [];
+    const cards: ParsedFlashcard[] = [];
+    const lines: number[] = [];
+    for (let i = 0; i < all.length; i++) {
+      const level = headings.get(i);
+      if (level !== undefined) {
+        const { cleaned, tags } = FlashcardParser.extractAndStripTags(
+          stripAnchorTokens(all[i].replace(/^#{1,6}\s+/, ""))
+        );
+        while (stack.length > 0 && stack[stack.length - 1].level >= level) stack.pop();
+        stack.push({ text: cleaned, level, tags });
+        continue;
+      }
+      if (!scan[i]) continue;
+      const split = splitInlineCard(all[i], inline);
+      if (!split) continue;
+      const found = FlashcardParser.inlineLineCards(
+        split,
+        FlashcardParser.lineTokenId(all[i]),
+        clozeEnabled,
+        stack.map((h) => h.text).join(" > "),
+        FlashcardParser.collectStackTags(stack)
+      );
+      cards.push(...found);
+      lines.push(...found.map(() => i));
+    }
+    return { cards, lines };
   }
 
   /**
@@ -865,7 +1106,8 @@ export class FlashcardParser {
   private static isSectionTableOnly(
     lines: string[],
     startIndex: number,
-    subQuestionLines: ReadonlySet<number> = new Set()
+    subQuestionLines: ReadonlySet<number> = new Set(),
+    inline?: InlineDelimiters
   ): boolean {
     let sawTable = false;
     let sawProse = false;
@@ -890,6 +1132,8 @@ export class FlashcardParser {
       if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) continue;
       if (FlashcardParser.TABLE_ROW_REGEX.test(trimmed)) {
         sawTable = true;
+      } else if (inline && splitInlineCard(lines[i], inline)) {
+        // Inline cards are not the heading card's prose.
       } else {
         sawProse = true;
       }
@@ -901,17 +1145,13 @@ export class FlashcardParser {
     currentHeader: { text: string; level: number; tags: string[] } | null,
     currentContent: string[],
     flashcards: ParsedFlashcard[],
-    targetLevels: Set<number>,
+    isCard: boolean,
     breadcrumb: string,
     stackTags: string[],
     clozeEnabled = false,
     examEnabled = false
   ): void {
-    if (
-      currentHeader &&
-      currentContent.length > 0 &&
-      targetLevels.has(currentHeader.level)
-    ) {
+    if (currentHeader && currentContent.length > 0 && isCard) {
       // Anchor tokens are identity markers, not content: strip them before
       // any body processing so tokened and clean sources parse identically.
       const { lines: cleanContent, anchors } = extractLineAnchors(currentContent);

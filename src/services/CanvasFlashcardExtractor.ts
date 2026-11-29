@@ -1,4 +1,4 @@
-import { FlashcardParser, type ParsedFlashcard } from "./FlashcardParser";
+import { FlashcardParser, type ParsedFlashcard, type ParseOptions } from "./FlashcardParser";
 import { CanvasParser, type CanvasTextEdge, type CanvasTextNode } from "./CanvasParser";
 import { edgeBindingKey, nodeBindingKey, stripAnchorTokens } from "../utils/anchors";
 
@@ -17,19 +17,38 @@ import { edgeBindingKey, nodeBindingKey, stripAnchorTokens } from "../utils/anch
  * 2. **Standalone cards**: text nodes with no edges fall through to the regular
  *    FlashcardParser (header-paragraph / table / cloze / image-occlusion).
  *    With `spatialCards` off, edges are ignored and every text node takes this path.
+ *    With inline cards on, a node holding any inline line gives only its inline cards.
  *
  * Cards are sorted in a deterministic order so re-syncing is a no-op.
  */
 export class CanvasFlashcardExtractor {
   private static readonly CLOZE_DETECT = /==((?:(?!==).)+)==/;
 
+  static extract(rawJson: string, options: ParseOptions, spatialCards?: boolean): ParsedFlashcard[];
   static extract(
     rawJson: string,
-    headerLevel: number | number[] = 2,
+    headerLevel?: number | number[],
     fileTitle?: string,
-    clozeEnabled = false,
-    spatialCards = true,
+    clozeEnabled?: boolean,
+    spatialCards?: boolean,
+  ): ParsedFlashcard[];
+  static extract(
+    rawJson: string,
+    levelOrOptions: ParseOptions | number | number[] = 2,
+    titleOrSpatial?: string | boolean,
+    clozeFlag = false,
+    spatialFlag = true,
   ): ParsedFlashcard[] {
+    const positional = typeof levelOrOptions === "number" || Array.isArray(levelOrOptions);
+    const options: ParseOptions = positional
+      ? {
+          headerLevels: levelOrOptions,
+          fileTitle: typeof titleOrSpatial === "string" ? titleOrSpatial : undefined,
+          cloze: clozeFlag,
+        }
+      : levelOrOptions;
+    const spatialCards = positional ? spatialFlag : titleOrSpatial !== false;
+    const clozeEnabled = options.cloze === true;
     const canvas = CanvasParser.parseCanvas(rawJson);
     const nodeText = new Map<string, string>();
     for (const n of canvas.nodes) nodeText.set(n.id, n.text);
@@ -52,13 +71,14 @@ export class CanvasFlashcardExtractor {
 
     const sortedStandaloneNodes: CanvasTextNode[] = canvas.nodes
       .filter((n) => !connectedNodeIds.has(n.id));
+    // Each standalone node is a section of its own; section decks don't apply inside a canvas.
+    const nodeOptions: ParseOptions = { ...options, exam: false, baseTag: undefined };
     for (const node of sortedStandaloneNodes) {
-      const standaloneCards = FlashcardParser.parseFlashcardsFromContent(
-        node.text,
-        headerLevel,
-        fileTitle,
-        clozeEnabled,
-      );
+      const inline = options.inline
+        ? FlashcardParser.wholeTextInlineCards(node.text, options.inline, clozeEnabled, false).cards
+        : [];
+      const standaloneCards =
+        inline.length > 0 ? inline : FlashcardParser.parseFlashcardsFromContent(node.text, nodeOptions);
       // A node yielding exactly one non-cloze card is identified by its native
       // node id (unless the node text already carries an anchor token).
       if (

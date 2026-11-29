@@ -28,6 +28,9 @@ export interface DecksSettings {
     // Tags kept out of the tag tree. A deck note's other frontmatter tags group
     // it alongside its deck tag; these are the ones that shouldn't.
     ignoredTags: string[];
+    // Inline card delimiters, the same for every profile; a change stops cards written with the old ones.
+    inlineDelimiter?: string;
+    inlineReverseDelimiter?: string;
   };
 
   // Canvas decks: any Obsidian .canvas file inside `folderPath` becomes a
@@ -119,6 +122,8 @@ export const DEFAULT_SETTINGS: DecksSettings = {
     folderSearchPath: "", // Default: scan entire vault
     deckTag: "#decks",
     ignoredTags: [],
+    inlineDelimiter: "::",
+    inlineReverseDelimiter: ":::",
   },
 
   canvasDecks: {

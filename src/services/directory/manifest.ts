@@ -52,6 +52,8 @@ export interface DpkgProfile {
   clozeShowContext: ClozeShowContext;
   ttsLang: string | null;
   ttsRate: number | null;
+  /** Absent unless the author's profile reads inline cards. */
+  inlineCards?: boolean;
 }
 
 export const DPKG_DAILY_LIMIT_MAX = 9999;
@@ -336,6 +338,7 @@ function profileEntry(value: JsonObject[string]): DpkgProfile {
     clozeShowContext: value.clozeShowContext === "open" ? "open" : "hidden",
     ttsLang,
     ttsRate,
+    ...(value.inlineCards === true ? { inlineCards: true } : {}),
   };
 }
 
