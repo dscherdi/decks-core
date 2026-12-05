@@ -42,3 +42,28 @@ export function limitDeckStatRows<T extends DayCounts & { deckId: string }>(
     return { ...row, ...applyDeckDailyLimits(row, profile, today.get(row.deckId) ?? { newCount: 0, reviewCount: 0 }) };
   });
 }
+
+/** A deck's new cards left after today's offer, its daily limits, and the new cards it took on per day lately. */
+export interface NewCardPlan {
+  remaining: number;
+  profile: DailyLimitProfile;
+  pace: number;
+}
+
+/** New cards planned on each of `days` days after today: a deck's daily new-card limit where it has one, else its pace. */
+export function planNewCards(decks: readonly NewCardPlan[], days: number): number[] {
+  const out = new Array<number>(Math.max(0, days)).fill(0);
+  for (const deck of decks) {
+    const limited = deck.profile.hasNewCardsLimitEnabled && deck.profile.newCardsPerDay >= 0;
+    const perDay = limited ? deck.profile.newCardsPerDay : deck.pace;
+    if (!(perDay > 0) || !(deck.remaining > 0)) continue;
+    // A fractional pace adds up over the days rather than rounding away each day.
+    let taken = 0;
+    for (let day = 0; day < out.length && taken < deck.remaining; day++) {
+      const by = Math.min(deck.remaining, Math.floor(perDay * (day + 1) + 1e-9));
+      out[day] += by - taken;
+      taken = by;
+    }
+  }
+  return out;
+}

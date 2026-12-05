@@ -9,7 +9,10 @@ import {
   DEFAULT_DECK_PROFILE,
   type SimulatedCardState,
   type MaturityProgressionResult,
+  type MaturityLevel,
+  type ForecastData,
   MATURE_STABILITY_DAYS,
+  MATURITY_LEVEL_DAYS,
   isCardMature,
 } from "../database/types";
 import type { DecksSettings } from "../settings";
@@ -30,6 +33,7 @@ import {
   toLocalDateString,
 } from "../utils/date-utils";
 import { yieldToUI } from "../utils/ui";
+import { isReverseCardId } from "./ReverseCards";
 import { localDayKeySQL, localDayOfKey } from "../utils/local-days";
 import {
   REVIEW_TOTALS_STATE_SQL,
@@ -224,6 +228,19 @@ function daysBefore(now: Date, days: number): Date {
   return start;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Explicit dates for the statistics, from `start` to `end`. */
+export interface StatisticsRange {
+  start: Date;
+  end: Date;
+}
+
+/** "week", "30days", "3months", "12months", "all", or explicit dates. */
+export type StatisticsTimeframe = string | StatisticsRange;
+
+const NAMED_TIMEFRAME_DAYS: Record<string, number> = { week: 7, "30days": 30, "3months": 90, "12months": 365 };
+
 /** The overview's answer-button and pace window; "all" has no start, anything unrecognised is 30 days. */
 interface OverviewPeriod {
   days: number | null;
@@ -231,10 +248,107 @@ interface OverviewPeriod {
   end: string;
 }
 
-function overviewPeriod(timeframe: string, now: Date): OverviewPeriod {
-  const days = timeframe === "all" ? null : timeframe === "12months" ? 365 : timeframe === "3months" ? 90 : 30;
-  const start = new Date(days === null ? 0 : now.getTime() - days * 24 * 60 * 60 * 1000).toISOString();
+function overviewPeriod(timeframe: StatisticsTimeframe, now: Date): OverviewPeriod {
+  if (typeof timeframe !== "string") {
+    const days = Math.max(1, Math.round((timeframe.end.getTime() - timeframe.start.getTime()) / DAY_MS));
+    return { days, start: timeframe.start.toISOString(), end: timeframe.end.toISOString() };
+  }
+  const days = timeframe === "all" ? null : (NAMED_TIMEFRAME_DAYS[timeframe] ?? 30);
+  const start = new Date(days === null ? 0 : now.getTime() - days * DAY_MS).toISOString();
   return { days, start, end: now.toISOString() };
+}
+
+/** A reviewed card's level; new cards have none yet. */
+export type HeldLevel = Exclude<MaturityLevel, "new">;
+
+export const HELD_LEVELS: readonly HeldLevel[] = ["learning", "young", "mature", "strong", "mastered"];
+
+/** Reviewed cards at each level at one moment. */
+export interface KnowledgePoint {
+  at: string;
+  levels: Record<HeldLevel, number>;
+}
+
+/** What the reviews of a stretch of days add up to. */
+export interface PeriodSummary {
+  retention: TrueRetentionStats;
+  /** Cards studied for the first time; over all time, every card studied. */
+  learned: number;
+  /** The decks' desired retention in percent, weighted by their studied cards; null with none studied. */
+  target: number | null;
+}
+
+/** Cards already late, then review cards coming due on each study day from today. */
+export interface DueForecast {
+  late: number;
+  days: ForecastData[];
+}
+
+export interface TroubleCard {
+  id: string;
+  deckId: string;
+  front: string;
+  lapses: number;
+}
+
+/** Leeches counted once per note, most lapses first. */
+export interface TroubleCards {
+  total: number;
+  cards: TroubleCard[];
+}
+
+/** Most points the knowledge chart samples; longer spans step further apart. */
+const KNOWLEDGE_MAX_POINTS = 60;
+
+/** The moments the knowledge chart samples, `start` and `end` included: daily, weekly, or wider steps for long spans. */
+export function knowledgePoints(start: Date, end: Date): Date[] {
+  const span = end.getTime() - start.getTime();
+  if (span <= 0) return [new Date(end)];
+  const days = span / DAY_MS;
+  const step = days <= 45 ? 1 : days <= 400 ? 7 : Math.ceil(days / KNOWLEDGE_MAX_POINTS / 7) * 7;
+  const points: Date[] = [];
+  for (let k = 0; ; k++) {
+    const at = addCalendarDays(end, -k * step);
+    if (at.getTime() <= start.getTime()) break;
+    points.push(at);
+  }
+  points.push(new Date(start));
+  return points.reverse();
+}
+
+/** The level of a card's state and stability, as maturityLevelOf reads them. */
+function levelSql(state: string, stability: string): string {
+  const d = MATURITY_LEVEL_DAYS;
+  return `CASE WHEN ${state} = 'new' THEN 'new'
+    WHEN ${stability} >= ${d.mastered} THEN 'mastered' WHEN ${stability} >= ${d.strong} THEN 'strong'
+    WHEN ${stability} >= ${d.mature} THEN 'mature' WHEN ${stability} >= ${d.young} THEN 'young' ELSE 'learning' END`;
+}
+
+/** Whether a card's state and stability put it at `level`, as maturityLevelOf reads them. */
+function levelBandSql(state: string, stability: string, level: HeldLevel): string {
+  const d = MATURITY_LEVEL_DAYS;
+  const bounds: Record<HeldLevel, [number | null, number | null]> = {
+    learning: [null, d.young],
+    young: [d.young, d.mature],
+    mature: [d.mature, d.strong],
+    strong: [d.strong, d.mastered],
+    mastered: [d.mastered, null],
+  };
+  const [low, high] = bounds[level];
+  const parts = [`${state} <> 'new'`];
+  if (low !== null) parts.push(`${stability} >= ${low}`);
+  if (high !== null) parts.push(`${stability} < ${high}`);
+  return parts.join(" AND ");
+}
+
+const FAR_FUTURE = new Date(8.64e15);
+
+function emptyHeld(): Record<HeldLevel, number> {
+  return { learning: 0, young: 0, mature: 0, strong: 0, mastered: 0 };
+}
+
+function isHeldLevel(level: string): level is HeldLevel {
+  return (HELD_LEVELS as readonly string[]).includes(level);
 }
 
 function addDaily(
@@ -484,6 +598,32 @@ interface ReviewPassRow {
   mature_passed: number;
 }
 
+interface PeriodPassRow extends ReviewPassRow {
+  learned: number;
+}
+
+interface TroubleRow {
+  id: string;
+  deck_id: string;
+  front: string;
+  back: string;
+  lapses: number;
+}
+
+/** Young, mature and overall retention from the summed review totals. */
+function retentionOf(row: ReviewPassRow | undefined | null): TrueRetentionStats {
+  const rate = (passed: number, total: number) => ({ passed, total, rate: total > 0 ? (passed / total) * 100 : 0 });
+  const youngTotal = row?.young_total ?? 0;
+  const youngPassed = row?.young_passed ?? 0;
+  const matureTotal = row?.mature_total ?? 0;
+  const maturePassed = row?.mature_passed ?? 0;
+  return {
+    young: rate(youngPassed, youngTotal),
+    mature: rate(maturePassed, matureTotal),
+    all: rate(youngPassed + maturePassed, youngTotal + matureTotal),
+  };
+}
+
 export class StatisticsService {
   private db: IDatabaseService;
   private settings: DecksSettings;
@@ -530,13 +670,13 @@ export class StatisticsService {
    */
   async getOverallStatistics(
     deckIds: string[] = [],
-    timeframe = "12months",
+    timeframe: StatisticsTimeframe = "12months",
     now: Date = new Date()
   ): Promise<Statistics> {
     try {
       const period = overviewPeriod(timeframe, now);
       this.logger.debug(
-        `[StatisticsService] Querying stats for timeframe: ${timeframe} (${period.days ?? "all"} days), deckIds: ${deckIds.length > 0 ? deckIds.join(",") : "all"}`
+        `[StatisticsService] Querying stats from ${period.start} to ${period.end} (${period.days ?? "all"} days), deckIds: ${deckIds.length > 0 ? deckIds.join(",") : "all"}`
       );
       return await this.overallFrom(
         {
@@ -596,7 +736,7 @@ export class StatisticsService {
    */
   async getStatisticsScreen(
     deckIds: string[],
-    timeframe: string,
+    timeframe: StatisticsTimeframe,
     ratingDays: number,
     activityDays: number,
     now: Date = new Date()
@@ -894,7 +1034,24 @@ export class StatisticsService {
     days: number,
     deckIds: string[] = [],
     now: Date = new Date()
-  ): Promise<Array<{ date: string; dueCount: number; count: number }>> {
+  ): Promise<ForecastData[]> {
+    const { late, days: forecast } = await this.getDueForecast(deckIds, days, now);
+    // Overdue cards are due today.
+    if (late > 0) {
+      const todayStr = toLocalDateString(studyDayStart(now, this.settings.review.nextDayStartsAt));
+      const today = forecast.find((f) => f.date === todayStr);
+      if (today) {
+        today.dueCount += late;
+        today.count += late;
+      } else {
+        forecast.unshift({ date: todayStr, dueCount: late, count: late });
+      }
+    }
+    return forecast;
+  }
+
+  /** Review cards already late, and those coming due on each of `days` study days from today, keyed by study day. */
+  async getDueForecast(deckIds: string[], days: number, now: Date = new Date()): Promise<DueForecast> {
     // Days are study days: before the rollover hour a card is due "yesterday".
     const rollover = this.settings.review.nextDayStartsAt;
     const todayStart = studyDayStart(now, rollover);
@@ -907,82 +1064,30 @@ export class StatisticsService {
     const SCHEDULABLE = `state = 'review'
         AND suspended_at IS NULL
         AND (buried_until IS NULL OR buried_until <= ?)`;
-
-    let sql: string;
-    let params: (string | number | null)[];
+    const placeholders = deckIds.map(() => "?").join(",");
+    const inDecks = deckIds.length === 0 ? "" : ` AND deck_id IN (${placeholders})`;
     const nowIso = now.toISOString();
 
-    if (deckIds.length === 0) {
-      sql = `
-        SELECT ${dayOf} as date, COUNT(*) as due_count
-        FROM flashcards
-        WHERE due_date >= ? AND due_date <= ? AND ${SCHEDULABLE}
-        GROUP BY ${dayOf}
-        ORDER BY ${dayOf}
-      `;
-      params = [todayStart.toISOString(), forecastEnd.toISOString(), nowIso];
-    } else {
-      const placeholders = deckIds.map(() => "?").join(",");
-      sql = `
-        SELECT ${dayOf} as date, COUNT(*) as due_count
-        FROM flashcards
-        WHERE due_date >= ? AND due_date <= ? AND ${SCHEDULABLE}
-          AND deck_id IN (${placeholders})
-        GROUP BY ${dayOf}
-        ORDER BY ${dayOf}
-      `;
-      params = [
-        todayStart.toISOString(),
-        forecastEnd.toISOString(),
-        nowIso,
-        ...deckIds,
-      ];
-    }
-
-    // Get overdue cards
-    let overdueSql: string;
-    let overdueParams: (string | number | null)[];
-
-    if (deckIds.length === 0) {
-      overdueSql = `SELECT COUNT(*) as count FROM flashcards WHERE due_date < ? AND ${SCHEDULABLE}`;
-      overdueParams = [todayStart.toISOString(), nowIso];
-    } else {
-      const placeholders = deckIds.map(() => "?").join(",");
-      overdueSql = `SELECT COUNT(*) as count FROM flashcards WHERE due_date < ? AND ${SCHEDULABLE} AND deck_id IN (${placeholders})`;
-      overdueParams = [todayStart.toISOString(), nowIso, ...deckIds];
-    }
+    const sql = `
+      SELECT ${dayOf} as date, COUNT(*) as due_count
+      FROM flashcards
+      WHERE due_date >= ? AND due_date <= ? AND ${SCHEDULABLE}${inDecks}
+      GROUP BY ${dayOf}
+      ORDER BY ${dayOf}
+    `;
+    const overdueSql = `SELECT COUNT(*) as count FROM flashcards WHERE due_date < ? AND ${SCHEDULABLE}${inDecks}`;
 
     const [results, overdueResults] = await Promise.all([
-      this.db.querySql<ForecastRow>(sql, params, { asObject: true }),
-      this.db.querySql<CountResult>(overdueSql, overdueParams, {
+      this.db.querySql<ForecastRow>(sql, [todayStart.toISOString(), forecastEnd.toISOString(), nowIso, ...deckIds], {
         asObject: true,
       }),
+      this.db.querySql<CountResult>(overdueSql, [todayStart.toISOString(), nowIso, ...deckIds], { asObject: true }),
     ]);
 
-    const overdueCount = overdueResults[0]?.count || 0;
-    const forecast = results.map((row) => ({
-      date: row.date,
-      dueCount: row.due_count || 0,
-      count: row.due_count || 0,
-    }));
-
-    // Add overdue cards to today's count
-    if (overdueCount > 0) {
-      const todayStr = toLocalDateString(todayStart);
-      const todayForecast = forecast.find((f) => f.date === todayStr);
-      if (todayForecast) {
-        todayForecast.dueCount += overdueCount;
-        todayForecast.count += overdueCount;
-      } else {
-        forecast.unshift({
-          date: todayStr,
-          dueCount: overdueCount,
-          count: overdueCount,
-        });
-      }
-    }
-
-    return forecast;
+    return {
+      late: overdueResults[0]?.count || 0,
+      days: results.map((row) => ({ date: row.date, dueCount: row.due_count || 0, count: row.due_count || 0 })),
+    };
   }
 
   /**
@@ -1617,20 +1722,172 @@ export class StatisticsService {
 
   private async readReviewPass(deckIds: string[]): Promise<ReviewPass> {
     const row = (await this.readKeptTotals(deckIds)) ?? (await this.sumReviewLogs(deckIds));
-    const rate = (passed: number, total: number) => ({ passed, total, rate: total > 0 ? (passed / total) * 100 : 0 });
-    const youngTotal = row?.young_total ?? 0;
-    const youngPassed = row?.young_passed ?? 0;
-    const matureTotal = row?.mature_total ?? 0;
-    const maturePassed = row?.mature_passed ?? 0;
-    return {
-      totalReviews: row?.reviews ?? 0,
-      totalTimeMs: row?.time_ms ?? 0,
-      retention: {
-        young: rate(youngPassed, youngTotal),
-        mature: rate(maturePassed, matureTotal),
-        all: rate(youngPassed + maturePassed, youngTotal + matureTotal),
-      },
-    };
+    return { totalReviews: row?.reviews ?? 0, totalTimeMs: row?.time_ms ?? 0, retention: retentionOf(row) };
+  }
+
+  /** Retention, first studies and the retention target over a stretch of days; no start reaches back to the first review. */
+  async getPeriodSummary(
+    deckIds: string[],
+    range: { start: Date | null; end: Date },
+    now: Date = new Date()
+  ): Promise<PeriodSummary> {
+    const studied = await this.studiedCardsByDeck(deckIds);
+    const target = await this.retentionTarget(studied);
+    // All time up to now: the kept totals answer without reading every review.
+    if (range.start === null && range.end.getTime() >= now.getTime()) {
+      const pass = await this.readReviewPass(deckIds);
+      const learned = [...studied.values()].reduce((sum, n) => sum + n, 0);
+      return { retention: pass.retention, learned, target };
+    }
+    const logs = deckIds.length === 0 ? null : await this.logsOfDecks(deckIds);
+    const where = [range.start ? "rl.reviewed_at >= ?" : "", "rl.reviewed_at <= ?", logs ? logs.inDecks : ""];
+    const sql = `SELECT ${reviewTotalsSelect("rl")},
+        COALESCE(SUM(CASE WHEN rl.old_state = 'new' THEN 1 ELSE 0 END), 0) AS learned
+      FROM ${logs ? logs.from : "review_logs rl"} WHERE ${where.filter((part) => part !== "").join(" AND ")}`;
+    const params = [...(range.start ? [range.start.toISOString()] : []), range.end.toISOString(), ...deckIds];
+    const [row] = await this.db.querySql<PeriodPassRow>(sql, params, { asObject: true });
+    return { retention: retentionOf(row), learned: row?.learned ?? 0, target };
+  }
+
+  /** Review-state cards per deck. */
+  private async studiedCardsByDeck(deckIds: string[]): Promise<Map<string, number>> {
+    const inDecks = deckIds.length === 0 ? "" : ` AND deck_id IN (${deckIds.map(() => "?").join(",")})`;
+    const rows = await this.db.querySql<{ deck_id: string; n: number }>(
+      `SELECT deck_id, COUNT(*) AS n FROM flashcards WHERE state = 'review'${inDecks} GROUP BY deck_id`,
+      deckIds,
+      { asObject: true }
+    );
+    return new Map(rows.map((row) => [row.deck_id, row.n]));
+  }
+
+  private async retentionTarget(studied: Map<string, number>): Promise<number | null> {
+    let cards = 0;
+    let sum = 0;
+    for (const deck of await this.db.getAllDecksWithProfiles()) {
+      const n = studied.get(deck.id) ?? 0;
+      cards += n;
+      sum += n * deck.profile.fsrs.requestRetention;
+    }
+    return cards > 0 ? (sum / cards) * 100 : null;
+  }
+
+  /**
+   * Reviewed cards at each level at moments from `start` to `end`; no start reaches back to the first review. Each
+   * moment walks back from the cards' levels now through the level changes their reviews made since.
+   */
+  async getKnowledgeOverTime(
+    deckIds: string[],
+    range: { start: Date | null; end: Date },
+    now: Date = new Date()
+  ): Promise<KnowledgePoint[]> {
+    const end = new Date(Math.min(range.end.getTime(), now.getTime()));
+    const logs = deckIds.length === 0 ? null : await this.logsOfDecks(deckIds);
+    const from = logs ? logs.from : "review_logs rl";
+    // Only the reviews of cards still here, whose levels now the walk starts from.
+    const inDecks = logs ? logs.inDecks : "rl.flashcard_id IN (SELECT id FROM flashcards)";
+    let start = range.start;
+    if (!start) {
+      const [first] = await this.db.querySql<{ at: string }>(
+        `SELECT rl.reviewed_at AS at FROM ${from} WHERE ${inDecks} ORDER BY rl.reviewed_at LIMIT 1`,
+        deckIds,
+        { asObject: true }
+      );
+      start = first ? new Date(first.at) : end;
+    }
+    const points = knowledgePoints(start, end);
+    const current = await this.heldLevels(deckIds);
+    // Each stretch between moments is summed through the reviewed_at index on its own, which avoids sorting every review.
+    const stretches = points
+      .map((at, i) => `(${i + 1}, '${at.toISOString()}', '${(points[i + 1] ?? FAR_FUTURE).toISOString()}')`)
+      .join(", ");
+    const sums = HELD_LEVELS.flatMap((level) => [
+      `SUM(CASE WHEN ${levelBandSql("rl.new_state", "rl.new_stability", level)} THEN 1 ELSE 0 END)`,
+      `SUM(CASE WHEN ${levelBandSql("rl.old_state", "rl.old_stability", level)} THEN 1 ELSE 0 END)`,
+    ]);
+    const rows = await this.db.querySql<{ i: number; sums: string }>(
+      `WITH stretch(i, lo, hi) AS (VALUES ${stretches})
+      SELECT stretch.i AS i, (
+        SELECT json_array(${sums.join(", ")})
+        FROM ${from}
+        WHERE rl.reviewed_at > stretch.lo AND rl.reviewed_at <= stretch.hi AND ${inDecks}
+      ) AS sums
+      FROM stretch`,
+      deckIds,
+      { asObject: true }
+    );
+    // changes[i] is what the reviews after moment i - 1 up to moment i did; the last is after `end`.
+    const changes = Array.from({ length: points.length + 1 }, () => emptyHeld());
+    for (const row of rows) {
+      const change = changes[row.i];
+      if (!change) continue;
+      const values = (JSON.parse(row.sums) as (number | null)[]).map((value) => value ?? 0);
+      HELD_LEVELS.forEach((level, k) => (change[level] += values[2 * k] - values[2 * k + 1]));
+    }
+    const later = emptyHeld();
+    const out: KnowledgePoint[] = [];
+    for (let i = points.length - 1; i >= 0; i--) {
+      const levels = emptyHeld();
+      for (const level of HELD_LEVELS) {
+        later[level] += changes[i + 1][level];
+        levels[level] = Math.max(0, current[level] - later[level]);
+      }
+      out.unshift({ at: points[i].toISOString(), levels });
+    }
+    return out;
+  }
+
+  /** Reviewed cards at each level now. */
+  private async heldLevels(deckIds: string[]): Promise<Record<HeldLevel, number>> {
+    const inDecks = deckIds.length === 0 ? "" : `WHERE deck_id IN (${deckIds.map(() => "?").join(",")})`;
+    const rows = await this.db.querySql<{ level: string; n: number }>(
+      `SELECT ${levelSql("state", "stability")} AS level, COUNT(*) AS n FROM flashcards ${inDecks} GROUP BY level`,
+      deckIds,
+      { asObject: true }
+    );
+    const levels = emptyHeld();
+    for (const row of rows) if (isHeldLevel(row.level)) levels[row.level] = row.n;
+    return levels;
+  }
+
+  /** Unsuspended leeches, one per note with its cards' lapses summed, most lapses first. */
+  async getTroubleCards(deckIds: string[], leechThreshold: number, limit = 3): Promise<TroubleCards> {
+    const inDecks = deckIds.length === 0 ? "" : ` AND deck_id IN (${deckIds.map(() => "?").join(",")})`;
+    const rows = await this.db.querySql<TroubleRow>(
+      `SELECT id, deck_id, front, back, lapses FROM flashcards WHERE lapses >= ? AND suspended_at IS NULL${inDecks}`,
+      [leechThreshold, ...deckIds],
+      { asObject: true }
+    );
+    const key = (deckId: string, front: string, back: string) => `${deckId}\u0000${front}\u0000${back}`;
+    const cards: TroubleCard[] = [];
+    const notes = new Map<string, TroubleCard>();
+    for (const row of rows) {
+      if (isReverseCardId(row.id)) continue;
+      const card = { id: row.id, deckId: row.deck_id, front: row.front, lapses: row.lapses };
+      cards.push(card);
+      if (!notes.has(key(row.deck_id, row.front, row.back))) notes.set(key(row.deck_id, row.front, row.back), card);
+    }
+    for (const row of rows) {
+      if (!isReverseCardId(row.id)) continue;
+      const note = notes.get(key(row.deck_id, row.back, row.front));
+      if (note) note.lapses += row.lapses;
+      else cards.push({ id: row.id, deckId: row.deck_id, front: row.front, lapses: row.lapses });
+    }
+    cards.sort((a, b) => b.lapses - a.lapses);
+    return { total: cards.length, cards: cards.slice(0, limit) };
+  }
+
+  /** New cards each deck took on per day over the last `days` days. */
+  async getNewCardPace(deckIds: string[], days: number, now: Date = new Date()): Promise<Map<string, number>> {
+    const inDecks = deckIds.length === 0 ? "" : ` AND f.deck_id IN (${deckIds.map(() => "?").join(",")})`;
+    const rows = await this.db.querySql<{ deck_id: string; n: number }>(
+      `SELECT f.deck_id AS deck_id, COUNT(*) AS n
+      FROM review_logs rl JOIN flashcards f ON rl.flashcard_id = f.id
+      WHERE rl.old_state = 'new' AND rl.reviewed_at >= ?${inDecks}
+      GROUP BY f.deck_id`,
+      [daysBefore(now, days).toISOString(), ...deckIds],
+      { asObject: true }
+    );
+    return new Map(rows.map((row) => [row.deck_id, row.n / days]));
   }
 
   /** The per-card totals the database keeps as reviews come and go; null where they aren't kept or are a later version's. */

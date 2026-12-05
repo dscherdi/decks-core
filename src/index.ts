@@ -77,11 +77,20 @@ export {
 export type { BadgeParts, DeckLookup } from "./services/FilterBadgeFormatter";
 export { Scheduler } from "./services/Scheduler";
 export type { SchedulerOptions, SchedulingPreview, SessionProgress, NewSession, ClozeStep } from "./services/Scheduler";
-export { StatisticsService } from "./services/StatisticsService";
+export { StatisticsService, HELD_LEVELS, knowledgePoints } from "./services/StatisticsService";
 export type {
   TimeframeStats,
   FutureDueData,
   BacklogForecastData,
+  StatisticsRange,
+  StatisticsTimeframe,
+  HeldLevel,
+  KnowledgePoint,
+  PeriodSummary,
+  DueForecast,
+  TroubleCard,
+  TroubleCards,
+  TrueRetentionStats,
 } from "./services/StatisticsService";
 export { CustomDeckService } from "./services/CustomDeckService";
 export { TagGroupService } from "./services/TagGroupService";
@@ -116,8 +125,8 @@ export {
 } from "./services/ExamGrading";
 export type { TypeInGradability } from "./services/ExamGrading";
 export { shuffleInPlace, sampleWithoutReplacement } from "./utils/sampling";
-export { applyDeckDailyLimits, limitDeckStatRows } from "./utils/daily-limits";
-export type { DailyLimitProfile, DayCounts, StudiedToday } from "./utils/daily-limits";
+export { applyDeckDailyLimits, limitDeckStatRows, planNewCards } from "./utils/daily-limits";
+export type { DailyLimitProfile, DayCounts, StudiedToday, NewCardPlan } from "./utils/daily-limits";
 export {
   ExamAttempt,
   buildExamPool,
