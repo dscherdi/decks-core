@@ -1,6 +1,8 @@
 import { StatisticsService } from "../../services/StatisticsService";
 import { DEFAULT_SETTINGS } from "../../settings";
 import type { Flashcard, IDatabaseService, ReviewLog } from "../../index";
+import { REVIEW_QUARTER_HOURS_STATE_SQL, REVIEW_QUARTER_HOURS_TRIGGERS, reviewQuarterHoursState } from "../../database/review-quarter-hours";
+import type { SchemaEntry } from "../../database/kept-sums";
 import { type ConformanceHost, syncNote, table, testDeck } from "./harness";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -125,6 +127,29 @@ export function describeStatisticsPeriod(host: ConformanceHost): void {
       expect(points[0].at).toBe(daysAgo(60).toISOString());
       expect(points[0].levels).toEqual({ learning: 0, young: 0, mature: 0, strong: 0, mastered: 1 });
       expect(points[points.length - 1].levels.strong).toBe(1);
+    });
+
+    it("walks back the reviews after a range that ended in the past", async () => {
+      const points = await stats.getKnowledgeOverTime([deckId], { start: daysAgo(30), end: daysAgo(8) }, NOW);
+      expect(points[points.length - 1].at).toBe(daysAgo(8).toISOString());
+      expect(points[points.length - 1].levels).toEqual({ learning: 1, young: 0, mature: 1, strong: 0, mastered: 1 });
+    });
+
+    it("reads all time from the kept quarter hours as from the logs", async () => {
+      const entries = await db.querySql<SchemaEntry>(REVIEW_QUARTER_HOURS_STATE_SQL, [], { asObject: true });
+      expect(reviewQuarterHoursState(entries)).toBe("current");
+      const first = new Date(daysAgo(60));
+      first.setHours(0, 0, 0, 0);
+      const read = async () => ({
+        screen: await stats.getStatisticsScreen([deckId], { start: first, end: NOW }, 61, 365, NOW),
+        knowledge: await stats.getKnowledgeOverTime([deckId], { start: null, end: NOW }, NOW),
+      });
+      const kept = await read();
+      for (const name of REVIEW_QUARTER_HOURS_TRIGGERS) await db.executeSql(`DROP TRIGGER ${name}`);
+      expect(await read()).toEqual(kept);
+      expect(kept.screen.overall.answerButtons).toEqual({ again: 1, hard: 0, good: 4, easy: 1 });
+      expect(kept.screen.activity.size).toBe(6);
+      expect(kept.knowledge[0].levels).toEqual({ learning: 0, young: 0, mature: 0, strong: 0, mastered: 1 });
     });
 
     it("keeps late cards apart from the days ahead", async () => {

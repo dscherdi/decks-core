@@ -9,8 +9,9 @@ import {
   DEFAULT_DECK_PROFILE,
   type SimulatedCardState,
   type MaturityProgressionResult,
-  type MaturityLevel,
   type ForecastData,
+  type HeldLevel,
+  HELD_LEVELS,
   MATURE_STABILITY_DAYS,
   MATURITY_LEVEL_DAYS,
   isCardMature,
@@ -42,6 +43,19 @@ import {
   reviewTotalsState,
   type SchemaEntry,
 } from "../database/review-totals";
+import {
+  QUARTER_HOUR_MS,
+  REVIEW_QUARTER_HOUR_COLUMNS,
+  REVIEW_QUARTER_HOURS_STATE_SQL,
+  REVIEW_QUARTER_HOURS_UNPLACED_SQL,
+  heldLevelColumn,
+  levelBandSql,
+  quarterHourContributions,
+  quarterHourKey,
+  quarterHourKeySQL,
+  quarterHourRangesSQL,
+  reviewQuarterHoursState,
+} from "../database/review-quarter-hours";
 import type {
   DailyStatsRow,
   AnswerButtonStatsRow,
@@ -194,6 +208,71 @@ interface CardShareRow {
   total: number;
 }
 
+/** Reviews the kept quarter hours count for a read; those outside its scope are taken away. */
+interface QuarterHourScope {
+  /** Condition on `rl` for the reviews in scope; '' for every review. */
+  inScope: string;
+  /** The deck ids its conditions take, once each. */
+  params: string[];
+  /** Ids of the cards with reviews the scope leaves out; null when there are none. */
+  outside: string | null;
+}
+
+/** Reviews from `lo` to `hi` (ISO), each end in or out; a null `hi` reaches past every review. */
+interface ReviewSpan {
+  lo: string;
+  loIn: boolean;
+  hi: string | null;
+  hiIn: boolean;
+}
+
+/** Above every quarter-hour key and every stored timestamp. */
+const ABOVE_ALL = "~";
+
+interface SpanPieces {
+  quarters: { span: number; lo: string; hi: string }[];
+  logs: { span: number; lo: string; loIn: boolean; hi: string; hiIn: boolean }[];
+}
+
+/** Each span's whole quarter hours, and the parts at its ends that only the logs can answer. */
+function spanPieces(spans: ReviewSpan[]): SpanPieces {
+  const pieces: SpanPieces = { quarters: [], logs: [] };
+  spans.forEach((span, i) => {
+    const lo = Date.parse(span.lo);
+    const hi = span.hi === null ? Infinity : Date.parse(span.hi);
+    const first = (span.loIn ? Math.ceil(lo / QUARTER_HOUR_MS) : Math.floor(lo / QUARTER_HOUR_MS) + 1) * QUARTER_HOUR_MS;
+    const last = Math.floor(hi / QUARTER_HOUR_MS) * QUARTER_HOUR_MS;
+    if (!(first < last)) {
+      pieces.logs.push({ span: i, lo: span.lo, loIn: span.loIn, hi: span.hi ?? ABOVE_ALL, hiIn: span.hiIn });
+      return;
+    }
+    if (!(span.loIn && first === lo)) {
+      pieces.logs.push({ span: i, lo: span.lo, loIn: span.loIn, hi: new Date(first).toISOString(), hiIn: false });
+    }
+    pieces.quarters.push({ span: i, lo: quarterHourKey(first), hi: span.hi === null ? ABOVE_ALL : quarterHourKey(last) });
+    if (span.hi !== null && !(last === hi && !span.hiIn)) {
+      pieces.logs.push({ span: i, lo: new Date(last).toISOString(), loIn: true, hi: span.hi, hiIn: span.hiIn });
+    }
+  });
+  return pieces;
+}
+
+/** The screen's per-day sums, in the order readWindowSegments returns them. */
+const SCREEN_COLUMNS = REVIEW_QUARTER_HOUR_COLUMNS.slice(0, 15);
+const HELD_COLUMNS = HELD_LEVELS.map(heldLevelColumn);
+
+/** A stretch of one day's reviews from its sums, in SCREEN_COLUMNS order. */
+function windowPart(segment: WindowSegment, sums: number[]): WindowPart {
+  const [reviews, timeMs, paced, pacedMs, newCards, learningCards, reviewCards, r1, r2, r3, r4, again, hard, good, easy] = sums;
+  return {
+    ...segment.flags,
+    day: segment.day,
+    reviews, timeMs, paced, pacedMs, newCards, learningCards, reviewCards,
+    ratings: [r1, r2, r3, r4],
+    labels: { again, hard, good, easy },
+  };
+}
+
 /** A full read of the review logs pays off once the decks hold 1/4 of the cards or more. */
 const SCAN_SHARE_DENOMINATOR = 4;
 /** How long the overall statistics' pass can still serve the retention call that follows. */
@@ -258,11 +337,6 @@ function overviewPeriod(timeframe: StatisticsTimeframe, now: Date): OverviewPeri
   return { days, start, end: now.toISOString() };
 }
 
-/** A reviewed card's level; new cards have none yet. */
-export type HeldLevel = Exclude<MaturityLevel, "new">;
-
-export const HELD_LEVELS: readonly HeldLevel[] = ["learning", "young", "mature", "strong", "mastered"];
-
 /** Reviewed cards at each level at one moment. */
 export interface KnowledgePoint {
   at: string;
@@ -323,25 +397,6 @@ function levelSql(state: string, stability: string): string {
     WHEN ${stability} >= ${d.mastered} THEN 'mastered' WHEN ${stability} >= ${d.strong} THEN 'strong'
     WHEN ${stability} >= ${d.mature} THEN 'mature' WHEN ${stability} >= ${d.young} THEN 'young' ELSE 'learning' END`;
 }
-
-/** Whether a card's state and stability put it at `level`, as maturityLevelOf reads them. */
-function levelBandSql(state: string, stability: string, level: HeldLevel): string {
-  const d = MATURITY_LEVEL_DAYS;
-  const bounds: Record<HeldLevel, [number | null, number | null]> = {
-    learning: [null, d.young],
-    young: [d.young, d.mature],
-    mature: [d.mature, d.strong],
-    strong: [d.strong, d.mastered],
-    mastered: [d.mastered, null],
-  };
-  const [low, high] = bounds[level];
-  const parts = [`${state} <> 'new'`];
-  if (low !== null) parts.push(`${stability} >= ${low}`);
-  if (high !== null) parts.push(`${stability} < ${high}`);
-  return parts.join(" AND ");
-}
-
-const FAR_FUTURE = new Date(8.64e15);
 
 function emptyHeld(): Record<HeldLevel, number> {
   return { learning: 0, young: 0, mature: 0, strong: 0, mastered: 0 };
@@ -779,8 +834,19 @@ export class StatisticsService {
     };
     const earliest = Math.min(starts.daily, starts.periodStart, starts.rating, starts.activity);
     const until = now.getTime() + DAY_KEY_MARGIN_MS;
-    const logs = deckIds.length === 0 ? null : await this.logsOfDecks(deckIds);
     const parts: WindowPart[] = [];
+    const scope = await this.quarterHourScope(deckIds, false);
+    if (scope) {
+      const segments = windowSegments(starts, earliest, until);
+      const spans = segments.map((segment) => ({ lo: segment.lo, loIn: true, hi: segment.hi, hiIn: false }));
+      const sums = await this.sumSpans(spans, SCREEN_COLUMNS, scope);
+      parts.push(...segments.map((segment, i) => windowPart(segment, sums[i])));
+      const logs = scope.inScope ? { from: "review_logs rl", inDecks: scope.inScope, byCard: false } : null;
+      const after = `rl.reviewed_at >= '${new Date(until).toISOString()}'`;
+      parts.push(...(await this.readGroupedWindows(starts, new Date(earliest), now, logs, scope.params, after)));
+      return screenWindows(parts.filter((part) => part.reviews > 0));
+    }
+    const logs = deckIds.length === 0 ? null : await this.logsOfDecks(deckIds);
     let grouped = `rl.reviewed_at >= '${new Date(earliest).toISOString()}'`;
     if (!logs?.byCard) {
       parts.push(...(await this.readWindowSegments(windowSegments(starts, earliest, until), logs, deckIds)));
@@ -809,18 +875,95 @@ export class StatisticsService {
       ) AS sums
       FROM seg`;
     const rows = await this.db.querySql<{ i: number; sums: string }>(sql, deckIds, { asObject: true });
-    return rows.map(({ i, sums }) => {
-      const [reviews, timeMs, paced, pacedMs, newCards, learningCards, reviewCards, r1, r2, r3, r4, again, hard, good, easy] = (
-        JSON.parse(sums) as (number | null)[]
-      ).map((value) => value ?? 0);
+    return rows.map(({ i, sums }) => windowPart(segments[i], (JSON.parse(sums) as (number | null)[]).map((value) => value ?? 0)));
+  }
+
+  /** Sums of `columns` over each span's reviews in scope: the kept quarter hours where whole, the logs at the ends. */
+  private async sumSpans(spans: ReviewSpan[], columns: readonly string[], scope: QuarterHourScope): Promise<number[][]> {
+    const totals = spans.map(() => columns.map(() => 0));
+    const add = (span: number, sums: string | null, sign: 1 | -1) => {
+      if (!sums) return;
+      (JSON.parse(sums) as (number | null)[]).forEach((value, k) => (totals[span][k] += sign * (value ?? 0)));
+    };
+    const { quarters, logs } = spanPieces(spans);
+    const parts = quarterHourContributions("rl");
+    const sums = columns.map((column) => `SUM(${parts[column]})`).join(", ");
+    if (quarters.length > 0) {
+      const ranges = quarters.map((piece, i) => `(${i}, '${piece.lo}', '${piece.hi}')`).join(", ");
+      const rows = await this.db.querySql<{ i: number; sums: string | null }>(quarterHourRangesSQL(ranges, columns), [], { asObject: true });
+      for (const row of rows) add(quarters[row.i].span, row.sums, 1);
+    }
+    if (logs.length > 0) {
+      const ranges = logs.map((piece, i) => `(${i}, '${piece.lo}', ${piece.loIn ? 1 : 0}, '${piece.hi}', ${piece.hiIn ? 1 : 0})`).join(", ");
+      const rows = await this.db.querySql<{ i: number; sums: string | null }>(
+        `WITH piece(i, lo, lo_in, hi, hi_in) AS (VALUES ${ranges})
+        SELECT piece.i AS i, (
+          SELECT json_array(${sums}) FROM review_logs rl
+          WHERE rl.reviewed_at >= piece.lo AND rl.reviewed_at <= piece.hi
+            AND (piece.lo_in OR rl.reviewed_at > piece.lo) AND (piece.hi_in OR rl.reviewed_at < piece.hi)${scope.inScope ? ` AND ${scope.inScope}` : ""}
+        ) AS sums
+        FROM piece`,
+        scope.inScope ? scope.params : [],
+        { asObject: true }
+      );
+      for (const row of rows) add(logs[row.i].span, row.sums, 1);
+    }
+    if (scope.outside && quarters.length > 0) {
+      // The quarter hours count every review; take away those of cards outside the scope, by quarter hour.
+      const rows = await this.db.querySql<{ q: string; sums: string }>(
+        `SELECT ${quarterHourKeySQL("rl")} AS q, json_array(${sums}) AS sums
+        FROM review_logs rl WHERE rl.flashcard_id IN (${scope.outside}) GROUP BY q`,
+        scope.params,
+        { asObject: true }
+      );
+      const sorted = [...quarters].sort((a, b) => (a.lo < b.lo ? -1 : a.lo > b.lo ? 1 : 0));
+      for (const row of rows) {
+        let lo = 0;
+        let hi = sorted.length - 1;
+        while (lo < hi) {
+          const mid = (lo + hi + 1) >> 1;
+          if (sorted[mid].lo <= row.q) lo = mid;
+          else hi = mid - 1;
+        }
+        const piece = sorted[lo];
+        if (piece.lo <= row.q && row.q < piece.hi) add(piece.span, row.sums, -1);
+      }
+    }
+    return totals;
+  }
+
+  /**
+   * How the kept quarter hours serve a read of `deckIds`' reviews (none: every review, or with `existing` every card's
+   * still here); null when they aren't current, or the reviews to take away are over a quarter of them all.
+   */
+  private async quarterHourScope(deckIds: string[], existing: boolean): Promise<QuarterHourScope | null> {
+    try {
+      const entries = await this.db.querySql<SchemaEntry>(REVIEW_QUARTER_HOURS_STATE_SQL, [], { asObject: true });
+      if (reviewQuarterHoursState(entries) !== "current") return null;
+      const [unplaced] = await this.db.querySql<{ n: number }>(REVIEW_QUARTER_HOURS_UNPLACED_SQL, [], { asObject: true });
+      if ((unplaced?.n ?? 0) > 0) return null;
+      if (deckIds.length === 0 && !existing) return { inScope: "", params: [], outside: null };
+      if (!(await this.keptTotalsCurrent())) return null;
+      const inDecks = deckIds.length === 0 ? "" : ` AND f.deck_id IN (${deckIds.map(() => "?").join(",")})`;
+      const left = `NOT EXISTS (SELECT 1 FROM flashcards f WHERE f.id = t.flashcard_id${inDecks})`;
+      const [share] = await this.db.querySql<{ outside: number; total: number }>(
+        `SELECT COALESCE(SUM(CASE WHEN ${left} THEN t.reviews ELSE 0 END), 0) AS outside, COALESCE(SUM(t.reviews), 0) AS total
+        FROM review_totals t`,
+        deckIds,
+        { asObject: true }
+      );
+      const outside = share?.outside ?? 0;
+      if (outside * SCAN_SHARE_DENOMINATOR > (share?.total ?? 0)) return null;
+      const cards = deckIds.length === 0 ? "SELECT id FROM flashcards" : `SELECT id FROM flashcards WHERE deck_id IN (${deckIds.map(() => "?").join(",")})`;
       return {
-        ...segments[i].flags,
-        day: segments[i].day,
-        reviews, timeMs, paced, pacedMs, newCards, learningCards, reviewCards,
-        ratings: [r1, r2, r3, r4],
-        labels: { again, hard, good, easy },
+        inScope: `+rl.flashcard_id IN (${cards})`,
+        params: deckIds,
+        outside: outside > 0 ? `SELECT t.flashcard_id FROM review_totals t WHERE ${left}` : null,
       };
-    });
+    } catch (error) {
+      this.logger.debug("[StatisticsService] Kept quarter hours unreadable; reading the logs instead:", error);
+      return null;
+    }
   }
 
   private async readGroupedWindows(
@@ -1781,10 +1924,11 @@ export class StatisticsService {
     now: Date = new Date()
   ): Promise<KnowledgePoint[]> {
     const end = new Date(Math.min(range.end.getTime(), now.getTime()));
-    const logs = deckIds.length === 0 ? null : await this.logsOfDecks(deckIds);
+    const scope = await this.quarterHourScope(deckIds, true);
+    const logs = scope || deckIds.length === 0 ? null : await this.logsOfDecks(deckIds);
     const from = logs ? logs.from : "review_logs rl";
     // Only the reviews of cards still here, whose levels now the walk starts from.
-    const inDecks = logs ? logs.inDecks : "rl.flashcard_id IN (SELECT id FROM flashcards)";
+    const inDecks = scope ? scope.inScope : logs ? logs.inDecks : "rl.flashcard_id IN (SELECT id FROM flashcards)";
     let start = range.start;
     if (!start) {
       const [first] = await this.db.querySql<{ at: string }>(
@@ -1796,32 +1940,14 @@ export class StatisticsService {
     }
     const points = knowledgePoints(start, end);
     const current = await this.heldLevels(deckIds);
-    // Each stretch between moments is summed through the reviewed_at index on its own, which avoids sorting every review.
-    const stretches = points
-      .map((at, i) => `(${i + 1}, '${at.toISOString()}', '${(points[i + 1] ?? FAR_FUTURE).toISOString()}')`)
-      .join(", ");
-    const sums = HELD_LEVELS.flatMap((level) => [
-      `SUM(CASE WHEN ${levelBandSql("rl.new_state", "rl.new_stability", level)} THEN 1 ELSE 0 END)`,
-      `SUM(CASE WHEN ${levelBandSql("rl.old_state", "rl.old_stability", level)} THEN 1 ELSE 0 END)`,
-    ]);
-    const rows = await this.db.querySql<{ i: number; sums: string }>(
-      `WITH stretch(i, lo, hi) AS (VALUES ${stretches})
-      SELECT stretch.i AS i, (
-        SELECT json_array(${sums.join(", ")})
-        FROM ${from}
-        WHERE rl.reviewed_at > stretch.lo AND rl.reviewed_at <= stretch.hi AND ${inDecks}
-      ) AS sums
-      FROM stretch`,
-      deckIds,
-      { asObject: true }
-    );
     // changes[i] is what the reviews after moment i - 1 up to moment i did; the last is after `end`.
     const changes = Array.from({ length: points.length + 1 }, () => emptyHeld());
-    for (const row of rows) {
-      const change = changes[row.i];
-      if (!change) continue;
-      const values = (JSON.parse(row.sums) as (number | null)[]).map((value) => value ?? 0);
-      HELD_LEVELS.forEach((level, k) => (change[level] += values[2 * k] - values[2 * k + 1]));
+    if (scope) {
+      const spans = points.map((at, i) => ({ lo: at.toISOString(), loIn: false, hi: points[i + 1]?.toISOString() ?? null, hiIn: true }));
+      const sums = await this.sumSpans(spans, HELD_COLUMNS, scope);
+      sums.forEach((values, i) => HELD_LEVELS.forEach((level, k) => (changes[i + 1][level] += values[k])));
+    } else {
+      await this.readLevelChanges(points, from, inDecks, deckIds, changes);
     }
     const later = emptyHeld();
     const out: KnowledgePoint[] = [];
@@ -1834,6 +1960,51 @@ export class StatisticsService {
       out.unshift({ at: points[i].toISOString(), levels });
     }
     return out;
+  }
+
+  /** The level changes between the moments, summed from the logs; each stretch through the reviewed_at index on its own. */
+  private async readLevelChanges(
+    points: Date[],
+    from: string,
+    inDecks: string,
+    deckIds: string[],
+    changes: Record<HeldLevel, number>[]
+  ): Promise<void> {
+    const sums = HELD_LEVELS.flatMap((level) => [
+      `SUM(CASE WHEN ${levelBandSql("rl.new_state", "rl.new_stability", level)} THEN 1 ELSE 0 END)`,
+      `SUM(CASE WHEN ${levelBandSql("rl.old_state", "rl.old_stability", level)} THEN 1 ELSE 0 END)`,
+    ]);
+    const add = (i: number, json: string | null) => {
+      const change = changes[i];
+      if (!change || !json) return;
+      const values = (JSON.parse(json) as (number | null)[]).map((value) => value ?? 0);
+      HELD_LEVELS.forEach((level, k) => (change[level] += values[2 * k] - values[2 * k + 1]));
+    };
+    if (points.length > 1) {
+      const stretches = points
+        .slice(0, -1)
+        .map((at, i) => `(${i + 1}, '${at.toISOString()}', '${points[i + 1].toISOString()}')`)
+        .join(", ");
+      const rows = await this.db.querySql<{ i: number; sums: string }>(
+        `WITH stretch(i, lo, hi) AS (VALUES ${stretches})
+        SELECT stretch.i AS i, (
+          SELECT json_array(${sums.join(", ")})
+          FROM ${from}
+          WHERE rl.reviewed_at > stretch.lo AND rl.reviewed_at <= stretch.hi AND ${inDecks}
+        ) AS sums
+        FROM stretch`,
+        deckIds,
+        { asObject: true }
+      );
+      for (const row of rows) add(row.i, row.sums);
+    }
+    // After the last moment, with no upper bound.
+    const [after] = await this.db.querySql<{ sums: string }>(
+      `SELECT json_array(${sums.join(", ")}) AS sums FROM ${from} WHERE rl.reviewed_at > ? AND ${inDecks}`,
+      [points[points.length - 1].toISOString(), ...deckIds],
+      { asObject: true }
+    );
+    add(points.length, after?.sums ?? null);
   }
 
   /** Reviewed cards at each level now. */

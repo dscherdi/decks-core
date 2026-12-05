@@ -19,6 +19,9 @@ export { remapCardIdsToDeckIndependent } from "./database/remapCardIds";
 export * from "./database/note-order";
 export * from "./database/added-columns";
 export * from "./database/review-totals";
+export * from "./database/review-quarter-hours";
+export * from "./database/kept-review-sums";
+export type { KeptSumsBuild, KeptSumsState } from "./database/kept-sums";
 export * from "./database/profile-parsing";
 export * from "./database/sql-types";
 export {
@@ -77,14 +80,13 @@ export {
 export type { BadgeParts, DeckLookup } from "./services/FilterBadgeFormatter";
 export { Scheduler } from "./services/Scheduler";
 export type { SchedulerOptions, SchedulingPreview, SessionProgress, NewSession, ClozeStep } from "./services/Scheduler";
-export { StatisticsService, HELD_LEVELS, knowledgePoints } from "./services/StatisticsService";
+export { StatisticsService, knowledgePoints } from "./services/StatisticsService";
 export type {
   TimeframeStats,
   FutureDueData,
   BacklogForecastData,
   StatisticsRange,
   StatisticsTimeframe,
-  HeldLevel,
   KnowledgePoint,
   PeriodSummary,
   DueForecast,

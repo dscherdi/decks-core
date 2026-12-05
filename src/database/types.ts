@@ -701,6 +701,11 @@ export type MaturityLevel = "new" | "learning" | "young" | "mature" | "strong" |
 
 export const MATURITY_LEVELS: readonly MaturityLevel[] = ["new", "learning", "young", "mature", "strong", "mastered"];
 
+/** A reviewed card's level; new cards have none yet. */
+export type HeldLevel = Exclude<MaturityLevel, "new">;
+
+export const HELD_LEVELS: readonly HeldLevel[] = ["learning", "young", "mature", "strong", "mastered"];
+
 export function maturityLevelOf(card: Pick<Flashcard, "state" | "stability">): MaturityLevel {
   if (card.state === "new") return "new";
   const s = card.stability;
