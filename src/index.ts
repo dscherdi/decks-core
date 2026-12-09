@@ -93,7 +93,17 @@ export type {
   TroubleCard,
   TroubleCards,
   TrueRetentionStats,
+  StudySimulation,
+  StudySimulationDay,
 } from "./services/StatisticsService";
+export { simulateStudy, blendGradeSplit, DEFAULT_GRADE_SPLIT } from "./services/study-simulation";
+export type {
+  SimulationCard,
+  GradeSplit,
+  SimulationDeck,
+  SimulatedDay,
+  SimulationOptions,
+} from "./services/study-simulation";
 export { CustomDeckService } from "./services/CustomDeckService";
 export { TagGroupService } from "./services/TagGroupService";
 export { computeCardHealth, isCardLeech, isCardDense } from "./services/CardHealth";

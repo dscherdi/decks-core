@@ -7,8 +7,6 @@ import {
   type DeckStats,
   type DeckGroup,
   DEFAULT_DECK_PROFILE,
-  type SimulatedCardState,
-  type MaturityProgressionResult,
   type ForecastData,
   type HeldLevel,
   HELD_LEVELS,
@@ -17,7 +15,7 @@ import {
   isCardMature,
 } from "../database/types";
 import type { DecksSettings } from "../settings";
-import { FSRS, intervalStudyDays, reviewStateOf, type RatingLabel } from "../algorithm/fsrs";
+import { FSRS, intervalStudyDays, reviewStateOf } from "../algorithm/fsrs";
 import {
   DEFAULT_FSRS_PARAMETERS,
   validateFSRSWeights,
@@ -34,6 +32,15 @@ import {
   toLocalDateString,
 } from "../utils/date-utils";
 import { yieldToUI } from "../utils/ui";
+import { planNewCards } from "../utils/daily-limits";
+import {
+  blendGradeSplit,
+  simulateStudy as runSimulation,
+  type GradeSplit,
+  type SimulatedDay,
+  type SimulationCard,
+  type SimulationDeck,
+} from "./study-simulation";
 import { isReverseCardId } from "./ReverseCards";
 import { localDayKeySQL, localDayOfKey } from "../utils/local-days";
 import {
@@ -64,6 +71,36 @@ import type {
   CountResult,
   SqlJsValue,
 } from "../database/sql-types";
+
+/** A simulated study day, by its local date. */
+export interface StudySimulationDay extends SimulatedDay {
+  date: string;
+}
+
+export interface StudySimulation {
+  days: StudySimulationDay[];
+  /** How long a timed review took on average in the logs; null without timed reviews. */
+  secondsPerReview: number | null;
+  totalCards: number;
+  newCards: number;
+}
+
+interface SimulationCardRow {
+  deck_id: string;
+  state: string;
+  stability: number;
+  difficulty: number;
+  last_reviewed: string | null;
+  due_date: string;
+}
+
+interface GradeSplitRow {
+  rating: number;
+  first: number;
+  later: number;
+  ms: number;
+  timed: number;
+}
 
 export interface TimeframeStats {
   reviews: number;
@@ -2293,805 +2330,6 @@ export class StatisticsService {
   }
 
   /**
-   * Extract empirical performance profile from user's review history
-   * Analyzes last 1000 review logs to determine:
-   * - Button distribution (Again/Hard/Good/Easy percentages)
-   * - Stability growth ratios by rating (for validation only - FSRS class handles actual calculations)
-   */
-  private async calculateEmpiricalPerformanceProfile(
-    deckIds: string[]
-  ): Promise<{
-    buttonDistribution: {
-      again: number;
-      hard: number;
-      good: number;
-      easy: number;
-    };
-    stabilityGrowthByRating: {
-      1: number;
-      2: number;
-      3: number;
-      4: number;
-    };
-    sampleSize: number;
-    hasSufficientData: boolean;
-  }> {
-    const SAMPLE_SIZE = 1000;
-    const MIN_SAMPLE_SIZE = 50;
-
-    // Sort deckIds for deterministic query results
-    const sortedDeckIds = [...deckIds].sort();
-
-    // Query last 1000 review logs with stability data
-    let sql: string;
-    let params: (string | number | null)[];
-
-    if (sortedDeckIds.length === 0) {
-      sql = `
-        SELECT
-          rating,
-          old_stability,
-          new_stability
-        FROM review_logs
-        WHERE old_stability > 0
-          AND new_stability > 0
-          AND old_stability IS NOT NULL
-          AND new_stability IS NOT NULL
-        ORDER BY reviewed_at DESC
-        LIMIT ?
-      `;
-      params = [SAMPLE_SIZE];
-    } else {
-      const placeholders = sortedDeckIds.map(() => "?").join(",");
-      sql = `
-        SELECT
-          rl.rating,
-          rl.old_stability,
-          rl.new_stability
-        FROM review_logs rl
-        JOIN flashcards f ON rl.flashcard_id = f.id
-        WHERE f.deck_id IN (${placeholders})
-          AND rl.old_stability > 0
-          AND rl.new_stability > 0
-          AND rl.old_stability IS NOT NULL
-          AND rl.new_stability IS NOT NULL
-        ORDER BY rl.reviewed_at DESC, rl.flashcard_id ASC
-        LIMIT ?
-      `;
-      params = [...sortedDeckIds, SAMPLE_SIZE];
-    }
-
-    const results = await this.db.querySql(sql, params);
-
-    // Default fallback for users with little data
-    const defaultProfile = {
-      buttonDistribution: {
-        again: 0.05,
-        hard: 0.1,
-        good: 0.75,
-        easy: 0.1,
-      },
-      stabilityGrowthByRating: {
-        1: 0.5, // Forgetting - stability drops ~50%
-        2: 1.2, // Hard - modest growth
-        3: 1.6, // Good - typical growth
-        4: 2.2, // Easy - strong growth
-      },
-      sampleSize: 0,
-      hasSufficientData: false,
-    };
-
-    if (results.length < MIN_SAMPLE_SIZE) {
-      this.logger.debug(
-        `[StatisticsService] Insufficient review data (${results.length} reviews), using default performance profile`
-      );
-      return defaultProfile;
-    }
-
-    // Calculate button distribution
-    const buttonCounts: { [key: number]: number } = { 1: 0, 2: 0, 3: 0, 4: 0 };
-    const stabilityRatios: { [key: number]: number[] } = {
-      1: [],
-      2: [],
-      3: [],
-      4: [],
-    };
-
-    results.forEach((row: SqlJsValue[]) => {
-      const rating = row[0] as number;
-      const oldStability = row[1] as number;
-      const newStability = row[2] as number;
-
-      if (rating >= 1 && rating <= 4) {
-        buttonCounts[rating]++;
-
-        // Calculate stability ratio
-        if (
-          oldStability > 0 &&
-          newStability > 0 &&
-          isFinite(newStability / oldStability)
-        ) {
-          const ratio = newStability / oldStability;
-          // Filter outliers (ratio between 0.1 and 10.0)
-          if (ratio >= 0.1 && ratio <= 10.0) {
-            stabilityRatios[rating].push(ratio);
-          }
-        }
-      }
-    });
-
-    const totalReviews = results.length;
-
-    // Calculate percentages
-    const buttonDistribution = {
-      again: buttonCounts[1] / totalReviews,
-      hard: buttonCounts[2] / totalReviews,
-      good: buttonCounts[3] / totalReviews,
-      easy: buttonCounts[4] / totalReviews,
-    };
-
-    // Calculate average stability growth by rating
-    const stabilityGrowthByRating = {
-      1: 0,
-      2: 0,
-      3: 0,
-      4: 0,
-    };
-    for (const rating of [1, 2, 3, 4] as const) {
-      const ratios = stabilityRatios[rating];
-      if (ratios.length >= 5) {
-        const average = ratios.reduce((sum, r) => sum + r, 0) / ratios.length;
-        stabilityGrowthByRating[rating] = average;
-      } else {
-        // Fallback to defaults
-        stabilityGrowthByRating[rating] =
-          defaultProfile.stabilityGrowthByRating[rating];
-      }
-    }
-
-    this.logger.debug(
-      `[StatisticsService] Calculated empirical performance profile from ${totalReviews} reviews:`,
-      { buttonDistribution, stabilityGrowthByRating }
-    );
-
-    return {
-      buttonDistribution,
-      stabilityGrowthByRating,
-      sampleSize: totalReviews,
-      hasSufficientData: true,
-    };
-  }
-
-  /**
-   * Simulate maturity progression using high-fidelity FSRS-based simulation
-   * - Uses empirical button distribution from review history
-   * - Respects daily limits (newCardsPerDay, reviewCardsPerDay)
-   * - Delegates all FSRS calculations to FSRS class (perfect algorithm fidelity)
-   * - Defines maturity by stability (S >= 21 days), not interval
-   */
-  async simulateMaturityProgression(
-    deckIds: string[],
-    maxDays = 365,
-    now: Date = new Date()
-  ): Promise<MaturityProgressionResult> {
-    // Reset rating counter for deterministic results
-    this.ratingCounter = 0;
-
-    const MATURITY_THRESHOLD_DAYS = MATURE_STABILITY_DAYS;
-
-    if (!deckIds || deckIds.length === 0) {
-      return {
-        dailySnapshots: [],
-        maintenanceLevel: null,
-        equilibriumDetectedAt: null,
-        totalCards: 0,
-        empiricalLapseRate: 0,
-        theoreticalMaintenanceLevel: null,
-      };
-    }
-
-    // Yield immediately to allow UI to show loading state
-    await yieldToUI();
-
-    // Get all flashcards for the selected decks
-    const allCards = [];
-    for (const deckId of deckIds) {
-      const cards = await this.db.getFlashcardsByDeck(deckId);
-      allCards.push(...cards);
-    }
-
-    // Sort by card ID to ensure deterministic order
-    allCards.sort((a, b) => a.id.localeCompare(b.id));
-
-    if (allCards.length === 0) {
-      return {
-        dailySnapshots: [],
-        maintenanceLevel: null,
-        equilibriumDetectedAt: null,
-        totalCards: 0,
-        empiricalLapseRate: 0,
-        theoreticalMaintenanceLevel: null,
-      };
-    }
-
-    // Yield after database queries complete
-    await yieldToUI();
-
-    // Get deck configs for daily limits and FSRS settings
-    let totalNewCardsPerDay = 0;
-    let totalReviewCardsPerDay = 0;
-    let avgRequestRetention = 0;
-    let deckCount = 0;
-
-    for (const deckId of deckIds) {
-      const deck = await this.db.getDeckWithProfile(deckId);
-      if (deck) {
-        const config = deck.profile || DEFAULT_DECK_PROFILE;
-
-        // Aggregate daily limits
-        if (config.hasNewCardsLimitEnabled && config.newCardsPerDay > 0) {
-          totalNewCardsPerDay += config.newCardsPerDay;
-        } else {
-          totalNewCardsPerDay = Infinity; // Unlimited
-        }
-
-        if (config.hasReviewCardsLimitEnabled && config.reviewCardsPerDay > 0) {
-          totalReviewCardsPerDay += config.reviewCardsPerDay;
-        } else {
-          totalReviewCardsPerDay = Infinity; // Unlimited
-        }
-
-        avgRequestRetention += config.fsrs.requestRetention || 0.9;
-        deckCount++;
-      }
-    }
-
-    const requestRetention =
-      deckCount > 0
-        ? Math.round((avgRequestRetention / deckCount) * 10000) / 10000
-        : 0.9;
-
-    // If limits are infinite, infer realistic limits from review history
-    if (
-      totalNewCardsPerDay === Infinity ||
-      totalReviewCardsPerDay === Infinity
-    ) {
-      // Query review history to calculate average reviews per day
-      // Join with flashcards to filter by deck_id
-      const sql = `
-        SELECT COUNT(*) as total_reviews,
-               MIN(DATE(rl.reviewed_at)) as first_review,
-               MAX(DATE(rl.reviewed_at)) as last_review
-        FROM review_logs rl
-        INNER JOIN flashcards f ON rl.flashcard_id = f.id
-        WHERE f.deck_id IN (${deckIds.map(() => "?").join(",")})
-      `;
-
-      const results = await this.db.querySql<{
-        total_reviews: number;
-        first_review: string | null;
-        last_review: string | null;
-      }>(sql, deckIds, { asObject: true });
-
-      if (
-        results.length > 0 &&
-        results[0].first_review &&
-        results[0].last_review
-      ) {
-        const totalReviews = results[0].total_reviews;
-        const firstDate = new Date(results[0].first_review);
-        const lastDate = new Date(results[0].last_review);
-        const daysDiff = Math.max(
-          1,
-          (lastDate.getTime() - firstDate.getTime()) / 86400000
-        );
-        const avgReviewsPerDay = Math.round(totalReviews / daysDiff);
-
-        // Only use inferred limits if there's meaningful review history (at least 7 days)
-        if (daysDiff >= 7 && avgReviewsPerDay > 0) {
-          // Use total historical pace as daily review pool (no arbitrary split)
-          const dailyReviewPool = avgReviewsPerDay;
-
-          // If deck limits are enabled and lower, respect them
-          if (totalNewCardsPerDay === Infinity) {
-            totalNewCardsPerDay = dailyReviewPool; // Can process up to full pool as new cards
-          }
-          if (totalReviewCardsPerDay === Infinity) {
-            totalReviewCardsPerDay = dailyReviewPool; // Can process up to full pool as reviews
-          }
-
-          this.logger.debug(
-            "[StatisticsService] Using historical daily pace as review pool:",
-            {
-              dailyReviewPool,
-              avgReviewsPerDay,
-              daysDiff,
-              totalReviews,
-            }
-          );
-        } else {
-          // No meaningful review history - use conservative defaults to show realistic forecast
-          // Default to 20 new cards/day and 200 review cards/day (typical user behavior)
-          if (totalNewCardsPerDay === Infinity) {
-            totalNewCardsPerDay = 20;
-          }
-          if (totalReviewCardsPerDay === Infinity) {
-            totalReviewCardsPerDay = 200;
-          }
-
-          this.logger.debug(
-            "[StatisticsService] No review history, using default limits:",
-            {
-              totalNewCardsPerDay,
-              totalReviewCardsPerDay,
-            }
-          );
-        }
-      } else {
-        // No review history at all - use conservative defaults
-        if (totalNewCardsPerDay === Infinity) {
-          totalNewCardsPerDay = 20;
-        }
-        if (totalReviewCardsPerDay === Infinity) {
-          totalReviewCardsPerDay = 200;
-        }
-
-        this.logger.debug(
-          "[StatisticsService] No review history, using default limits:",
-          {
-            totalNewCardsPerDay,
-            totalReviewCardsPerDay,
-          }
-        );
-      }
-    }
-
-    // Calculate empirical performance profile
-    const performanceProfile =
-      await this.calculateEmpiricalPerformanceProfile(deckIds);
-
-    // Yield after profile calculation
-    await yieldToUI();
-
-    // Get total cards and empirical lapse rate
-    const totalCards = allCards.length;
-    const empiricalLapseRate = performanceProfile.buttonDistribution.again;
-
-    // Get nextDayStartsAt from settings
-    const nextDayStartsAt = this.settings.review.nextDayStartsAt || 4;
-
-    const cardStates: SimulatedCardState[] = allCards.map((card) => {
-      const dueMs = new Date(card.dueDate).getTime();
-      const lastReviewedMs = card.lastReviewed
-        ? new Date(card.lastReviewed).getTime()
-        : dueMs - 86400000; // Default to 1 day before due if never reviewed
-
-      return {
-        id: card.id,
-        deckId: card.deckId,
-        state: card.state,
-        stability: card.stability || 1,
-        difficulty: card.difficulty || 5,
-        dueDate: dueMs,
-        lastReviewedDate: lastReviewedMs,
-        repetitions: card.repetitions || 0,
-        lapses: card.lapses || 0,
-      };
-    });
-
-    const result: Array<{
-      date: string;
-      newCards: number;
-      learningCards: number;
-      matureCards: number;
-    }> = [];
-
-    // Track consecutive days without activity to detect true completion
-    let consecutiveDaysWithoutActivity = 0;
-    const MAX_IDLE_DAYS = 7;
-
-    // Equilibrium detection variables
-    const EQUILIBRIUM_WINDOW_DAYS = 14; // Rolling window for variance check
-    const EQUILIBRIUM_VARIANCE_THRESHOLD = 0.01; // 1% of total cards
-    let equilibriumDetected = false;
-    let equilibriumDay: number | null = null;
-    let equilibriumMaintenanceLevel: number | null = null;
-    const learningCountWindow: number[] = []; // Sliding window of last 14 days' learning counts
-    let consecutiveDaysStable = 0; // Count of days variance is below threshold
-
-    // Create FSRS instance (use first deck's config or average settings)
-    const firstDeck = await this.db.getDeckWithProfile(deckIds[0]);
-    const firstConfig = firstDeck?.profile || DEFAULT_DECK_PROFILE;
-
-    const fsrs = new FSRS({
-      requestRetention,
-      profile: firstConfig.fsrs.profile || "STANDARD",
-      nextDayStartsAt,
-    });
-
-    // Yield before starting the main simulation loop
-    await yieldToUI();
-
-    // For each day in the future, simulate reviews
-    for (let day = 0; day < maxDays; day++) {
-      // Calendar days, not 24h steps: across a clock change two steps can share a day.
-      const currentDate = addCalendarDays(now, day);
-      const currentDayMs = currentDate.getTime();
-      const dateKey = toLocalDateString(currentDate);
-
-      // Separate new cards from review cards
-      const newCardsDue = cardStates.filter(
-        (card) => card.state === "new" && card.dueDate <= currentDayMs
-      );
-      const reviewCardsDue = cardStates.filter(
-        (card) => card.state === "review" && card.dueDate <= currentDayMs
-      );
-
-      // Sort by due date (earliest first) with card ID as stable tiebreaker
-      newCardsDue.sort((a, b) => {
-        const dateDiff = a.dueDate - b.dueDate;
-        return dateDiff !== 0 ? dateDiff : a.id.localeCompare(b.id);
-      });
-      reviewCardsDue.sort((a, b) => {
-        const dateDiff = a.dueDate - b.dueDate;
-        return dateDiff !== 0 ? dateDiff : a.id.localeCompare(b.id);
-      });
-
-      // Calculate daily capacity
-      let remainingCapacity = totalReviewCardsPerDay; // This is now dailyReviewPool from Fix 5
-
-      // Priority 1: Process due review cards (sorted by earliest due first)
-      const reviewCardsToProcess =
-        remainingCapacity === Infinity
-          ? reviewCardsDue
-          : reviewCardsDue.slice(
-              0,
-              Math.min(reviewCardsDue.length, remainingCapacity)
-            );
-
-      // Deduct processed reviews from capacity
-      if (remainingCapacity !== Infinity) {
-        remainingCapacity -= reviewCardsToProcess.length;
-      }
-
-      // Priority 2: Process new cards with remaining capacity
-      const newCardsToProcess =
-        remainingCapacity === Infinity || totalNewCardsPerDay === Infinity
-          ? newCardsDue.slice(
-              0,
-              Math.min(
-                newCardsDue.length,
-                totalNewCardsPerDay === Infinity
-                  ? Infinity
-                  : totalNewCardsPerDay
-              )
-            )
-          : newCardsDue.slice(
-              0,
-              Math.min(
-                newCardsDue.length,
-                Math.min(remainingCapacity, totalNewCardsPerDay)
-              )
-            );
-
-      let processedCards = 0;
-
-      // Process review cards FIRST (priority)
-      for (const cardState of reviewCardsToProcess) {
-        processedCards++;
-
-        // Simulate a rating based on empirical distribution
-        const ratingNum = this.selectRatingFromDistribution(
-          performanceProfile.buttonDistribution
-        );
-        const ratingLabel = this.ratingNumberToLabel(ratingNum);
-
-        // Convert SimulatedCardState to Flashcard-like object for FSRS
-        const cardAsFlashcard: Partial<Flashcard> = {
-          id: cardState.id,
-          deckId: cardState.deckId,
-          state: "review",
-          stability: cardState.stability,
-          difficulty: cardState.difficulty,
-          repetitions: cardState.repetitions,
-          lapses: cardState.lapses,
-          lastReviewed: new Date(cardState.lastReviewedDate).toISOString(),
-          dueDate: new Date(cardState.dueDate).toISOString(),
-          interval: 0,
-          // Other fields not used by FSRS
-          front: "",
-          back: "",
-          created: "",
-          modified: "",
-        };
-
-        // Use FSRS to calculate the outcome for this rating
-        const schedulingInfo = fsrs.getSchedulingInfo(
-          cardAsFlashcard as Flashcard,
-          currentDate
-        );
-        const outcome = schedulingInfo[ratingLabel];
-
-        // Update card state from FSRS outcome
-        cardState.stability = outcome.stability;
-        cardState.difficulty = outcome.difficulty;
-        cardState.repetitions = outcome.repetitions;
-        cardState.dueDate = new Date(outcome.dueDate).getTime();
-        cardState.lastReviewedDate = currentDayMs;
-
-        if (ratingNum === 1) {
-          cardState.lapses++;
-        }
-      }
-
-      // Process new cards SECOND (with remaining capacity)
-      for (const cardState of newCardsToProcess) {
-        processedCards++;
-
-        // Simulate a rating based on empirical distribution
-        const ratingNum = this.selectRatingFromDistribution(
-          performanceProfile.buttonDistribution
-        );
-        const ratingLabel = this.ratingNumberToLabel(ratingNum);
-
-        // Convert SimulatedCardState to Flashcard-like object for FSRS
-        const cardAsFlashcard: Partial<Flashcard> = {
-          id: cardState.id,
-          deckId: cardState.deckId,
-          state: "new",
-          stability: cardState.stability,
-          difficulty: cardState.difficulty,
-          repetitions: cardState.repetitions,
-          lapses: cardState.lapses,
-          lastReviewed: new Date(cardState.lastReviewedDate).toISOString(),
-          dueDate: new Date(cardState.dueDate).toISOString(),
-          interval: 0,
-          // Other fields not used by FSRS
-          front: "",
-          back: "",
-          created: "",
-          modified: "",
-        };
-
-        // Use FSRS to calculate the outcome for this rating
-        const schedulingInfo = fsrs.getSchedulingInfo(
-          cardAsFlashcard as Flashcard,
-          currentDate
-        );
-        const outcome = schedulingInfo[ratingLabel];
-
-        // Update card state from FSRS outcome
-        cardState.state = "review";
-        cardState.stability = outcome.stability;
-        cardState.difficulty = outcome.difficulty;
-        cardState.repetitions = outcome.repetitions;
-        cardState.dueDate = new Date(outcome.dueDate).getTime();
-        cardState.lastReviewedDate = currentDayMs;
-
-        if (ratingNum === 1) {
-          cardState.lapses++;
-        }
-      }
-
-      // Classify cards by stability (not interval)
-      let newCount = 0;
-      let learningCount = 0;
-      let matureCount = 0;
-
-      for (const cardState of cardStates) {
-        if (cardState.state === "new") {
-          newCount++;
-        } else if (cardState.stability < MATURITY_THRESHOLD_DAYS) {
-          learningCount++;
-        } else {
-          matureCount++;
-        }
-      }
-
-      result.push({
-        date: dateKey,
-        newCards: newCount,
-        learningCards: learningCount,
-        matureCards: matureCount,
-      });
-
-      // Equilibrium detection (only start after all new cards are introduced)
-      if (newCount === 0 && !equilibriumDetected) {
-        // Add current learning count to window
-        learningCountWindow.push(learningCount);
-
-        // Keep only last EQUILIBRIUM_WINDOW_DAYS values
-        if (learningCountWindow.length > EQUILIBRIUM_WINDOW_DAYS) {
-          learningCountWindow.shift();
-        }
-
-        // Check if we have a full window
-        if (learningCountWindow.length === EQUILIBRIUM_WINDOW_DAYS) {
-          // Calculate variance of learning count over window
-          const mean =
-            learningCountWindow.reduce((sum, val) => sum + val, 0) /
-            EQUILIBRIUM_WINDOW_DAYS;
-          const variance =
-            learningCountWindow.reduce(
-              (sum, val) => sum + Math.pow(val - mean, 2),
-              0
-            ) / EQUILIBRIUM_WINDOW_DAYS;
-          const stdDev = Math.sqrt(variance);
-
-          // Check if variance is below threshold (1% of total cards)
-          const varianceThreshold = totalCards * EQUILIBRIUM_VARIANCE_THRESHOLD;
-
-          if (stdDev < varianceThreshold) {
-            consecutiveDaysStable++;
-
-            // Detect equilibrium after 14 consecutive stable days
-            if (
-              consecutiveDaysStable >= EQUILIBRIUM_WINDOW_DAYS &&
-              !equilibriumDetected
-            ) {
-              equilibriumDetected = true;
-              equilibriumDay = day;
-              equilibriumMaintenanceLevel = (mean / totalCards) * 100; // Convert to percentage
-
-              this.logger.debug(
-                `[simulateMaturityProgression] Equilibrium detected at day ${day}: ` +
-                  `Maintenance level = ${equilibriumMaintenanceLevel.toFixed(2)}% ` +
-                  `(~${Math.round(mean)} cards, stdDev=${stdDev.toFixed(1)})`
-              );
-            }
-          } else {
-            // Variance exceeded threshold, reset stable counter
-            consecutiveDaysStable = 0;
-            learningCountWindow.length = 0;
-          }
-        }
-      }
-
-      // Debug logging every 30 days to track progress
-      if (day % 30 === 0) {
-        this.logger.debug(
-          `[simulateMaturityProgression] Day ${day}: ${newCount} new, ${learningCount} learning, ${matureCount} mature. ` +
-            `Processed: ${processedCards} cards (${reviewCardsToProcess.length} review, ${newCardsToProcess.length} new). ` +
-            `Capacity: ${remainingCapacity === Infinity ? "unlimited" : remainingCapacity} remaining`
-        );
-
-        // Log stability distribution for learning cards
-        const learningCards = cardStates.filter(
-          (c) => c.state !== "new" && c.stability < MATURITY_THRESHOLD_DAYS
-        );
-        if (learningCards.length > 0) {
-          const stabilities = learningCards
-            .map((c) => c.stability)
-            .sort((a, b) => a - b);
-          const median = stabilities[Math.floor(stabilities.length / 2)];
-          const min = stabilities[0];
-          const max = stabilities[stabilities.length - 1];
-
-          // NEW: Also log elapsed time distribution to verify Fix 3 is working
-          const elapsedTimes = learningCards.map(
-            (c) => (currentDayMs - c.lastReviewedDate) / 86400000
-          );
-          const avgElapsed =
-            elapsedTimes.reduce((sum, e) => sum + e, 0) / elapsedTimes.length;
-
-          this.logger.debug(
-            `  Learning cards stability: min=${min.toFixed(1)}, median=${median.toFixed(1)}, max=${max.toFixed(1)}. ` +
-              `Avg elapsed: ${avgElapsed.toFixed(1)} days`
-          );
-
-          // Log how many learning cards are due in the next 7 days
-          const upcomingDueCounts: number[] = [];
-          for (let futureDay = 0; futureDay < 7; futureDay++) {
-            const futureDayMs = currentDayMs + futureDay * 86400000;
-            const dueCount = learningCards.filter(
-              (c) => c.dueDate <= futureDayMs
-            ).length;
-            upcomingDueCounts.push(dueCount);
-          }
-          this.logger.debug(
-            `  Learning cards due next 7 days: [${upcomingDueCounts.join(", ")}]`
-          );
-        }
-      }
-
-      // Track activity for early exit logic
-      if (processedCards > 0) {
-        consecutiveDaysWithoutActivity = 0;
-      } else {
-        consecutiveDaysWithoutActivity++;
-      }
-
-      // Early exit conditions:
-      // 1. Original: All cards mature and 7+ idle days
-      // 2. New: Equilibrium detected and 14 days have passed since detection
-      if (
-        (newCount === 0 &&
-          learningCount === 0 &&
-          consecutiveDaysWithoutActivity > MAX_IDLE_DAYS) ||
-        (equilibriumDetected &&
-          equilibriumDay !== null &&
-          day - equilibriumDay >= EQUILIBRIUM_WINDOW_DAYS)
-      ) {
-        if (equilibriumDetected) {
-          this.logger.debug(
-            `[simulateMaturityProgression] Early exit after equilibrium: day ${day} ` +
-              `(${day - equilibriumDay!} days after detection at day ${equilibriumDay})`
-          );
-        }
-        break;
-      }
-
-      // Yield to UI every 5 days to prevent blocking the main thread
-      // This is critical for long simulations (up to 1825 days for 5 year forecasts)
-      if (day > 0 && day % 5 === 0) {
-        await yieldToUI();
-      }
-    }
-
-    // Define Stable Target Constants for a 90% Retention User
-    const TARGET_LAPSE_RATE = 0.1; // 90% Retention target
-    const IDEAL_RESIDENCY = 24; // Days to reach S >= 21
-    const MATURE_DECK_INTERVAL = 30; // Target average interval for a healthy deck
-
-    // Calculate the Steady-State Population Floor for a Mature Deck
-    // Logic: (Daily Influx * Residency) / Total Cards
-    const theoreticalStandardCardFloor =
-      ((TARGET_LAPSE_RATE * IDEAL_RESIDENCY) / MATURE_DECK_INTERVAL) * 100;
-
-    // Return enhanced result structure
-    return {
-      dailySnapshots: result,
-      maintenanceLevel: equilibriumMaintenanceLevel,
-      equilibriumDetectedAt: equilibriumDay,
-      totalCards: cardStates.length,
-      empiricalLapseRate,
-      theoreticalMaintenanceLevel: theoreticalStandardCardFloor,
-    };
-  }
-
-  private ratingCounter = 0; // Counter for deterministic rating selection
-
-  /**
-   * Select a rating based on empirical button distribution (deterministic)
-   * Uses round-robin distribution based on percentages
-   */
-  private selectRatingFromDistribution(distribution: {
-    again: number;
-    hard: number;
-    good: number;
-    easy: number;
-  }): number {
-    // Convert percentages to integer counts out of 100
-    // This gives us deterministic round-robin behavior
-    const againCount = Math.round(distribution.again * 100);
-    const hardCount = Math.round(distribution.hard * 100);
-    const goodCount = Math.round(distribution.good * 100);
-    // Easy gets the remainder to ensure total = 100
-
-    const position = this.ratingCounter % 100;
-    this.ratingCounter++;
-
-    let cumulative = 0;
-    if (position < (cumulative += againCount)) return 1;
-    if (position < (cumulative += hardCount)) return 2;
-    if (position < (cumulative += goodCount)) return 3;
-    return 4; // Easy
-  }
-
-  /**
-   * Convert rating number (1-4) to rating label for FSRS
-   */
-  private ratingNumberToLabel(rating: number): RatingLabel {
-    const labelMap: { [key: number]: RatingLabel } = {
-      1: "again",
-      2: "hard",
-      3: "good",
-      4: "easy",
-    };
-    return labelMap[rating] || "good";
-  }
-
-  /**
    * Review load and backlog on each of `totalDays` study days from today's. Each deck is simulated on its own:
    * up to its daily capacity of due cards is reviewed, and the rest wait as backlog.
    */
@@ -3138,6 +2376,128 @@ export class StatisticsService {
       });
     }
     return out;
+  }
+
+  /**
+   * `days` study days from today's, simulated at each deck's limits: new cards come at the deck's pace over the last
+   * 30 days, never above its new-card limit, and every card is graded the way the logs grade.
+   */
+  async simulateStudy(deckIds: string[], days: number, now: Date = new Date(), runs = 4): Promise<StudySimulation> {
+    const empty: StudySimulation = { days: [], secondsPerReview: null, totalCards: 0, newCards: 0 };
+    if (deckIds.length === 0 || days <= 0) return empty;
+    const rollover = this.settings.review.nextDayStartsAt;
+    const bounds = Array.from({ length: days + 1 }, (_, i) => studyDayStartAfter(now, rollover, i).getTime());
+    const start = bounds[0];
+    const placeholders = deckIds.map(() => "?").join(",");
+    const rows = await this.db.querySql<SimulationCardRow>(
+      `SELECT deck_id, state, stability, difficulty, last_reviewed, due_date FROM flashcards
+      WHERE deck_id IN (${placeholders}) AND suspended_at IS NULL`,
+      deckIds,
+      { asObject: true }
+    );
+    if (rows.length === 0) return empty;
+
+    const byDeck = new Map<string, { cards: SimulationCard[]; newCards: number }>();
+    for (const row of rows) {
+      let deck = byDeck.get(row.deck_id);
+      if (!deck) byDeck.set(row.deck_id, (deck = { cards: [], newCards: 0 }));
+      if (row.state === "new") {
+        deck.newCards++;
+        continue;
+      }
+      const due = new Date(row.due_date).getTime();
+      if (!Number.isFinite(due)) continue;
+      const last = row.last_reviewed ? new Date(row.last_reviewed).getTime() : NaN;
+      deck.cards.push({
+        ...reviewStateOf(row),
+        lastReview: (last - start) / 86400000,
+        dueDay: due < start ? Math.floor((due - start) / 86400000) : due >= bounds[days] ? days : dayIndex(bounds, due),
+      });
+    }
+
+    const [pace, studied, split] = await Promise.all([
+      this.getNewCardPace(deckIds, 30, now),
+      this.db.getDailyReviewCountsBatch(rollover),
+      this.gradeSplit(deckIds),
+    ]);
+    const studiedToday = new Map(studied.map((row) => [row.deckId, row]));
+    let trained: Promise<number[] | undefined> | undefined;
+    const trainedWeights = () => (trained ??= this.activeTrainedWeights());
+    const decks: SimulationDeck[] = [];
+    for (const [deckId, deck] of byDeck) {
+      const profile = (await this.db.getDeckWithProfile(deckId))?.profile ?? DEFAULT_DECK_PROFILE;
+      const today = studiedToday.get(deckId);
+      // A limit only caps the pace: a deck left alone lately learns nothing new however high its limit.
+      const limited = profile.hasNewCardsLimitEnabled && profile.newCardsPerDay >= 0;
+      const recent = pace.get(deckId) ?? 0;
+      const newPerDay = planNewCards(
+        [
+          {
+            remaining: deck.newCards,
+            profile: { ...profile, hasNewCardsLimitEnabled: false },
+            pace: limited ? Math.min(recent, profile.newCardsPerDay) : recent,
+          },
+        ],
+        days
+      );
+      if (limited && newPerDay.length > 0) {
+        newPerDay[0] = Math.min(newPerDay[0], Math.max(0, profile.newCardsPerDay - (today?.newCount ?? 0)));
+      }
+      const reviewLimit =
+        profile.hasReviewCardsLimitEnabled && profile.reviewCardsPerDay > 0 ? profile.reviewCardsPerDay : Infinity;
+      decks.push({
+        fsrs: await this.schedulerFsrs(profile, rollover, trainedWeights),
+        cards: deck.cards,
+        newPerDay,
+        reviewLimit,
+        firstDayReviewLimit: Math.max(0, reviewLimit - (today?.reviewCount ?? 0)),
+      });
+    }
+
+    // One run at a time, so the screen stays responsive between them.
+    const simulated: SimulatedDay[][] = [];
+    for (let run = 0; run < Math.max(1, runs); run++) {
+      await yieldToUI();
+      simulated.push(runSimulation(decks, split.grades, days, { seed: run + 1 }));
+    }
+    const mean = (i: number, key: keyof SimulatedDay) =>
+      simulated.reduce((sum, result) => sum + result[i][key], 0) / simulated.length;
+    return {
+      days: bounds.slice(0, days).map((ms, i) => ({
+        date: toLocalDateString(new Date(ms)),
+        reviews: mean(i, "reviews"),
+        repeats: mean(i, "repeats"),
+        learned: mean(i, "learned"),
+        backlog: mean(i, "backlog"),
+        remembered: mean(i, "remembered"),
+      })),
+      secondsPerReview: split.secondsPerReview,
+      totalCards: rows.length,
+      newCards: [...byDeck.values()].reduce((sum, deck) => sum + deck.newCards, 0),
+    };
+  }
+
+  /** How the decks' logs grade first reviews and remembered ones, and how long a timed review takes. */
+  private async gradeSplit(deckIds: string[]): Promise<{ grades: GradeSplit; secondsPerReview: number | null }> {
+    const logs = await this.logsOfDecks(deckIds);
+    // Returns within a day are left out of the remembered split: the answer was seen minutes before.
+    const rows = await this.db.querySql<GradeSplitRow>(
+      `SELECT rl.rating AS rating,
+        SUM(CASE WHEN rl.old_state = 'new' THEN 1 ELSE 0 END) AS first,
+        SUM(CASE WHEN rl.old_state = 'review' AND rl.elapsed_days >= 1 THEN 1 ELSE 0 END) AS later,
+        SUM(CASE WHEN rl.time_elapsed_ms BETWEEN 1 AND 600000 THEN rl.time_elapsed_ms ELSE 0 END) AS ms,
+        SUM(CASE WHEN rl.time_elapsed_ms BETWEEN 1 AND 600000 THEN 1 ELSE 0 END) AS timed
+      FROM ${logs.from} WHERE ${logs.inDecks}
+      GROUP BY rl.rating`,
+      deckIds,
+      { asObject: true }
+    );
+    const of = (rating: number) => rows.find((row) => row.rating === rating);
+    const first = [1, 2, 3, 4].map((rating) => of(rating)?.first ?? 0);
+    const recalled = [2, 3, 4].map((rating) => of(rating)?.later ?? 0);
+    const timed = rows.reduce((sum, row) => sum + (row.timed ?? 0), 0);
+    const ms = rows.reduce((sum, row) => sum + (row.ms ?? 0), 0);
+    return { grades: blendGradeSplit(first, recalled), secondsPerReview: timed > 0 ? ms / timed / 1000 : null };
   }
 
   /** The projected backlog on each of `days`, matched by date; null where the simulation has no such day. */

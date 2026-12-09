@@ -311,6 +311,16 @@ export class FSRS {
     return { stability, difficulty };
   }
 
+  /** The forgetting curve's shape: recall after `t` days at stability `s` is (1 + factor·t/s)^-decay. */
+  curveShape(): { decay: number; factor: number } {
+    return { decay: this.getDecay(), factor: this.getFactor() };
+  }
+
+  /** The memory state a new card takes on its first review with `rating` (1–4). */
+  firstReview(rating: number): ReviewState {
+    return { stability: this.initStability(rating), difficulty: this.initDifficulty(rating) };
+  }
+
   /** The interval a review gives a card of `stability`, in minutes: "Again" always gets the minimum. */
   reviewIntervalMinutes(stability: number, rating: number): number {
     return rating === 1 ? this.getMinMinutes() : this.nextIntervalMinutes(stability);
