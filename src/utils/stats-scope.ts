@@ -3,20 +3,21 @@ import { I18n } from "../i18n/I18n";
 import { directoryDeckKeyFromPath, directoryPackageRefFromPath, isDirectoryDeckPath } from "../services/directory/ids";
 import { ancestorTags, studyTagsFor, type TagScopeOptions } from "./deck-tags";
 import type { TreeNode } from "./deck-tree";
+import type { StatisticsSelection } from "../services/statistics-scope";
 import { naturalCompare } from "./string";
 
-/** What a statistics scope covers: everything, a section, a folder, a tag, an installed package or one deck. */
-export type ScopeKind = "all" | "section" | "folder" | "tag" | "package" | "deck";
+/** What a statistics scope covers: everything, a section, a folder, a tag, an installed package, one deck or a custom deck. */
+export type ScopeKind = "all" | "section" | "folder" | "tag" | "package" | "deck" | "custom";
 
 export const ALL_SCOPE = "all";
 
 export interface ScopeNode {
-  /** "all", "section:files|tags|directory", "folder:<path>", "tag:#a/b", "pkg:<ref>" or "deck:<id>". */
+  /** "all", "section:files|tags|custom|directory", "folder:<path>", "tag:#a/b", "pkg:<ref>", "deck:<id>" or "custom:<id>". */
   scope: string;
   kind: ScopeKind;
   /** Last path segment for folders and tags. */
   name: string;
-  /** Every deck the scope covers, each once. */
+  /** Every deck the scope covers, each once; none for a custom deck, which selects cards. */
   deckIds: string[];
   cards: number;
   /** Folders, tags and packages first, then decks; each in natural order. */
@@ -29,6 +30,8 @@ export interface ScopeTreeInput {
   tagScope: TagScopeOptions;
   /** Installed package names by package ref. */
   directoryTitles?: ReadonlyMap<string, string>;
+  /** Custom decks with the number of cards each selects. */
+  customDecks?: readonly { id: string; name: string; cards: number }[];
 }
 
 interface Draft {
@@ -56,7 +59,7 @@ function deckLeaf(deck: Pick<Deck, "id" | "name">): Draft {
   return leaf;
 }
 
-const BRANCH_FIRST: Record<ScopeKind, number> = { all: 0, section: 0, folder: 0, tag: 0, package: 0, deck: 1 };
+const BRANCH_FIRST: Record<ScopeKind, number> = { all: 0, section: 0, folder: 0, tag: 0, package: 0, deck: 1, custom: 1 };
 
 function finish(d: Draft, cardCounts: ReadonlyMap<string, number>): ScopeNode {
   const kids = [...d.byKey.values()].map((k) => finish(k, cardCounts));
@@ -65,7 +68,8 @@ function finish(d: Draft, cardCounts: ReadonlyMap<string, number>): ScopeNode {
     kids.sort((a, b) => BRANCH_FIRST[a.kind] - BRANCH_FIRST[b.kind] || naturalCompare(a.name, b.name));
   }
   const deckIds = [...d.ids];
-  return { ...d.node, deckIds, cards: deckIds.reduce((n, id) => n + (cardCounts.get(id) ?? 0), 0), children: kids };
+  const cards = d.node.kind === "custom" ? d.node.cards : deckIds.reduce((n, id) => n + (cardCounts.get(id) ?? 0), 0);
+  return { ...d.node, deckIds, cards, children: kids };
 }
 
 /**
@@ -78,6 +82,12 @@ export function buildScopeTree(input: ScopeTreeInput): ScopeNode {
   const files = draft("section:files", "section", t.tabFiles);
   const tags = draft("section:tags", "section", t.tabTags);
   const directory = draft("section:directory", "section", t.tabDirectory);
+  const custom = draft("section:custom", "section", t.tabCustom);
+  for (const deck of input.customDecks ?? []) {
+    const leaf = draft(`custom:${deck.id}`, "custom", deck.name);
+    leaf.node.cards = deck.cards;
+    custom.byKey.set(leaf.node.scope, leaf);
+  }
 
   for (const deck of input.decks) {
     if (isDirectoryDeckPath(deck.filepath)) {
@@ -110,7 +120,7 @@ export function buildScopeTree(input: ScopeTreeInput): ScopeNode {
     }
   }
 
-  for (const section of [files, tags, directory]) {
+  for (const section of [files, tags, custom, directory]) {
     if (section.byKey.size > 0) root.byKey.set(section.node.scope, section);
   }
   return finish(root, input.cardCounts);
@@ -140,9 +150,22 @@ export function scopeTrail(root: ScopeNode, scope: string): { node: ScopeNode; a
   return node ? { node, above } : null;
 }
 
-/** The decks a scope covers; every deck when the scope no longer exists. */
+/** The decks a scope covers; every deck when the scope no longer exists, none for a custom deck. */
 export function scopeDeckIds(root: ScopeNode, scope: string): string[] {
   return (findScope(root, scope) ?? root).deckIds;
+}
+
+/** What the statistics read for a scope: its decks, or the custom deck's cards. */
+export function scopeSelection(root: ScopeNode, scope: string): StatisticsSelection {
+  const node = findScope(root, scope) ?? root;
+  return node.kind === "custom" ? { customDeckId: node.scope.slice("custom:".length) } : node.deckIds;
+}
+
+/** A scope's size as shown: cards for a deck or custom deck, the number of decks for anything larger. */
+export function scopeSize(node: ScopeNode): { unit: "cards" | "decks"; count: number } {
+  if (node.kind === "deck" || node.kind === "custom") return { unit: "cards", count: node.cards };
+  if (node.scope === "section:custom") return { unit: "decks", count: node.children.length };
+  return { unit: "decks", count: node.deckIds.length };
 }
 
 /** A tag by its full path, anything else by its name. */
@@ -158,7 +181,7 @@ export function scopeLocation(root: ScopeNode, scope: string): string {
   return parts.map((node) => (node.kind === "folder" ? node.name : scopeDisplayName(node))).join(" › ");
 }
 
-const SEARCH_ORDER: Record<ScopeKind, number> = { all: 0, section: 0, tag: 1, folder: 2, package: 3, deck: 4 };
+const SEARCH_ORDER: Record<ScopeKind, number> = { all: 0, section: 0, tag: 1, folder: 2, package: 3, deck: 4, custom: 4 };
 
 /** Folders, tags, packages and decks whose name or tag path holds the query, each once; names starting with it first. */
 export function searchScopes(root: ScopeNode, query: string, limit = 50): ScopeNode[] {
@@ -204,10 +227,11 @@ export function rememberScope(recent: readonly string[], scope: string): string[
   return [scope, ...recent.filter((s) => s !== scope)].slice(0, RECENT_SCOPES);
 }
 
-/** The statistics scope a Decks panel row stands for; null for custom decks and the Pinned block. */
-export function scopeOfTreeNode(node: Pick<TreeNode, "id" | "kind" | "section" | "fileDeck">): string | null {
+/** The statistics scope a Decks panel row stands for; null for the Custom and Pinned sections. */
+export function scopeOfTreeNode(node: Pick<TreeNode, "id" | "kind" | "section" | "fileDeck" | "customDeck">): string | null {
   if (node.kind === "section") return node.section === "files" || node.section === "tags" || node.section === "directory" ? `section:${node.section}` : null;
   if (node.kind === "leaf" && node.fileDeck) return `deck:${node.fileDeck.id}`;
+  if (node.kind === "leaf" && node.customDeck) return `custom:${node.customDeck.id}`;
   if (node.id.startsWith("dir:")) return `folder:${node.id.slice("dir:".length)}`;
   if (node.id.startsWith("tag:")) return `tag:#${node.id.slice("tag:".length)}`;
   if (node.id.startsWith("pkg:")) return node.id;
@@ -265,19 +289,22 @@ export function scopePickerGroups(root: ScopeNode, state: ScopePickerState): Sco
     }));
     return recent.length > 0 ? [{ key: "recent", rows: recent }, { key: "choose", rows: choose }] : [{ key: "choose", rows: choose }];
   }
+  const inside: ScopeGroup = {
+    key: "inside",
+    rows: level.children.map((node) => ({
+      key: node.scope,
+      node,
+      label: "name",
+      location: "",
+      opens: node.kind !== "deck" && node.kind !== "custom" && node.children.length > 0,
+      strong: false,
+    })),
+  };
+  // Custom decks select cards and cannot be read together, so their section only lists them.
+  if (level.scope === "section:custom") return [inside];
   return [
     { key: "everything", rows: [{ key: `every:${level.scope}`, node: level, label: "everything", location: "", opens: false, strong: true }] },
-    {
-      key: "inside",
-      rows: level.children.map((node) => ({
-        key: node.scope,
-        node,
-        label: "name",
-        location: "",
-        opens: node.kind !== "deck" && node.children.length > 0,
-        strong: false,
-      })),
-    },
+    inside,
   ];
 }
 

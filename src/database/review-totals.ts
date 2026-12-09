@@ -78,12 +78,11 @@ export const REVIEW_TOTALS_MORE_SQL = TOTALS.moreSQL;
 export const REVIEW_TOTALS_FINISH_SQL = TOTALS.finishSQL;
 export const REVIEW_TOTALS_ROLLBACK_SQL = TOTALS.rollbackSQL;
 
-/** The kept totals of every card, or of the cards of `deckCount` decks whose ids follow as parameters. */
-export function reviewTotalsReadSQL(deckCount: number): string {
+/** The summed totals of every card, or of the cards meeting `where`, a condition on flashcards `f`. */
+export function reviewTotalsReadSQL(where: string | null): string {
   const sums = REVIEW_TOTAL_COLUMNS.map((column) => `COALESCE(SUM(t.${column}), 0) AS ${column}`).join(", ");
-  if (deckCount === 0) return `SELECT ${sums} FROM ${TABLE} t`;
-  const placeholders = Array.from({ length: deckCount }, () => "?").join(",");
-  return `SELECT ${sums} FROM ${TABLE} t JOIN flashcards f ON f.id = t.flashcard_id WHERE f.deck_id IN (${placeholders})`;
+  if (where === null) return `SELECT ${sums} FROM ${TABLE} t`;
+  return `SELECT ${sums} FROM ${TABLE} t JOIN flashcards f ON f.id = t.flashcard_id WHERE ${where}`;
 }
 
 export type ReviewTotalsBuild = KeptSumsBuild;

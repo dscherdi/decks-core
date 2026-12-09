@@ -10,12 +10,14 @@ import {
   scopeOfTreeNode,
   scopePickerGroups,
   scopePickerPath,
+  scopeSelection,
+  scopeSize,
   searchScopes,
   type ScopeNode,
   type ScopeTreeInput,
 } from "../stats-scope";
 import { directoryDeckPath } from "../../services/directory/ids";
-import type { Deck } from "../../database/types";
+import type { CustomDeckGroup, Deck } from "../../database/types";
 
 type DeckRow = Pick<Deck, "id" | "name" | "filepath" | "tag" | "fileTags">;
 
@@ -156,6 +158,7 @@ describe("scopeOfTreeNode", () => {
     expect(scopeOfTreeNode({ id: "tag:decks/math", kind: "folder" })).toBe("tag:#decks/math");
     expect(scopeOfTreeNode({ id: "pkg:decksmd/german-a1", kind: "folder" })).toBe("pkg:decksmd/german-a1");
     expect(scopeOfTreeNode({ id: "cdeck_1", kind: "leaf" })).toBeNull();
+    expect(scopeOfTreeNode({ id: "sec:custom", kind: "section", section: "custom" })).toBeNull();
   });
 });
 
@@ -194,5 +197,45 @@ describe("scopePickerGroups", () => {
     expect(scopePickerPath(root, "tag:#decks/math/calculus")).toEqual(["section:tags", "tag:#decks", "tag:#decks/math"]);
     expect(scopePickerPath(root, ALL_SCOPE)).toEqual([]);
     expect(scopePickerPath(root, "deck:gone")).toEqual([]);
+  });
+});
+
+describe("custom decks in the scope tree", () => {
+  const withCustom = () => build({ customDecks: [{ id: "c1", name: "Weak verbs", cards: 12 }] });
+
+  it("lists them in their own section, before Deck directory", () => {
+    const root = withCustom();
+    expect(root.children.map((c) => c.scope)).toEqual(["section:files", "section:tags", "section:custom", "section:directory"]);
+    expect(findScope(root, "custom:c1")).toMatchObject({ kind: "custom", name: "Weak verbs", cards: 12, deckIds: [] });
+    expect(root.deckIds).toHaveLength(DECKS.length);
+  });
+
+  it("reads a custom deck by its cards and every other scope by its decks", () => {
+    const root = withCustom();
+    expect(scopeSelection(root, "custom:c1")).toEqual({ customDeckId: "c1" });
+    expect(scopeSelection(root, "folder:Flashcards")).toEqual(["verbs"]);
+    expect(scopeSize(findScope(root, "custom:c1")!)).toEqual({ unit: "cards", count: 12 });
+    expect(scopeSize(findScope(root, "section:custom")!)).toEqual({ unit: "decks", count: 1 });
+  });
+
+  it("offers the section's decks without an everything row", () => {
+    const groups = scopePickerGroups(withCustom(), { path: ["section:custom"], query: "", recent: [] });
+    expect(groups.map((g) => g.key)).toEqual(["inside"]);
+    expect(groups[0].rows.map((r) => [r.node.scope, r.opens])).toEqual([["custom:c1", false]]);
+  });
+
+  it("maps a custom deck row to its scope", () => {
+    const customDeck: CustomDeckGroup = {
+      type: "custom",
+      id: "c1",
+      name: "Weak verbs",
+      deckType: "manual",
+      filterDefinition: null,
+      flashcardIds: [],
+      lastReviewed: null,
+      created: "",
+      modified: "",
+    };
+    expect(scopeOfTreeNode({ id: "c1", kind: "leaf", customDeck })).toBe("custom:c1");
   });
 });

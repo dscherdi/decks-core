@@ -12,6 +12,7 @@ import {
   HELD_LEVELS,
   MATURE_STABILITY_DAYS,
   MATURITY_LEVEL_DAYS,
+  type MaturityLevel,
   isCardMature,
 } from "../database/types";
 import type { DecksSettings } from "../settings";
@@ -32,6 +33,7 @@ import {
   toLocalDateString,
 } from "../utils/date-utils";
 import { yieldToUI } from "../utils/ui";
+import { customScope, deckScope, isCustomSelection, type CardScope, type StatisticsSelection } from "./statistics-scope";
 import { buildScopeTree, type ScopeNode } from "../utils/stats-scope";
 import { tagScopeFromSettings } from "../utils/deck-tags";
 import { isDirectoryDeckPath } from "./directory/ids";
@@ -253,8 +255,8 @@ interface CardShareRow {
 interface QuarterHourScope {
   /** Condition on `rl` for the reviews in scope; '' for every review. */
   inScope: string;
-  /** The deck ids its conditions take, once each. */
-  params: string[];
+  /** The parameters its conditions take, once each. */
+  params: SqlJsValue[];
   /** Ids of the cards with reviews the scope leaves out; null when there are none. */
   outside: string | null;
 }
@@ -318,6 +320,15 @@ function windowPart(segment: WindowSegment, sums: number[]): WindowPart {
 const SCAN_SHARE_DENOMINATOR = 4;
 /** How long the overall statistics' pass can still serve the retention call that follows. */
 const PASS_REUSE_MS = 5_000;
+/** How long a custom deck's resolved rules serve the reads of one screen. */
+const SCOPE_REUSE_MS = 5_000;
+
+/** Decks by id (every deck when empty), a custom deck, or a scope already resolved. */
+export type StatisticsScope = StatisticsSelection | CardScope;
+
+function isCardScope(scope: StatisticsScope): scope is CardScope {
+  return !Array.isArray(scope) && "on" in scope;
+}
 
 /** How far back an all-time activity count resolves offsets itself. */
 const ALL_TIME_DAY_KEYS_MS = 10 * 365 * 24 * 60 * 60 * 1000;
@@ -735,53 +746,61 @@ export class StatisticsService {
     this.logger = logger ?? { debug: () => {}, error: () => {} };
   }
 
+  private scopes = new Map<string, { at: number; scope: CardScope }>();
+
+  /** The scope as SQL; a custom deck's rules are read again only after a few seconds. */
+  private async scopeOf(scope: StatisticsScope): Promise<CardScope> {
+    if (isCardScope(scope)) return scope;
+    if (!isCustomSelection(scope)) return deckScope(scope);
+    const kept = this.scopes.get(scope.customDeckId);
+    if (kept && Date.now() - kept.at < SCOPE_REUSE_MS) return kept.scope;
+    const resolved = customScope(await this.db.getCustomDeckById(scope.customDeckId), {
+      leechThreshold: this.settings.review.leechThreshold,
+      denseCardCharThreshold: this.settings.review.denseCardCharThreshold,
+    });
+    this.scopes.set(scope.customDeckId, { at: Date.now(), scope: resolved });
+    return resolved;
+  }
+
   /**
-   * Review logs of the given decks: read in storage order when the decks hold a quarter of the cards or more,
-   * which a long history scans faster than it looks up card by card; card by card for a few decks.
+   * Review logs of the scope's cards: read in storage order when they are a quarter of the cards or more,
+   * which a long history scans faster than it looks up card by card; card by card for a few.
    */
-  private async logsOfDecks(deckIds: string[]): Promise<ReviewLogSource> {
-    const placeholders = deckIds.map(() => "?").join(",");
+  private async logsOf(scope: CardScope): Promise<ReviewLogSource> {
     const [row] = await this.db.querySql<CardShareRow>(
-      `SELECT (SELECT COUNT(*) FROM flashcards WHERE deck_id IN (${placeholders})) AS chosen,
+      `SELECT (SELECT COUNT(*) FROM flashcards WHERE ${scope.on("")}) AS chosen,
               (SELECT COUNT(*) FROM flashcards) AS total`,
-      deckIds,
+      scope.params,
       { asObject: true }
     );
     const scan = !!row && row.total > 0 && row.chosen * SCAN_SHARE_DENOMINATOR >= row.total;
     return scan
-      ? {
-          from: "review_logs rl",
-          inDecks: `+rl.flashcard_id IN (SELECT id FROM flashcards WHERE deck_id IN (${placeholders}))`,
-          byCard: false,
-        }
-      : {
-          from: "review_logs rl JOIN flashcards f ON rl.flashcard_id = f.id",
-          inDecks: `f.deck_id IN (${placeholders})`,
-          byCard: true,
-        };
+      ? { from: "review_logs rl", inDecks: `+rl.flashcard_id IN (${scope.cards})`, byCard: false }
+      : { from: "review_logs rl JOIN flashcards f ON rl.flashcard_id = f.id", inDecks: scope.on("f"), byCard: true };
   }
 
   /**
    * Get overall statistics with deck and timeframe filters
    */
   async getOverallStatistics(
-    deckIds: string[] = [],
+    scope: StatisticsScope = [],
     timeframe: StatisticsTimeframe = "12months",
     now: Date = new Date()
   ): Promise<Statistics> {
+    const scoped = await this.scopeOf(scope);
     try {
       const period = overviewPeriod(timeframe, now);
       this.logger.debug(
-        `[StatisticsService] Querying stats from ${period.start} to ${period.end} (${period.days ?? "all"} days), deckIds: ${deckIds.length > 0 ? deckIds.join(",") : "all"}`
+        `[StatisticsService] Querying stats from ${period.start} to ${period.end} (${period.days ?? "all"} days), scope: ${scoped.all ? "all" : scoped.key}`
       );
       return await this.overallFrom(
         {
           // A year whatever the period: the activity summary's longest window is this year.
-          daily: await this.getReviewsByDateDetailed(365, deckIds, now),
-          answers: await this.getAnswerButtonStatsForPeriod(period.start, period.end, deckIds),
-          pace: await this.getPaceStatsForPeriod(period.start, period.end, deckIds),
+          daily: await this.getReviewsByDateDetailed(365, scoped, now),
+          answers: await this.getAnswerButtonStatsForPeriod(period.start, period.end, scoped),
+          pace: await this.getPaceStatsForPeriod(period.start, period.end, scoped),
         },
-        deckIds,
+        scoped,
         now
       );
     } catch (error) {
@@ -791,15 +810,16 @@ export class StatisticsService {
   }
 
   /** The overview from its review windows, with the card-side parts read here. */
-  private async overallFrom(year: ReviewYear, deckIds: string[], now: Date): Promise<Statistics> {
-    const cardCounts = await this.getCardCountsByMaturity(deckIds);
-    const intervalData = await this.getIntervalDistribution(deckIds);
-    const forecastData = await this.getForecastDueCards(30, deckIds, now);
+  private async overallFrom(year: ReviewYear, scope: StatisticsScope, now: Date): Promise<Statistics> {
+    const scoped = await this.scopeOf(scope);
+    const cardCounts = await this.getCardCountsByMaturity(scoped);
+    const intervalData = await this.getIntervalDistribution(scoped);
+    const forecastData = await this.getForecastDueCards(30, scoped, now);
     const { again, hard, good, easy } = year.answers;
     const inPeriod = again + hard + good + easy;
     const retentionRate = inPeriod > 0 ? ((hard + good + easy) / inPeriod) * 100 : 0;
     // All time, not just the period.
-    const { totalReviews, totalTimeMs } = await this.getReviewTotals(deckIds);
+    const { totalReviews, totalTimeMs } = await this.getReviewTotals(scoped);
     return {
       dailyStats: Array.from(year.daily.entries()).map(([date, stats]) => ({
         date,
@@ -831,27 +851,28 @@ export class StatisticsService {
    * reviews of all their windows in one pass; a window reaching back to the first review takes the separate calls.
    */
   async getStatisticsScreen(
-    deckIds: string[],
+    scope: StatisticsScope,
     timeframe: StatisticsTimeframe,
     ratingDays: number,
     activityDays: number,
     now: Date = new Date()
   ): Promise<StatisticsScreen> {
+    const scoped = await this.scopeOf(scope);
     const period = overviewPeriod(timeframe, now);
     if (period.days !== null && ratingDays > 0 && activityDays > 0) {
       try {
-        const windows = await this.readReviewWindows(deckIds, period, ratingDays, activityDays, now);
-        const overall = await this.overallFrom(windows.year, deckIds, now);
-        const retention = await this.getTrueRetentionStats(deckIds);
+        const windows = await this.readReviewWindows(scoped, period, ratingDays, activityDays, now);
+        const overall = await this.overallFrom(windows.year, scoped, now);
+        const retention = await this.getTrueRetentionStats(scoped);
         return { overall, byRating: windows.byRating, retention, activity: windows.activity };
       } catch (error) {
         this.logger.error("Failed to read the statistics windows together; reading them one by one:", error);
       }
     }
-    const overall = await this.getOverallStatistics(deckIds, timeframe, now);
-    const byRating = await this.getReviewsByDateAndRating(ratingDays, deckIds, now);
-    const retention = await this.getTrueRetentionStats(deckIds);
-    const activity = await this.getReviewCountsByDate(activityDays, deckIds, now);
+    const overall = await this.getOverallStatistics(scoped, timeframe, now);
+    const byRating = await this.getReviewsByDateAndRating(ratingDays, scoped, now);
+    const retention = await this.getTrueRetentionStats(scoped);
+    const activity = await this.getReviewCountsByDate(activityDays, scoped, now);
     return { overall, byRating, retention, activity };
   }
 
@@ -860,12 +881,13 @@ export class StatisticsService {
    * summed through the date index; later or non-UTC reviews, and decks read card by card, are grouped by day key.
    */
   private async readReviewWindows(
-    deckIds: string[],
+    scope: StatisticsScope,
     period: OverviewPeriod,
     ratingDays: number,
     activityDays: number,
     now: Date
   ): Promise<{ year: ReviewYear; byRating: Map<string, RatingCounts>; activity: Map<string, number> }> {
+    const scoped = await this.scopeOf(scope);
     const starts: WindowStarts = {
       daily: daysBefore(now, 365).getTime(),
       periodStart: Date.parse(period.start),
@@ -876,28 +898,28 @@ export class StatisticsService {
     const earliest = Math.min(starts.daily, starts.periodStart, starts.rating, starts.activity);
     const until = now.getTime() + DAY_KEY_MARGIN_MS;
     const parts: WindowPart[] = [];
-    const scope = await this.quarterHourScope(deckIds, false);
-    if (scope) {
+    const kept = await this.quarterHourScope(scoped, false);
+    if (kept) {
       const segments = windowSegments(starts, earliest, until);
       const spans = segments.map((segment) => ({ lo: segment.lo, loIn: true, hi: segment.hi, hiIn: false }));
-      const sums = await this.sumSpans(spans, SCREEN_COLUMNS, scope);
+      const sums = await this.sumSpans(spans, SCREEN_COLUMNS, kept);
       parts.push(...segments.map((segment, i) => windowPart(segment, sums[i])));
-      const logs = scope.inScope ? { from: "review_logs rl", inDecks: scope.inScope, byCard: false } : null;
+      const logs = kept.inScope ? { from: "review_logs rl", inDecks: kept.inScope, byCard: false } : null;
       const after = `rl.reviewed_at >= '${new Date(until).toISOString()}'`;
-      parts.push(...(await this.readGroupedWindows(starts, new Date(earliest), now, logs, scope.params, after)));
+      parts.push(...(await this.readGroupedWindows(starts, new Date(earliest), now, logs, kept.params, after)));
       return screenWindows(parts.filter((part) => part.reviews > 0));
     }
-    const logs = deckIds.length === 0 ? null : await this.logsOfDecks(deckIds);
+    const logs = scoped.all ? null : await this.logsOf(scoped);
     let grouped = `rl.reviewed_at >= '${new Date(earliest).toISOString()}'`;
     if (!logs?.byCard) {
-      parts.push(...(await this.readWindowSegments(windowSegments(starts, earliest, until), logs, deckIds)));
+      parts.push(...(await this.readWindowSegments(windowSegments(starts, earliest, until), logs, scoped.params)));
       grouped += ` AND (rl.reviewed_at >= '${new Date(until).toISOString()}' OR substr(rl.reviewed_at, -1) <> 'Z')`;
     }
-    parts.push(...(await this.readGroupedWindows(starts, new Date(earliest), now, logs, deckIds, grouped)));
+    parts.push(...(await this.readGroupedWindows(starts, new Date(earliest), now, logs, scoped.params, grouped)));
     return screenWindows(parts.filter((part) => part.reviews > 0));
   }
 
-  private async readWindowSegments(segments: WindowSegment[], logs: ReviewLogSource | null, deckIds: string[]): Promise<WindowPart[]> {
+  private async readWindowSegments(segments: WindowSegment[], logs: ReviewLogSource | null, params: SqlJsValue[]): Promise<WindowPart[]> {
     if (segments.length === 0) return [];
     const values = segments.map((segment, i) => `(${i}, '${segment.lo}', '${segment.hi}')`).join(", ");
     const sql = `
@@ -915,7 +937,7 @@ export class StatisticsService {
         WHERE rl.reviewed_at >= seg.lo AND rl.reviewed_at < seg.hi AND substr(rl.reviewed_at, -1) = 'Z'${logs ? ` AND ${logs.inDecks}` : ""}
       ) AS sums
       FROM seg`;
-    const rows = await this.db.querySql<{ i: number; sums: string }>(sql, deckIds, { asObject: true });
+    const rows = await this.db.querySql<{ i: number; sums: string }>(sql, params, { asObject: true });
     return rows.map(({ i, sums }) => windowPart(segments[i], (JSON.parse(sums) as (number | null)[]).map((value) => value ?? 0)));
   }
 
@@ -977,28 +999,29 @@ export class StatisticsService {
    * How the kept quarter hours serve a read of `deckIds`' reviews (none: every review, or with `existing` every card's
    * still here); null when they aren't current, or the reviews to take away are over a quarter of them all.
    */
-  private async quarterHourScope(deckIds: string[], existing: boolean): Promise<QuarterHourScope | null> {
+  private async quarterHourScope(scope: StatisticsScope, existing: boolean): Promise<QuarterHourScope | null> {
+    const scoped = await this.scopeOf(scope);
     try {
       const entries = await this.db.querySql<SchemaEntry>(REVIEW_QUARTER_HOURS_STATE_SQL, [], { asObject: true });
       if (reviewQuarterHoursState(entries) !== "current") return null;
       const [unplaced] = await this.db.querySql<{ n: number }>(REVIEW_QUARTER_HOURS_UNPLACED_SQL, [], { asObject: true });
       if ((unplaced?.n ?? 0) > 0) return null;
-      if (deckIds.length === 0 && !existing) return { inScope: "", params: [], outside: null };
+      if (scoped.all && !existing) return { inScope: "", params: [], outside: null };
       if (!(await this.keptTotalsCurrent())) return null;
-      const inDecks = deckIds.length === 0 ? "" : ` AND f.deck_id IN (${deckIds.map(() => "?").join(",")})`;
+      const inDecks = scoped.all ? "" : ` AND ${scoped.on("f")}`;
       const left = `NOT EXISTS (SELECT 1 FROM flashcards f WHERE f.id = t.flashcard_id${inDecks})`;
       const [share] = await this.db.querySql<{ outside: number; total: number }>(
         `SELECT COALESCE(SUM(CASE WHEN ${left} THEN t.reviews ELSE 0 END), 0) AS outside, COALESCE(SUM(t.reviews), 0) AS total
         FROM review_totals t`,
-        deckIds,
+        scoped.params,
         { asObject: true }
       );
       const outside = share?.outside ?? 0;
       if (outside * SCAN_SHARE_DENOMINATOR > (share?.total ?? 0)) return null;
-      const cards = deckIds.length === 0 ? "SELECT id FROM flashcards" : `SELECT id FROM flashcards WHERE deck_id IN (${deckIds.map(() => "?").join(",")})`;
+      const cards = scoped.all ? "SELECT id FROM flashcards" : `SELECT id FROM flashcards WHERE ${scoped.on("")}`;
       return {
         inScope: `+rl.flashcard_id IN (${cards})`,
-        params: deckIds,
+        params: scoped.params,
         outside: outside > 0 ? `SELECT t.flashcard_id FROM review_totals t WHERE ${left}` : null,
       };
     } catch (error) {
@@ -1012,7 +1035,7 @@ export class StatisticsService {
     from: Date,
     now: Date,
     logs: ReviewLogSource | null,
-    deckIds: string[],
+    scopeParams: SqlJsValue[],
     where: string
   ): Promise<WindowPart[]> {
     const day = reviewDayKey("rl.reviewed_at", from, now);
@@ -1033,7 +1056,7 @@ export class StatisticsService {
       FROM ${logs ? logs.from : "review_logs rl"}
       WHERE ${logs ? `${logs.inDecks} AND ` : ""}${where}
       GROUP BY day_key, rl.rating, rl.rating_label, in_daily, in_period, in_rating, in_activity`;
-    const params = [iso(starts.daily), iso(starts.periodStart), iso(starts.periodEnd), iso(starts.rating), iso(starts.activity), ...deckIds];
+    const params = [iso(starts.daily), iso(starts.periodStart), iso(starts.periodEnd), iso(starts.rating), iso(starts.activity), ...scopeParams];
     const rows = await this.db.querySql<ReviewWindowRow>(sql, params, { asObject: true });
     return rows.map((row) => {
       const ratings: [number, number, number, number] = [0, 0, 0, 0];
@@ -1064,9 +1087,10 @@ export class StatisticsService {
    */
   private async getReviewsByDateDetailed(
     days: number,
-    deckIds: string[] = [],
+    scope: StatisticsScope = [],
     now: Date = new Date()
   ): Promise<Map<string, DailyDetail>> {
+    const scoped = await this.scopeOf(scope);
     const startDate = daysBefore(now, days);
     const day = reviewDayKey("rl.reviewed_at", startDate, now);
     const columns = `
@@ -1079,9 +1103,9 @@ export class StatisticsService {
           SUM(CASE WHEN rl.rating >= 3 THEN 1 ELSE 0 END) as correct`;
 
     let sql: string;
-    let params: (string | number | null)[];
+    let params: SqlJsValue[];
 
-    if (deckIds.length === 0) {
+    if (scoped.all) {
       sql = `
         SELECT ${columns}
         FROM review_logs rl
@@ -1090,14 +1114,14 @@ export class StatisticsService {
       `;
       params = [startDate.toISOString()];
     } else {
-      const logs = await this.logsOfDecks(deckIds);
+      const logs = await this.logsOf(scoped);
       sql = `
         SELECT ${columns}
         FROM ${logs.from}
         WHERE ${logs.inDecks} AND rl.reviewed_at >= ?
         GROUP BY day_key
       `;
-      params = [...deckIds, startDate.toISOString()];
+      params = [...scoped.params, startDate.toISOString()];
     }
 
     const results = await this.db.querySql<DailyStatsRow>(sql, params, {
@@ -1114,12 +1138,13 @@ export class StatisticsService {
   private async getAnswerButtonStatsForPeriod(
     startDate: string,
     endDate: string,
-    deckIds: string[] = []
+    scope: StatisticsScope = []
   ): Promise<{ again: number; hard: number; good: number; easy: number }> {
+    const scoped = await this.scopeOf(scope);
     let sql: string;
-    let params: (string | number | null)[];
+    let params: SqlJsValue[];
 
-    if (deckIds.length === 0) {
+    if (scoped.all) {
       sql = `
         SELECT rl.rating_label, COUNT(*) as count
         FROM review_logs rl
@@ -1128,14 +1153,14 @@ export class StatisticsService {
       `;
       params = [startDate, endDate];
     } else {
-      const logs = await this.logsOfDecks(deckIds);
+      const logs = await this.logsOf(scoped);
       sql = `
         SELECT rl.rating_label, COUNT(*) as count
         FROM ${logs.from}
         WHERE rl.reviewed_at >= ? AND rl.reviewed_at <= ? AND ${logs.inDecks}
         GROUP BY rl.rating_label
       `;
-      params = [startDate, endDate, ...deckIds];
+      params = [startDate, endDate, ...scoped.params];
     }
 
     const results = await this.db.querySql<AnswerButtonStatsRow>(sql, params, {
@@ -1155,12 +1180,13 @@ export class StatisticsService {
 
   /** The overview's pace and due forecast alone, without reading every review log. */
   async getPaceAndForecast(
-    deckIds: string[] = [],
+    scope: StatisticsScope = [],
     now: Date = new Date()
   ): Promise<Pick<Statistics, "averagePace" | "forecast">> {
+    const scoped = await this.scopeOf(scope);
     const start = new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000).toISOString();
-    const pace = await this.getPaceStatsForPeriod(start, now.toISOString(), deckIds);
-    const forecast = await this.getForecastDueCards(30, deckIds, now);
+    const pace = await this.getPaceStatsForPeriod(start, now.toISOString(), scoped);
+    const forecast = await this.getForecastDueCards(30, scoped, now);
     return { averagePace: pace.averagePace, forecast };
   }
 
@@ -1170,12 +1196,13 @@ export class StatisticsService {
   private async getPaceStatsForPeriod(
     startDate: string,
     endDate: string,
-    deckIds: string[] = []
+    scope: StatisticsScope = []
   ): Promise<{ averagePace: number; totalTime: number }> {
+    const scoped = await this.scopeOf(scope);
     let sql: string;
-    let params: (string | number | null)[];
+    let params: SqlJsValue[];
 
-    if (deckIds.length === 0) {
+    if (scoped.all) {
       sql = `
         SELECT
           AVG(rl.time_elapsed_ms / 1000.0) as avg_pace,
@@ -1187,7 +1214,7 @@ export class StatisticsService {
       `;
       params = [startDate, endDate];
     } else {
-      const logs = await this.logsOfDecks(deckIds);
+      const logs = await this.logsOf(scoped);
       sql = `
         SELECT
           AVG(rl.time_elapsed_ms / 1000.0) as avg_pace,
@@ -1198,7 +1225,7 @@ export class StatisticsService {
           AND rl.time_elapsed_ms > 0
           AND ${logs.inDecks}
       `;
-      params = [startDate, endDate, ...deckIds];
+      params = [startDate, endDate, ...scoped.params];
     }
 
     const results = await this.db.querySql<PaceStatsRow>(sql, params, {
@@ -1216,10 +1243,11 @@ export class StatisticsService {
    */
   private async getForecastDueCards(
     days: number,
-    deckIds: string[] = [],
+    scope: StatisticsScope = [],
     now: Date = new Date()
   ): Promise<ForecastData[]> {
-    const { late, days: forecast } = await this.getDueForecast(deckIds, days, now);
+    const scoped = await this.scopeOf(scope);
+    const { late, days: forecast } = await this.getDueForecast(scoped, days, now);
     // Overdue cards are due today.
     if (late > 0) {
       const todayStr = toLocalDateString(studyDayStart(now, this.settings.review.nextDayStartsAt));
@@ -1235,7 +1263,8 @@ export class StatisticsService {
   }
 
   /** Review cards already late, and those coming due on each of `days` study days from today, keyed by study day. */
-  async getDueForecast(deckIds: string[], days: number, now: Date = new Date()): Promise<DueForecast> {
+  async getDueForecast(scope: StatisticsScope, days: number, now: Date = new Date()): Promise<DueForecast> {
+    const scoped = await this.scopeOf(scope);
     // Days are study days: before the rollover hour a card is due "yesterday".
     const rollover = this.settings.review.nextDayStartsAt;
     const todayStart = studyDayStart(now, rollover);
@@ -1248,8 +1277,7 @@ export class StatisticsService {
     const SCHEDULABLE = `state = 'review'
         AND suspended_at IS NULL
         AND (buried_until IS NULL OR buried_until <= ?)`;
-    const placeholders = deckIds.map(() => "?").join(",");
-    const inDecks = deckIds.length === 0 ? "" : ` AND deck_id IN (${placeholders})`;
+    const inDecks = scoped.all ? "" : ` AND ${scoped.on("")}`;
     const nowIso = now.toISOString();
 
     const sql = `
@@ -1262,16 +1290,52 @@ export class StatisticsService {
     const overdueSql = `SELECT COUNT(*) as count FROM flashcards WHERE due_date < ? AND ${SCHEDULABLE}${inDecks}`;
 
     const [results, overdueResults] = await Promise.all([
-      this.db.querySql<ForecastRow>(sql, [todayStart.toISOString(), forecastEnd.toISOString(), nowIso, ...deckIds], {
+      this.db.querySql<ForecastRow>(sql, [todayStart.toISOString(), forecastEnd.toISOString(), nowIso, ...scoped.params], {
         asObject: true,
       }),
-      this.db.querySql<CountResult>(overdueSql, [todayStart.toISOString(), nowIso, ...deckIds], { asObject: true }),
+      this.db.querySql<CountResult>(overdueSql, [todayStart.toISOString(), nowIso, ...scoped.params], { asObject: true }),
     ]);
 
     return {
       late: overdueResults[0]?.count || 0,
       days: results.map((row) => ({ date: row.date, dueCount: row.due_count || 0, count: row.due_count || 0 })),
     };
+  }
+
+  /** Cards at each level now: the reviewed ones from the knowledge walk's present, plus the new ones. */
+  async getLevelsNow(scope: StatisticsScope, now: Date = new Date()): Promise<Record<MaturityLevel, number>> {
+    const scoped = await this.scopeOf(scope);
+    const [point] = await this.getKnowledgeOverTime(scoped, { start: now, end: now }, now);
+    const { new: fresh } = await this.getCardCountsByMaturity(scoped);
+    return { new: fresh, ...emptyHeld(), ...point?.levels };
+  }
+
+  /** The local year of the scope's first review, or null without one; one index probe a card. */
+  async getFirstReviewYear(scope: StatisticsScope): Promise<number | null> {
+    const scoped = await this.scopeOf(scope);
+    const [row] = await this.db.querySql<{ at: string | null }>(
+      `SELECT MIN(first) AS at FROM (
+        SELECT (SELECT r.reviewed_at FROM review_logs r WHERE r.flashcard_id = f.id ORDER BY r.reviewed_at LIMIT 1) AS first
+        FROM flashcards f WHERE ${scoped.on("f")}
+      )`,
+      scoped.params,
+      { asObject: true }
+    );
+    return row?.at ? new Date(row.at).getFullYear() : null;
+  }
+
+  /** Due review cards and new cards open now in the scope, neither suspended nor buried, with no daily limit applied. */
+  async getOpenCards(scope: StatisticsScope, now: Date = new Date()): Promise<{ due: number; fresh: number }> {
+    const scoped = await this.scopeOf(scope);
+    const nowIso = now.toISOString();
+    const [row] = await this.db.querySql<{ due: number | null; fresh: number | null }>(
+      `SELECT SUM(CASE WHEN state = 'review' THEN 1 ELSE 0 END) AS due, SUM(CASE WHEN state = 'new' THEN 1 ELSE 0 END) AS fresh
+      FROM flashcards
+      WHERE due_date <= ? AND suspended_at IS NULL AND (buried_until IS NULL OR buried_until <= ?) AND ${scoped.on("")}`,
+      [nowIso, nowIso, ...scoped.params],
+      { asObject: true }
+    );
+    return { due: row?.due ?? 0, fresh: row?.fresh ?? 0 };
   }
 
   /** The tree the statistics picker browses, grouped as in the Decks panel, with each scope's card count. */
@@ -1283,11 +1347,20 @@ export class StatisticsService {
       { asObject: true }
     );
     const installed = decks.some((deck) => isDirectoryDeckPath(deck.filepath)) ? await this.db.listDirectoryDecks() : [];
+    const customDecks = [];
+    for (const custom of await this.db.getAllCustomDecks()) {
+      const scoped = await this.scopeOf({ customDeckId: custom.id });
+      const [row] = await this.db.querySql<{ n: number }>(`SELECT COUNT(*) AS n FROM flashcards WHERE ${scoped.on("")}`, scoped.params, {
+        asObject: true,
+      });
+      customDecks.push({ id: custom.id, name: custom.name, cards: row?.n ?? 0 });
+    }
     return buildScopeTree({
       decks,
       cardCounts: new Map(counts.map((row) => [row.deck_id, row.n])),
       tagScope: tagScopeFromSettings(this.settings.parsing),
       directoryTitles: new Map(installed.map((record) => [directoryRecordRef(record), directoryPackageLabel(record)])),
+      customDecks,
     });
   }
 
@@ -1296,20 +1369,21 @@ export class StatisticsService {
    */
   async getReviewCountsByDate(
     days: number,
-    deckIds: string[] = [],
+    scope: StatisticsScope = [],
     now: Date = new Date()
   ): Promise<Map<string, number>> {
+    const scoped = await this.scopeOf(scope);
     const startDate = daysBefore(now, days);
     // days <= 0 means all time, so the heatmap can reach older (e.g. migrated) reviews.
     const allTime = days <= 0;
 
     let sql: string;
-    let params: (string | number | null)[];
+    let params: SqlJsValue[];
 
     // All time reaches back further than the key's offsets need to; older reviews go through 'localtime'.
     const day = reviewDayKey("rl.reviewed_at", allTime ? new Date(now.getTime() - ALL_TIME_DAY_KEYS_MS) : startDate, now);
 
-    if (deckIds.length === 0) {
+    if (scoped.all) {
       sql = `
         SELECT ${day} as day_key, COUNT(*) as count
         FROM review_logs rl
@@ -1318,14 +1392,14 @@ export class StatisticsService {
       `;
       params = allTime ? [] : [startDate.toISOString()];
     } else {
-      const logs = await this.logsOfDecks(deckIds);
+      const logs = await this.logsOf(scoped);
       sql = `
         SELECT ${day} as day_key, COUNT(*) as count
         FROM ${logs.from}
         WHERE ${logs.inDecks}${allTime ? "" : " AND rl.reviewed_at >= ?"}
         GROUP BY day_key
       `;
-      params = allTime ? [...deckIds] : [...deckIds, startDate.toISOString()];
+      params = allTime ? [...scoped.params] : [...scoped.params, startDate.toISOString()];
     }
 
     const results = await this.db.querySql(sql, params);
@@ -1341,17 +1415,18 @@ export class StatisticsService {
   /**
    * Get card counts by maturity type - database aggregation
    */
-  async getCardCountsByMaturity(deckIds: string[] = []): Promise<{
+  async getCardCountsByMaturity(scope: StatisticsScope = []): Promise<{
     new: number;
     young: number;
     mature: number;
   }> {
+    const scoped = await this.scopeOf(scope);
     const MATURITY_THRESHOLD = MATURE_STABILITY_DAYS;
 
     let sql: string;
-    let params: (string | number | null)[];
+    let params: SqlJsValue[];
 
-    if (deckIds.length === 0) {
+    if (scoped.all) {
       sql = `
         SELECT
           state,
@@ -1366,7 +1441,6 @@ export class StatisticsService {
       `;
       params = [MATURITY_THRESHOLD];
     } else {
-      const placeholders = deckIds.map(() => "?").join(",");
       sql = `
         SELECT
           state,
@@ -1377,10 +1451,10 @@ export class StatisticsService {
           END as maturity_type,
           COUNT(*) as count
         FROM flashcards
-        WHERE deck_id IN (${placeholders})
+        WHERE ${scoped.on("")}
         GROUP BY maturity_type
       `;
-      params = [MATURITY_THRESHOLD, ...deckIds];
+      params = [MATURITY_THRESHOLD, ...scoped.params];
     }
 
     const results = await this.db.querySql(sql, params);
@@ -1402,17 +1476,18 @@ export class StatisticsService {
    */
   async getReviewsByDateAndRating(
     days: number,
-    deckIds: string[] = [],
+    scope: StatisticsScope = [],
     now: Date = new Date()
   ): Promise<Map<string, RatingCounts>> {
+    const scoped = await this.scopeOf(scope);
     const startDate = daysBefore(now, days);
 
     let sql: string;
-    let params: (string | number | null)[];
+    let params: SqlJsValue[];
 
     const day = reviewDayKey("rl.reviewed_at", startDate, now);
 
-    if (deckIds.length === 0) {
+    if (scoped.all) {
       sql = `
         SELECT
           ${day} as day_key,
@@ -1424,7 +1499,7 @@ export class StatisticsService {
       `;
       params = [startDate.toISOString()];
     } else {
-      const logs = await this.logsOfDecks(deckIds);
+      const logs = await this.logsOf(scoped);
       sql = `
         SELECT
           ${day} as day_key,
@@ -1434,7 +1509,7 @@ export class StatisticsService {
         WHERE ${logs.inDecks} AND rl.reviewed_at >= ?
         GROUP BY day_key, rl.rating
       `;
-      params = [...deckIds, startDate.toISOString()];
+      params = [...scoped.params, startDate.toISOString()];
     }
 
     const results = await this.db.querySql(sql, params);
@@ -1455,11 +1530,12 @@ export class StatisticsService {
   /**
    * Get reviews grouped by hour of day - database aggregation
    */
-  async getReviewsByHour(deckIds: string[] = []): Promise<Map<number, number>> {
+  async getReviewsByHour(scope: StatisticsScope = []): Promise<Map<number, number>> {
+    const scoped = await this.scopeOf(scope);
     let sql: string;
-    let params: (string | number | null)[];
+    let params: SqlJsValue[];
 
-    if (deckIds.length === 0) {
+    if (scoped.all) {
       sql = `
         SELECT
           ${getLocalHourSQL("reviewed_at")} as hour,
@@ -1469,7 +1545,7 @@ export class StatisticsService {
       `;
       params = [];
     } else {
-      const logs = await this.logsOfDecks(deckIds);
+      const logs = await this.logsOf(scoped);
       sql = `
         SELECT
           ${getLocalHourSQL("rl.reviewed_at")} as hour,
@@ -1478,7 +1554,7 @@ export class StatisticsService {
         WHERE ${logs.inDecks}
         GROUP BY hour
       `;
-      params = [...deckIds];
+      params = [...scoped.params];
     }
 
     const results = await this.db.querySql(sql, params);
@@ -1498,12 +1574,13 @@ export class StatisticsService {
    * Returns percentage of reviews with rating >= 3 (Good/Easy) for each hour
    */
   async getSuccessRatesByHour(
-    deckIds: string[] = []
+    scope: StatisticsScope = []
   ): Promise<Map<number, number>> {
+    const scoped = await this.scopeOf(scope);
     let sql: string;
-    let params: (string | number | null)[];
+    let params: SqlJsValue[];
 
-    if (deckIds.length === 0) {
+    if (scoped.all) {
       sql = `
         SELECT
           ${getLocalHourSQL("reviewed_at")} as hour,
@@ -1514,7 +1591,7 @@ export class StatisticsService {
       `;
       params = [];
     } else {
-      const logs = await this.logsOfDecks(deckIds);
+      const logs = await this.logsOf(scoped);
       sql = `
         SELECT
           ${getLocalHourSQL("rl.reviewed_at")} as hour,
@@ -1524,7 +1601,7 @@ export class StatisticsService {
         WHERE ${logs.inDecks}
         GROUP BY hour
       `;
-      params = [...deckIds];
+      params = [...scoped.params];
     }
 
     const results = await this.db.querySql(sql, params);
@@ -1545,13 +1622,14 @@ export class StatisticsService {
    * Get card stability distribution - database aggregation
    */
   async getStabilityDistribution(
-    deckIds: string[] = []
+    scope: StatisticsScope = []
   ): Promise<Map<string, number>> {
+    const scoped = await this.scopeOf(scope);
     // Stability buckets matching chart expectations: "0-1d", "1-3d", "3-7d", "1-2w", "2-4w", "1-3m", "3-6m", "6m-1y", "1y+"
     let sql: string;
-    let params: (string | number | null)[];
+    let params: SqlJsValue[];
 
-    if (deckIds.length === 0) {
+    if (scoped.all) {
       sql = `
         SELECT
           CASE
@@ -1573,7 +1651,6 @@ export class StatisticsService {
       `;
       params = [];
     } else {
-      const placeholders = deckIds.map(() => "?").join(",");
       sql = `
         SELECT
           CASE
@@ -1589,11 +1666,11 @@ export class StatisticsService {
           END as bucket,
           COUNT(*) as count
         FROM flashcards
-        WHERE state = 'review' AND deck_id IN (${placeholders})
+        WHERE state = 'review' AND ${scoped.on("")}
         GROUP BY bucket
         ORDER BY bucket
       `;
-      params = [...deckIds];
+      params = [...scoped.params];
     }
 
     const results = await this.db.querySql(sql, params);
@@ -1612,14 +1689,15 @@ export class StatisticsService {
    * Get card difficulty distribution - database aggregation
    */
   async getDifficultyDistribution(
-    deckIds: string[] = []
+    scope: StatisticsScope = []
   ): Promise<Map<string, number>> {
+    const scoped = await this.scopeOf(scope);
     // Difficulty buckets matching chart expectations: percentage ranges "0-10%", "10-20%", etc.
     // FSRS difficulty is 1-10 scale, convert to percentages
     let sql: string;
-    let params: (string | number | null)[];
+    let params: SqlJsValue[];
 
-    if (deckIds.length === 0) {
+    if (scoped.all) {
       sql = `
         SELECT
           CASE
@@ -1642,7 +1720,6 @@ export class StatisticsService {
       `;
       params = [];
     } else {
-      const placeholders = deckIds.map(() => "?").join(",");
       sql = `
         SELECT
           CASE
@@ -1659,11 +1736,11 @@ export class StatisticsService {
           END as bucket,
           COUNT(*) as count
         FROM flashcards
-        WHERE state = 'review' AND deck_id IN (${placeholders})
+        WHERE state = 'review' AND ${scoped.on("")}
         GROUP BY bucket
         ORDER BY bucket
       `;
-      params = [...deckIds];
+      params = [...scoped.params];
     }
 
     const results = await this.db.querySql(sql, params);
@@ -1682,13 +1759,14 @@ export class StatisticsService {
    * Get card interval distribution - database aggregation
    */
   async getIntervalDistribution(
-    deckIds: string[] = []
+    scope: StatisticsScope = []
   ): Promise<Map<string, number>> {
+    const scoped = await this.scopeOf(scope);
     // Interval buckets matching chart expectations: "1d", "2-3d", "4-7d", "1-2w", "2-3w", "1-2m", "2-4m", "4-6m", "6m-1y", "1y+"
     let sql: string;
-    let params: (string | number | null)[];
+    let params: SqlJsValue[];
 
-    if (deckIds.length === 0) {
+    if (scoped.all) {
       sql = `
         SELECT
           CASE
@@ -1711,7 +1789,6 @@ export class StatisticsService {
       `;
       params = [];
     } else {
-      const placeholders = deckIds.map(() => "?").join(",");
       sql = `
         SELECT
           CASE
@@ -1728,12 +1805,12 @@ export class StatisticsService {
           END as bucket,
           COUNT(*) as count
         FROM flashcards
-        WHERE deck_id IN (${placeholders})
+        WHERE ${scoped.on("")}
           AND state != 'new'
         GROUP BY bucket
         ORDER BY bucket
       `;
-      params = [...deckIds];
+      params = [...scoped.params];
     }
 
     const results = await this.db.querySql(sql, params);
@@ -1753,15 +1830,16 @@ export class StatisticsService {
    */
   async getCardsAddedByDate(
     days: number,
-    deckIds: string[] = []
+    scope: StatisticsScope = []
   ): Promise<Map<string, number>> {
+    const scoped = await this.scopeOf(scope);
     const startDate = new Date();
     startDate.setDate(startDate.getDate() - days);
 
     let sql: string;
-    let params: (string | number | null)[];
+    let params: SqlJsValue[];
 
-    if (deckIds.length === 0) {
+    if (scoped.all) {
       sql = `
         SELECT
           ${getLocalDateSQL("created")} as date,
@@ -1772,16 +1850,15 @@ export class StatisticsService {
       `;
       params = [startDate.toISOString()];
     } else {
-      const placeholders = deckIds.map(() => "?").join(",");
       sql = `
         SELECT
           ${getLocalDateSQL("created")} as date,
           COUNT(*) as count
         FROM flashcards
-        WHERE deck_id IN (${placeholders}) AND created >= ?
+        WHERE ${scoped.on("")} AND created >= ?
         GROUP BY ${getLocalDateSQL("created")}
       `;
-      params = [...deckIds, startDate.toISOString()];
+      params = [...scoped.params, startDate.toISOString()];
     }
 
     const results = await this.db.querySql(sql, params);
@@ -1800,12 +1877,13 @@ export class StatisticsService {
    * Get retrievability distribution - database aggregation
    */
   async getRetrievabilityDistribution(
-    deckIds: string[] = []
+    scope: StatisticsScope = []
   ): Promise<Map<string, number>> {
+    const scoped = await this.scopeOf(scope);
     let sql: string;
-    let params: (string | number | null)[];
+    let params: SqlJsValue[];
 
-    if (deckIds.length === 0) {
+    if (scoped.all) {
       sql = `
         SELECT
           CASE
@@ -1827,7 +1905,7 @@ export class StatisticsService {
       `;
       params = [];
     } else {
-      const logs = await this.logsOfDecks(deckIds);
+      const logs = await this.logsOf(scoped);
       sql = `
         SELECT
           CASE
@@ -1848,7 +1926,7 @@ export class StatisticsService {
           AND rl.retrievability IS NOT NULL AND rl.retrievability >= 0
         GROUP BY bucket
       `;
-      params = [...deckIds];
+      params = [...scoped.params];
     }
 
     const results = await this.db.querySql(sql, params);
@@ -1866,60 +1944,65 @@ export class StatisticsService {
   /**
    * Get true retention statistics - database aggregation
    */
-  async getTrueRetentionStats(deckIds: string[] = []): Promise<TrueRetentionStats> {
-    const key = deckIds.join("\n");
+  async getTrueRetentionStats(scope: StatisticsScope = []): Promise<TrueRetentionStats> {
+    const scoped = await this.scopeOf(scope);
+    const key = scoped.key;
     const made = this.passForRetention;
     this.passForRetention = null;
-    const pass = made && made.key === key && Date.now() - made.at < PASS_REUSE_MS ? made.pass : this.readReviewPass(deckIds);
+    const pass = made && made.key === key && Date.now() - made.at < PASS_REUSE_MS ? made.pass : this.readReviewPass(scoped);
     return (await pass).retention;
   }
 
   /** Every review's count and time, summed in SQL; no deck ids means every log, as getAllReviewLogs. */
   private async getReviewTotals(
-    deckIds: string[]
+    scope: StatisticsScope
   ): Promise<{ totalReviews: number; totalTimeMs: number }> {
+    const scoped = await this.scopeOf(scope);
     // Totals and true retention share one pass over the review logs; the retention call that follows takes it.
-    const pass = this.readReviewPass(deckIds);
-    this.passForRetention = { key: deckIds.join("\n"), at: Date.now(), pass };
+    const pass = this.readReviewPass(scoped);
+    this.passForRetention = { key: scoped.key, at: Date.now(), pass };
     const { totalReviews, totalTimeMs } = await pass;
     return { totalReviews, totalTimeMs };
   }
 
-  private async readReviewPass(deckIds: string[]): Promise<ReviewPass> {
-    const row = (await this.readKeptTotals(deckIds)) ?? (await this.sumReviewLogs(deckIds));
+  private async readReviewPass(scope: StatisticsScope): Promise<ReviewPass> {
+    const scoped = await this.scopeOf(scope);
+    const row = (await this.readKeptTotals(scoped)) ?? (await this.sumReviewLogs(scoped));
     return { totalReviews: row?.reviews ?? 0, totalTimeMs: row?.time_ms ?? 0, retention: retentionOf(row) };
   }
 
   /** Retention, first studies and the retention target over a stretch of days; no start reaches back to the first review. */
   async getPeriodSummary(
-    deckIds: string[],
+    scope: StatisticsScope,
     range: { start: Date | null; end: Date },
     now: Date = new Date()
   ): Promise<PeriodSummary> {
-    const studied = await this.studiedCardsByDeck(deckIds);
+    const scoped = await this.scopeOf(scope);
+    const studied = await this.studiedCardsByDeck(scoped);
     const target = await this.retentionTarget(studied);
     // All time up to now: the kept totals answer without reading every review.
     if (range.start === null && range.end.getTime() >= now.getTime()) {
-      const pass = await this.readReviewPass(deckIds);
+      const pass = await this.readReviewPass(scoped);
       const learned = [...studied.values()].reduce((sum, n) => sum + n, 0);
       return { retention: pass.retention, learned, target };
     }
-    const logs = deckIds.length === 0 ? null : await this.logsOfDecks(deckIds);
+    const logs = scoped.all ? null : await this.logsOf(scoped);
     const where = [range.start ? "rl.reviewed_at >= ?" : "", "rl.reviewed_at <= ?", logs ? logs.inDecks : ""];
     const sql = `SELECT ${reviewTotalsSelect("rl")},
         COALESCE(SUM(CASE WHEN rl.old_state = 'new' THEN 1 ELSE 0 END), 0) AS learned
       FROM ${logs ? logs.from : "review_logs rl"} WHERE ${where.filter((part) => part !== "").join(" AND ")}`;
-    const params = [...(range.start ? [range.start.toISOString()] : []), range.end.toISOString(), ...deckIds];
+    const params = [...(range.start ? [range.start.toISOString()] : []), range.end.toISOString(), ...scoped.params];
     const [row] = await this.db.querySql<PeriodPassRow>(sql, params, { asObject: true });
     return { retention: retentionOf(row), learned: row?.learned ?? 0, target };
   }
 
   /** Review-state cards per deck. */
-  private async studiedCardsByDeck(deckIds: string[]): Promise<Map<string, number>> {
-    const inDecks = deckIds.length === 0 ? "" : ` AND deck_id IN (${deckIds.map(() => "?").join(",")})`;
+  private async studiedCardsByDeck(scope: StatisticsScope): Promise<Map<string, number>> {
+    const scoped = await this.scopeOf(scope);
+    const inDecks = scoped.all ? "" : ` AND ${scoped.on("")}`;
     const rows = await this.db.querySql<{ deck_id: string; n: number }>(
       `SELECT deck_id, COUNT(*) AS n FROM flashcards WHERE state = 'review'${inDecks} GROUP BY deck_id`,
-      deckIds,
+      scoped.params,
       { asObject: true }
     );
     return new Map(rows.map((row) => [row.deck_id, row.n]));
@@ -1941,35 +2024,36 @@ export class StatisticsService {
    * moment walks back from the cards' levels now through the level changes their reviews made since.
    */
   async getKnowledgeOverTime(
-    deckIds: string[],
+    scope: StatisticsScope,
     range: { start: Date | null; end: Date },
     now: Date = new Date()
   ): Promise<KnowledgePoint[]> {
+    const scoped = await this.scopeOf(scope);
     const end = new Date(Math.min(range.end.getTime(), now.getTime()));
-    const scope = await this.quarterHourScope(deckIds, true);
-    const logs = scope || deckIds.length === 0 ? null : await this.logsOfDecks(deckIds);
+    const kept = await this.quarterHourScope(scoped, true);
+    const logs = kept || scoped.all ? null : await this.logsOf(scoped);
     const from = logs ? logs.from : "review_logs rl";
     // Only the reviews of cards still here, whose levels now the walk starts from.
-    const inDecks = scope ? scope.inScope : logs ? logs.inDecks : "rl.flashcard_id IN (SELECT id FROM flashcards)";
+    const inDecks = kept ? kept.inScope : logs ? logs.inDecks : "rl.flashcard_id IN (SELECT id FROM flashcards)";
     let start = range.start;
     if (!start) {
       const [first] = await this.db.querySql<{ at: string }>(
         `SELECT rl.reviewed_at AS at FROM ${from} WHERE ${inDecks} ORDER BY rl.reviewed_at LIMIT 1`,
-        deckIds,
+        scoped.params,
         { asObject: true }
       );
       start = first ? new Date(first.at) : end;
     }
     const points = knowledgePoints(start, end);
-    const current = await this.heldLevels(deckIds);
+    const current = await this.heldLevels(scoped);
     // changes[i] is what the reviews after moment i - 1 up to moment i did; the last is after `end`.
     const changes = Array.from({ length: points.length + 1 }, () => emptyHeld());
-    if (scope) {
+    if (kept) {
       const spans = points.map((at, i) => ({ lo: at.toISOString(), loIn: false, hi: points[i + 1]?.toISOString() ?? null, hiIn: true }));
-      const sums = await this.sumSpans(spans, HELD_COLUMNS, scope);
+      const sums = await this.sumSpans(spans, HELD_COLUMNS, kept);
       sums.forEach((values, i) => HELD_LEVELS.forEach((level, k) => (changes[i + 1][level] += values[k])));
     } else {
-      await this.readLevelChanges(points, from, inDecks, deckIds, changes);
+      await this.readLevelChanges(points, from, inDecks, scoped.params, changes);
     }
     const later = emptyHeld();
     const out: KnowledgePoint[] = [];
@@ -1989,7 +2073,7 @@ export class StatisticsService {
     points: Date[],
     from: string,
     inDecks: string,
-    deckIds: string[],
+    params: SqlJsValue[],
     changes: Record<HeldLevel, number>[]
   ): Promise<void> {
     const sums = HELD_LEVELS.flatMap((level) => [
@@ -2015,7 +2099,7 @@ export class StatisticsService {
           WHERE rl.reviewed_at > stretch.lo AND rl.reviewed_at <= stretch.hi AND ${inDecks}
         ) AS sums
         FROM stretch`,
-        deckIds,
+        params,
         { asObject: true }
       );
       for (const row of rows) add(row.i, row.sums);
@@ -2023,18 +2107,19 @@ export class StatisticsService {
     // After the last moment, with no upper bound.
     const [after] = await this.db.querySql<{ sums: string }>(
       `SELECT json_array(${sums.join(", ")}) AS sums FROM ${from} WHERE rl.reviewed_at > ? AND ${inDecks}`,
-      [points[points.length - 1].toISOString(), ...deckIds],
+      [points[points.length - 1].toISOString(), ...params],
       { asObject: true }
     );
     add(points.length, after?.sums ?? null);
   }
 
   /** Reviewed cards at each level now. */
-  private async heldLevels(deckIds: string[]): Promise<Record<HeldLevel, number>> {
-    const inDecks = deckIds.length === 0 ? "" : `WHERE deck_id IN (${deckIds.map(() => "?").join(",")})`;
+  private async heldLevels(scope: StatisticsScope): Promise<Record<HeldLevel, number>> {
+    const scoped = await this.scopeOf(scope);
+    const inDecks = scoped.all ? "" : `WHERE ${scoped.on("")}`;
     const rows = await this.db.querySql<{ level: string; n: number }>(
       `SELECT ${levelSql("state", "stability")} AS level, COUNT(*) AS n FROM flashcards ${inDecks} GROUP BY level`,
-      deckIds,
+      scoped.params,
       { asObject: true }
     );
     const levels = emptyHeld();
@@ -2043,11 +2128,12 @@ export class StatisticsService {
   }
 
   /** Unsuspended leeches, one per note with its cards' lapses summed, most lapses first. */
-  async getTroubleCards(deckIds: string[], leechThreshold: number, limit = 3): Promise<TroubleCards> {
-    const inDecks = deckIds.length === 0 ? "" : ` AND deck_id IN (${deckIds.map(() => "?").join(",")})`;
+  async getTroubleCards(scope: StatisticsScope, leechThreshold: number, limit = 3): Promise<TroubleCards> {
+    const scoped = await this.scopeOf(scope);
+    const inDecks = scoped.all ? "" : ` AND ${scoped.on("")}`;
     const rows = await this.db.querySql<TroubleRow>(
       `SELECT id, deck_id, front, back, lapses FROM flashcards WHERE lapses >= ? AND suspended_at IS NULL${inDecks}`,
-      [leechThreshold, ...deckIds],
+      [leechThreshold, ...scoped.params],
       { asObject: true }
     );
     const key = (deckId: string, front: string, back: string) => `${deckId}\u0000${front}\u0000${back}`;
@@ -2070,23 +2156,25 @@ export class StatisticsService {
   }
 
   /** New cards each deck took on per day over the last `days` days. */
-  async getNewCardPace(deckIds: string[], days: number, now: Date = new Date()): Promise<Map<string, number>> {
-    const inDecks = deckIds.length === 0 ? "" : ` AND f.deck_id IN (${deckIds.map(() => "?").join(",")})`;
+  async getNewCardPace(scope: StatisticsScope, days: number, now: Date = new Date()): Promise<Map<string, number>> {
+    const scoped = await this.scopeOf(scope);
+    const inDecks = scoped.all ? "" : ` AND ${scoped.on("f")}`;
     const rows = await this.db.querySql<{ deck_id: string; n: number }>(
       `SELECT f.deck_id AS deck_id, COUNT(*) AS n
       FROM review_logs rl JOIN flashcards f ON rl.flashcard_id = f.id
       WHERE rl.old_state = 'new' AND rl.reviewed_at >= ?${inDecks}
       GROUP BY f.deck_id`,
-      [daysBefore(now, days).toISOString(), ...deckIds],
+      [daysBefore(now, days).toISOString(), ...scoped.params],
       { asObject: true }
     );
     return new Map(rows.map((row) => [row.deck_id, row.n / days]));
   }
 
   /** The per-card totals the database keeps as reviews come and go; null where they aren't kept or are a later version's. */
-  private async readKeptTotals(deckIds: string[]): Promise<ReviewPassRow | null> {
+  private async readKeptTotals(scope: StatisticsScope): Promise<ReviewPassRow | null> {
+    const scoped = await this.scopeOf(scope);
     if (!(await this.keptTotalsCurrent())) return null;
-    const [row] = await this.db.querySql<ReviewPassRow>(reviewTotalsReadSQL(deckIds.length), deckIds, { asObject: true });
+    const [row] = await this.db.querySql<ReviewPassRow>(reviewTotalsReadSQL(scoped.all ? null : scoped.on("f")), scoped.params, { asObject: true });
     return row ?? null;
   }
 
@@ -2100,10 +2188,11 @@ export class StatisticsService {
     }
   }
 
-  private async sumReviewLogs(deckIds: string[]): Promise<ReviewPassRow | undefined> {
-    const logs = deckIds.length === 0 ? null : await this.logsOfDecks(deckIds);
+  private async sumReviewLogs(scope: StatisticsScope): Promise<ReviewPassRow | undefined> {
+    const scoped = await this.scopeOf(scope);
+    const logs = scoped.all ? null : await this.logsOf(scoped);
     const sql = `SELECT ${reviewTotalsSelect("rl")} FROM ${logs ? logs.from : "review_logs rl"}${logs ? ` WHERE ${logs.inDecks}` : ""}`;
-    const [row] = await this.db.querySql<ReviewPassRow>(sql, deckIds, { asObject: true });
+    const [row] = await this.db.querySql<ReviewPassRow>(sql, scoped.params, { asObject: true });
     return row;
   }
 
@@ -2367,17 +2456,17 @@ export class StatisticsService {
    * `days` study days from today's, simulated at each deck's limits: new cards come at the deck's pace over the last
    * 30 days, never above its new-card limit, and every card is graded the way the logs grade.
    */
-  async simulateStudy(deckIds: string[], days: number, now: Date = new Date(), runs = 4): Promise<StudySimulation> {
+  async simulateStudy(scope: StatisticsScope, days: number, now: Date = new Date(), runs = 4): Promise<StudySimulation> {
+    const scoped = await this.scopeOf(scope);
     const empty: StudySimulation = { days: [], secondsPerReview: null, totalCards: 0, newCards: 0 };
-    if (deckIds.length === 0 || days <= 0) return empty;
+    if (scoped.all || days <= 0) return empty;
     const rollover = this.settings.review.nextDayStartsAt;
     const bounds = Array.from({ length: days + 1 }, (_, i) => studyDayStartAfter(now, rollover, i).getTime());
     const start = bounds[0];
-    const placeholders = deckIds.map(() => "?").join(",");
     const rows = await this.db.querySql<SimulationCardRow>(
       `SELECT deck_id, state, stability, difficulty, last_reviewed, due_date FROM flashcards
-      WHERE deck_id IN (${placeholders}) AND suspended_at IS NULL`,
-      deckIds,
+      WHERE ${scoped.on("")} AND suspended_at IS NULL`,
+      scoped.params,
       { asObject: true }
     );
     if (rows.length === 0) return empty;
@@ -2401,9 +2490,9 @@ export class StatisticsService {
     }
 
     const [pace, studied, split] = await Promise.all([
-      this.getNewCardPace(deckIds, 30, now),
+      this.getNewCardPace(scoped, 30, now),
       this.db.getDailyReviewCountsBatch(rollover),
-      this.gradeSplit(deckIds),
+      this.gradeSplit(scoped),
     ]);
     const studiedToday = new Map(studied.map((row) => [row.deckId, row]));
     let trained: Promise<number[] | undefined> | undefined;
@@ -2412,7 +2501,8 @@ export class StatisticsService {
     for (const [deckId, deck] of byDeck) {
       const profile = (await this.db.getDeckWithProfile(deckId))?.profile ?? DEFAULT_DECK_PROFILE;
       const today = studiedToday.get(deckId);
-      const newPerDay = planNewCards([{ remaining: deck.newCards, profile, pace: pace.get(deckId) ?? 0 }], days);
+      // A custom deck takes on no new cards of its own; only its cards' reviews are simulated.
+      const newPerDay: number[] = scoped.custom ? [] : planNewCards([{ remaining: deck.newCards, profile, pace: pace.get(deckId) ?? 0 }], days);
       if (newPerDay.length > 0) {
         newPerDay[0] = Math.min(newPerDay[0], Math.max(0, newCardLimit(profile) - (today?.newCount ?? 0)));
       }
@@ -2451,8 +2541,9 @@ export class StatisticsService {
   }
 
   /** How the decks' logs grade first reviews and remembered ones, and how long a timed review takes. */
-  private async gradeSplit(deckIds: string[]): Promise<{ grades: GradeSplit; secondsPerReview: number | null }> {
-    const logs = await this.logsOfDecks(deckIds);
+  private async gradeSplit(scope: StatisticsScope): Promise<{ grades: GradeSplit; secondsPerReview: number | null }> {
+    const scoped = await this.scopeOf(scope);
+    const logs = await this.logsOf(scoped);
     // Returns within a day are left out of the remembered split: the answer was seen minutes before.
     const rows = await this.db.querySql<GradeSplitRow>(
       `SELECT rl.rating AS rating,
@@ -2462,7 +2553,7 @@ export class StatisticsService {
         SUM(CASE WHEN rl.time_elapsed_ms BETWEEN 1 AND 600000 THEN 1 ELSE 0 END) AS timed
       FROM ${logs.from} WHERE ${logs.inDecks}
       GROUP BY rl.rating`,
-      deckIds,
+      scoped.params,
       { asObject: true }
     );
     const of = (rating: number) => rows.find((row) => row.rating === rating);

@@ -1,4 +1,6 @@
 import { StatisticsService } from "../../services/StatisticsService";
+import { CustomDeckService } from "../../services/CustomDeckService";
+import { findScope } from "../../utils/stats-scope";
 import { DEFAULT_SETTINGS } from "../../settings";
 import type { Flashcard, IDatabaseService, ReviewLog } from "../../index";
 import { REVIEW_QUARTER_HOURS_STATE_SQL, REVIEW_QUARTER_HOURS_TRIGGERS, reviewQuarterHoursState } from "../../database/review-quarter-hours";
@@ -165,6 +167,63 @@ export function describeStatisticsPeriod(host: ConformanceHost): void {
         ["Beta", 5],
         ["Alpha", 2],
       ]);
+    });
+
+    describe("custom decks", () => {
+      let listed: { customDeckId: string };
+      let filtered: { customDeckId: string };
+
+      beforeEach(async () => {
+        const custom = new CustomDeckService(db);
+        const list = await custom.createCustomDeck("Alpha and Delta");
+        await custom.addFlashcards(list.id, [card.a.id, card.d.id]);
+        const filter = await custom.createFilterDeck("Lapsed", {
+          version: 1,
+          logic: "AND",
+          rules: [{ field: "lapses", operator: "greater_than", value: "1" }],
+        });
+        listed = { customDeckId: list.id };
+        filtered = { customDeckId: filter.id };
+      });
+
+      it("reads a listed deck's cards alone", async () => {
+        const forecast = await stats.getDueForecast(listed, 7, NOW);
+        expect(forecast.late).toBe(1);
+        expect(forecast.days.reduce((sum, day) => sum + day.dueCount, 0)).toBe(1);
+        expect((await stats.getTroubleCards(listed, 2)).cards.map((c) => c.front)).toEqual(["Alpha"]);
+        expect(await stats.getOpenCards(listed, NOW)).toEqual({ due: 1, fresh: 0 });
+        expect(await stats.getLevelsNow(listed, NOW)).toEqual({ new: 0, learning: 0, young: 0, mature: 0, strong: 1, mastered: 1 });
+        expect(await stats.getFirstReviewYear(listed)).toBe(daysAgo(60).getFullYear());
+        const points = await stats.getKnowledgeOverTime(listed, { start: daysAgo(30), end: NOW }, NOW);
+        expect(points[30].levels).toEqual({ learning: 0, young: 0, mature: 0, strong: 1, mastered: 1 });
+        const summary = await stats.getPeriodSummary(listed, { start: daysAgo(30), end: NOW }, NOW);
+        expect(summary.retention.young).toMatchObject({ passed: 1, total: 1 });
+        expect(summary.learned).toBe(0);
+      });
+
+      it("reads a filter deck's cards by its rules", async () => {
+        expect(await stats.getCardCountsByMaturity(filtered)).toEqual({ new: 1, young: 1, mature: 1 });
+        expect((await stats.getTroubleCards(filtered, 2)).cards.map((c) => c.front)).toEqual(["Beta", "Alpha"]);
+      });
+
+      it("reads the kept quarter hours for a custom deck as from the logs", async () => {
+        const first = new Date(daysAgo(60));
+        first.setHours(0, 0, 0, 0);
+        const read = async () => ({
+          screen: await stats.getStatisticsScreen(listed, { start: first, end: NOW }, 61, 365, NOW),
+          knowledge: await stats.getKnowledgeOverTime(listed, { start: null, end: NOW }, NOW),
+        });
+        const kept = await read();
+        for (const name of REVIEW_QUARTER_HOURS_TRIGGERS) await db.executeSql(`DROP TRIGGER ${name}`);
+        expect(await read()).toEqual(kept);
+        expect(kept.screen.overall.answerButtons).toEqual({ again: 0, hard: 0, good: 3, easy: 1 });
+      });
+
+      it("lists custom decks in the scope tree with their card counts", async () => {
+        const tree = await stats.getScopeTree();
+        expect(findScope(tree, `custom:${listed.customDeckId}`)?.cards).toBe(2);
+        expect(findScope(tree, `custom:${filtered.customDeckId}`)?.cards).toBe(3);
+      });
     });
 
     it("reads the answer buttons of explicit dates only", async () => {

@@ -95,6 +95,7 @@ export type {
   TrueRetentionStats,
   StudySimulation,
   StudySimulationDay,
+  StatisticsScope,
 } from "./services/StatisticsService";
 export { simulateStudy, blendGradeSplit, DEFAULT_GRADE_SPLIT } from "./services/study-simulation";
 export type {
@@ -778,7 +779,11 @@ export {
   deckNamesOf,
   scopePickerGroups,
   scopePickerPath,
+  scopeSelection,
+  scopeSize,
 } from "./utils/stats-scope";
+export { customScope, deckScope, isCustomSelection } from "./services/statistics-scope";
+export type { CardScope, StatisticsSelection } from "./services/statistics-scope";
 export type {
   ScopeKind,
   ScopeNode,
