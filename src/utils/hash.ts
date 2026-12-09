@@ -123,11 +123,11 @@ function limbsToBase36(limbs: number[]): string {
 
 /**
  * Generate deck ID using hash of filepath
- * @param filepath The filepath of the deck
+ * @param filepath The filepath of the deck; hashed in NFC, so both Unicode spellings of a path share one id
  * @returns A deterministic ID in format "deck_HASH"
  */
 export function generateDeckId(filepath: string): string {
-    return `deck_${simpleHash(filepath).toString(36)}`;
+    return `deck_${simpleHash(filepath.normalize("NFC")).toString(36)}`;
 }
 
 /**
