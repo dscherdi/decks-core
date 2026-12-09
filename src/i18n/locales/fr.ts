@@ -1582,7 +1582,7 @@ export const fr: Translations = {
       legendDue: "À revoir {count}",
       legendNew: "Nouvelles {count}",
       forecastDaily: "Environ {perDay} par jour, nouvelles cartes comprises, soit {minutes, plural, one {# minute} other {# minutes}} à votre rythme.",
-      forecastNewNote: "Les nouvelles cartes suivent la limite quotidienne de chaque paquet, ou votre rythme des 30 derniers jours.",
+      forecastNewNote: "Les nouvelles cartes suivent votre rythme des 30 derniers jours, sans dépasser la limite quotidienne de chaque paquet.",
       forecastChart: "Cartes en retard, puis cartes à revoir et nouvelles cartes pour chaque jour à venir",
       barLoad: "{label} : {due} à revoir, {fresh} nouvelles",
       daysValue: "{count, plural, one {# jour} other {# jours}}",

@@ -39,8 +39,9 @@ describe("new cards planned ahead", () => {
   };
   const open: DailyLimitProfile = { ...limited, hasNewCardsLimitEnabled: false };
 
-  it("takes a deck's limit each day until its new cards run out", () => {
-    expect(planNewCards([{ remaining: 25, profile: limited, pace: 3 }], 4)).toEqual([10, 10, 5, 0]);
+  it("takes a deck at its recent pace, never above its limit, until its new cards run out", () => {
+    expect(planNewCards([{ remaining: 25, profile: limited, pace: 3 }], 4)).toEqual([3, 3, 3, 3]);
+    expect(planNewCards([{ remaining: 25, profile: limited, pace: 14 }], 4)).toEqual([10, 10, 5, 0]);
   });
 
   it("takes a deck without a limit at its recent pace, fractions adding up", () => {
@@ -57,7 +58,7 @@ describe("new cards planned ahead", () => {
         ],
         2
       )
-    ).toEqual([6, 1]);
+    ).toEqual([1, 1]);
   });
 });
 

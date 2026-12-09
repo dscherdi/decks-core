@@ -1572,7 +1572,7 @@ export const es: Translations = {
       legendDue: "Pendientes {count}",
       legendNew: "Nuevas {count}",
       forecastDaily: "Unas {perDay} al día contando las nuevas, o {minutes, plural, one {# minuto} other {# minutos}} a tu ritmo.",
-      forecastNewNote: "Las tarjetas nuevas siguen el límite diario de cada mazo, o tu ritmo de los últimos 30 días.",
+      forecastNewNote: "Las tarjetas nuevas siguen tu ritmo de los últimos 30 días, nunca por encima del límite diario de cada mazo.",
       forecastChart: "Tarjetas atrasadas, luego pendientes y nuevas en cada día próximo",
       barLoad: "{label}: {due} pendientes, {fresh} nuevas",
       daysValue: "{count, plural, one {# día} other {# días}}",

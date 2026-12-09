@@ -1564,7 +1564,7 @@ export const hi: Translations = {
       legendDue: "देय {count}",
       legendNew: "नए {count}",
       forecastDaily: "नए कार्ड मिलाकर रोज़ लगभग {perDay}, यानी आपकी गति से {minutes, plural, one {# मिनट} other {# मिनट}}।",
-      forecastNewNote: "नए कार्ड हर डेक की दैनिक सीमा, या पिछले 30 दिनों की आपकी गति के अनुसार आते हैं।",
+      forecastNewNote: "नए कार्ड पिछले 30 दिनों की आपकी गति से आते हैं, किसी डेक की दैनिक सीमा से ज़्यादा कभी नहीं।",
       forecastChart: "विलंबित कार्ड, फिर हर आने वाले दिन के देय और नए कार्ड",
       barLoad: "{label}: {due} देय, {fresh} नए",
       daysValue: "{count} दिन",

@@ -32,7 +32,7 @@ import {
   toLocalDateString,
 } from "../utils/date-utils";
 import { yieldToUI } from "../utils/ui";
-import { planNewCards } from "../utils/daily-limits";
+import { newCardLimit, planNewCards } from "../utils/daily-limits";
 import {
   blendGradeSplit,
   simulateStudy as runSimulation,
@@ -2427,21 +2427,9 @@ export class StatisticsService {
     for (const [deckId, deck] of byDeck) {
       const profile = (await this.db.getDeckWithProfile(deckId))?.profile ?? DEFAULT_DECK_PROFILE;
       const today = studiedToday.get(deckId);
-      // A limit only caps the pace: a deck left alone lately learns nothing new however high its limit.
-      const limited = profile.hasNewCardsLimitEnabled && profile.newCardsPerDay >= 0;
-      const recent = pace.get(deckId) ?? 0;
-      const newPerDay = planNewCards(
-        [
-          {
-            remaining: deck.newCards,
-            profile: { ...profile, hasNewCardsLimitEnabled: false },
-            pace: limited ? Math.min(recent, profile.newCardsPerDay) : recent,
-          },
-        ],
-        days
-      );
-      if (limited && newPerDay.length > 0) {
-        newPerDay[0] = Math.min(newPerDay[0], Math.max(0, profile.newCardsPerDay - (today?.newCount ?? 0)));
+      const newPerDay = planNewCards([{ remaining: deck.newCards, profile, pace: pace.get(deckId) ?? 0 }], days);
+      if (newPerDay.length > 0) {
+        newPerDay[0] = Math.min(newPerDay[0], Math.max(0, newCardLimit(profile) - (today?.newCount ?? 0)));
       }
       const reviewLimit =
         profile.hasReviewCardsLimitEnabled && profile.reviewCardsPerDay > 0 ? profile.reviewCardsPerDay : Infinity;

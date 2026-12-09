@@ -1581,7 +1581,7 @@ export const de: Translations = {
       legendDue: "Fällig {count}",
       legendNew: "Neu {count}",
       forecastDaily: "Etwa {perDay} pro Tag samt neuen Karten, oder {minutes, plural, one {# Minute} other {# Minuten}} in deinem Tempo.",
-      forecastNewNote: "Neue Karten folgen dem Tageslimit jedes Stapels oder deinem Tempo der letzten 30 Tage.",
+      forecastNewNote: "Neue Karten folgen deinem Tempo der letzten 30 Tage, nie über dem Tageslimit eines Stapels.",
       forecastChart: "Überfällige Karten, dann fällige und neue Karten an jedem kommenden Tag",
       barLoad: "{label}: {due} fällig, {fresh} neu",
       daysValue: "{count, plural, one {# Tag} other {# Tage}}",

@@ -43,6 +43,11 @@ export function limitDeckStatRows<T extends DayCounts & { deckId: string }>(
   });
 }
 
+/** A deck's daily new-card limit; Infinity without one. A limit only caps the pace, it is never a plan of its own. */
+export function newCardLimit(profile: DailyLimitProfile): number {
+  return profile.hasNewCardsLimitEnabled && profile.newCardsPerDay >= 0 ? profile.newCardsPerDay : Infinity;
+}
+
 /** A deck's new cards left after today's offer, its daily limits, and the new cards it took on per day lately. */
 export interface NewCardPlan {
   remaining: number;
@@ -50,12 +55,11 @@ export interface NewCardPlan {
   pace: number;
 }
 
-/** New cards planned on each of `days` days after today: a deck's daily new-card limit where it has one, else its pace. */
+/** New cards planned on each of `days` days after today: a deck's recent pace, never above its daily new-card limit. */
 export function planNewCards(decks: readonly NewCardPlan[], days: number): number[] {
   const out = new Array<number>(Math.max(0, days)).fill(0);
   for (const deck of decks) {
-    const limited = deck.profile.hasNewCardsLimitEnabled && deck.profile.newCardsPerDay >= 0;
-    const perDay = limited ? deck.profile.newCardsPerDay : deck.pace;
+    const perDay = Math.min(deck.pace, newCardLimit(deck.profile));
     if (!(perDay > 0) || !(deck.remaining > 0)) continue;
     // A fractional pace adds up over the days rather than rounding away each day.
     let taken = 0;

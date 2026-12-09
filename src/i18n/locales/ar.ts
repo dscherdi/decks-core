@@ -1529,7 +1529,7 @@ export const ar: Translations = {
       legendDue: "مستحقّة {count}",
       legendNew: "جديدة {count}",
       forecastDaily: "نحو {perDay} يوميًا مع البطاقات الجديدة، أي {minutes, plural, zero {# دقيقة} one {دقيقة واحدة} two {دقيقتان} few {# دقائق} many {# دقيقة} other {# دقيقة}} بوتيرتك.",
-      forecastNewNote: "تتبع البطاقات الجديدة الحد اليومي لكل رزمة، أو وتيرتك في آخر ٣٠ يومًا.",
+      forecastNewNote: "تتبع البطاقات الجديدة وتيرتك في آخر 30 يومًا، دون تجاوز الحد اليومي لكل رزمة.",
       forecastChart: "البطاقات المتأخرة، ثم المستحقّة والجديدة في كل يوم قادم",
       barLoad: "{label}: {due} مستحقّة، {fresh} جديدة",
       daysValue: "{count} يومًا",

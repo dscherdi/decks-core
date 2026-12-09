@@ -1566,7 +1566,7 @@ export const tr: Translations = {
       legendDue: "Zamanı gelen {count}",
       legendNew: "Yeni {count}",
       forecastDaily: "Yeni kartlar dahil günde yaklaşık {perDay}, yani senin hızınla {minutes, plural, one {# dakika} other {# dakika}}.",
-      forecastNewNote: "Yeni kartlar her destenin günlük sınırına ya da son 30 gündeki hızına göre gelir.",
+      forecastNewNote: "Yeni kartlar son 30 gündeki hızına göre gelir, hiçbir destenin günlük sınırını aşmadan.",
       forecastChart: "Gecikmiş kartlar, ardından gelecek her gün zamanı gelen ve yeni kartlar",
       barLoad: "{label}: {due} zamanı gelen, {fresh} yeni",
       daysValue: "{count} gün",

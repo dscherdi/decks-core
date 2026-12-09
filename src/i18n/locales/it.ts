@@ -1569,7 +1569,7 @@ export const it: Translations = {
       legendDue: "In scadenza {count}",
       legendNew: "Nuove {count}",
       forecastDaily: "Circa {perDay} al giorno incluse le nuove, cioè {minutes, plural, one {# minuto} other {# minuti}} al tuo ritmo.",
-      forecastNewNote: "Le carte nuove seguono il limite giornaliero di ogni mazzo, o il tuo ritmo degli ultimi 30 giorni.",
+      forecastNewNote: "Le carte nuove seguono il tuo ritmo degli ultimi 30 giorni, mai oltre il limite giornaliero di ogni mazzo.",
       forecastChart: "Carte in ritardo, poi carte in scadenza e nuove per ogni giorno a venire",
       barLoad: "{label}: {due} in scadenza, {fresh} nuove",
       daysValue: "{count, plural, one {# giorno} other {# giorni}}",

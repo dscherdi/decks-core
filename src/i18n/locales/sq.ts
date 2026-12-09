@@ -1575,7 +1575,7 @@ export const sq: Translations = {
       legendDue: "Për përsëritje {count}",
       legendNew: "Të reja {count}",
       forecastDaily: "Rreth {perDay} në ditë bashkë me kartat e reja, ose {minutes, plural, one {# minutë} other {# minuta}} me ritmin tënd.",
-      forecastNewNote: "Kartat e reja ndjekin kufirin ditor të çdo pakoje, ose ritmin tënd të 30 ditëve të fundit.",
+      forecastNewNote: "Kartat e reja ndjekin ritmin tënd të 30 ditëve të fundit, kurrë mbi kufirin ditor të çdo pakoje.",
       forecastChart: "Kartat me vonesë, pastaj kartat për përsëritje dhe të rejat për çdo ditë në vijim",
       barLoad: "{label}: {due} për përsëritje, {fresh} të reja",
       daysValue: "{count} ditë",

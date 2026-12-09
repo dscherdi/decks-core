@@ -1515,7 +1515,7 @@ export const zhTW: Translations = {
       legendDue: "到期 {count}",
       legendNew: "新卡 {count}",
       forecastDaily: "含新卡每天約 {perDay} 張，依你的速度約 {minutes, plural, other {# 分鐘}}。",
-      forecastNewNote: "新卡依各牌組的每日上限，或你最近 30 天的節奏安排。",
+      forecastNewNote: "新卡依你最近 30 天的節奏安排，不超過各牌組的每日上限。",
       forecastChart: "逾期卡片，以及之後每天到期的卡片和新卡",
       barLoad: "{label}：到期 {due} 張，新卡 {fresh} 張",
       daysValue: "{count} 天",

@@ -1486,7 +1486,7 @@ export const en = {
       legendDue: "Due {count}",
       legendNew: "New {count}",
       forecastDaily: "About {perDay} a day including new cards, or {minutes, plural, one {# minute} other {# minutes}} at your pace.",
-      forecastNewNote: "New cards follow each deck’s daily limit, or your pace over the last 30 days.",
+      forecastNewNote: "New cards follow your pace over the last 30 days, never above each deck’s daily limit.",
       forecastChart: "Late cards, then cards due and new cards on each coming day",
       barLoad: "{label}: {due} due, {fresh} new",
       daysValue: "{count, plural, one {# day} other {# days}}",

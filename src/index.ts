@@ -137,7 +137,7 @@ export {
 } from "./services/ExamGrading";
 export type { TypeInGradability } from "./services/ExamGrading";
 export { shuffleInPlace, sampleWithoutReplacement } from "./utils/sampling";
-export { applyDeckDailyLimits, limitDeckStatRows, planNewCards } from "./utils/daily-limits";
+export { applyDeckDailyLimits, limitDeckStatRows, newCardLimit, planNewCards } from "./utils/daily-limits";
 export type { DailyLimitProfile, DayCounts, StudiedToday, NewCardPlan } from "./utils/daily-limits";
 export {
   ExamAttempt,

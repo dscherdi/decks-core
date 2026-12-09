@@ -1548,7 +1548,7 @@ export const ja: Translations = {
       legendDue: "期限 {count}",
       legendNew: "新規 {count}",
       forecastDaily: "新規を含めて 1 日あたり約 {perDay}、あなたのペースで {minutes, plural, other {# 分}}です。",
-      forecastNewNote: "新規カードは各デッキの 1 日の上限、または直近 30 日のペースに従います。",
+      forecastNewNote: "新規カードは直近 30 日のペースに従い、各デッキの 1 日の上限は超えません。",
       forecastChart: "期限超過のカード、続いて今後の各日の期限カードと新規カード",
       barLoad: "{label}: 期限 {due}・新規 {fresh}",
       daysValue: "{count} 日",
