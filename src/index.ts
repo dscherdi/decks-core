@@ -762,6 +762,31 @@ export type {
   FlatRow,
   BuildDeckTreeInput,
 } from "./utils/deck-tree";
+export {
+  ALL_SCOPE,
+  RECENT_SCOPES,
+  buildScopeTree,
+  findScope,
+  scopeTrail,
+  scopeDeckIds,
+  scopeDisplayName,
+  scopeLocation,
+  searchScopes,
+  rememberScope,
+  scopeOfTreeNode,
+  deckNamesOf,
+  scopePickerGroups,
+  scopePickerPath,
+} from "./utils/stats-scope";
+export type {
+  ScopeKind,
+  ScopeNode,
+  ScopeTreeInput,
+  ScopeRow,
+  ScopeRowLabel,
+  ScopeGroup,
+  ScopePickerState,
+} from "./utils/stats-scope";
 export { MinHeap } from "./utils/min-heap";
 export { formatTime, formatPace, formatByteSize } from "./utils/formatting";
 export {

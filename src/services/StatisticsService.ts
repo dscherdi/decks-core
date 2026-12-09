@@ -32,6 +32,10 @@ import {
   toLocalDateString,
 } from "../utils/date-utils";
 import { yieldToUI } from "../utils/ui";
+import { buildScopeTree, type ScopeNode } from "../utils/stats-scope";
+import { tagScopeFromSettings } from "../utils/deck-tags";
+import { isDirectoryDeckPath } from "./directory/ids";
+import { directoryPackageLabel, directoryRecordRef } from "./directory/DirectoryStore";
 import { newCardLimit, planNewCards } from "../utils/daily-limits";
 import {
   blendGradeSplit,
@@ -1270,40 +1274,21 @@ export class StatisticsService {
     };
   }
 
-  /**
-   * Get deck IDs for a given filter
-   */
-  getDeckIdsFromFilter(
-    deckFilter: string,
-    availableDecks: { id: string; name: string; tag: string }[] = []
-  ): string[] {
-    if (deckFilter === "all") {
-      return availableDecks.map((deck) => deck.id);
-    } else if (deckFilter.startsWith("deck:")) {
-      return [deckFilter.replace("deck:", "")];
-    } else if (deckFilter.startsWith("tag:")) {
-      const tag = deckFilter.replace("tag:", "");
-      return availableDecks
-        .filter((deck) => deck.tag === tag)
-        .map((deck) => deck.id);
-    }
-    return [];
-  }
-
-  /**
-   * Get available decks and tags for filtering
-   */
-  async getAvailableDecksAndTags(): Promise<{
-    decks: { id: string; name: string; tag: string }[];
-    tags: string[];
-  }> {
-    // console.log("[StatisticsService] Getting available decks and tags...");
+  /** The tree the statistics picker browses, grouped as in the Decks panel, with each scope's card count. */
+  async getScopeTree(): Promise<ScopeNode> {
     const decks = await this.db.getAllDecks();
-    const tags = [...new Set(decks.map((deck) => deck.tag))];
-    // console.log(
-    //     `[StatisticsService] Found ${decks.length} decks and ${tags.length} unique tags`
-    // );
-    return { decks, tags };
+    const counts = await this.db.querySql<{ deck_id: string; n: number }>(
+      "SELECT deck_id, COUNT(*) AS n FROM flashcards GROUP BY deck_id",
+      [],
+      { asObject: true }
+    );
+    const installed = decks.some((deck) => isDirectoryDeckPath(deck.filepath)) ? await this.db.listDirectoryDecks() : [];
+    return buildScopeTree({
+      decks,
+      cardCounts: new Map(counts.map((row) => [row.deck_id, row.n])),
+      tagScope: tagScopeFromSettings(this.settings.parsing),
+      directoryTitles: new Map(installed.map((record) => [directoryRecordRef(record), directoryPackageLabel(record)])),
+    });
   }
 
   /**
