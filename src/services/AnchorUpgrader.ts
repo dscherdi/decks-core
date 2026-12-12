@@ -8,10 +8,18 @@ import type { ClientHelloOp } from "./SyncLog.types";
 /** What a device's `client_hello` announces once it reads id-carrying tokens. */
 export const CARD_IDENTITY_VERSION = 2;
 
+/** What a device's `client_hello` announces once it schedules with FSRS-7 sets. */
+export const MEMORY_MODEL_VERSION = 7;
+
 /** The op each device writes at start and daily. */
 export function helloOp(): ClientHelloOp {
-  return { o: "client_hello", p: { identity: CARD_IDENTITY_VERSION } };
+  return { o: "client_hello", p: { identity: CARD_IDENTITY_VERSION, memory: MEMORY_MODEL_VERSION } };
 }
+
+export type HelloCheck = (hello: ClientHelloOp["p"]) => boolean;
+
+export const readsIdTokens: HelloCheck = (hello) => (hello.identity ?? 0) >= CARD_IDENTITY_VERSION;
+export const schedulesFsrs7: HelloCheck = (hello) => (hello.memory ?? 0) >= MEMORY_MODEL_VERSION;
 
 export interface DeviceLog {
   deviceId: string;
@@ -22,21 +30,21 @@ export interface DeviceLog {
 
 const ACTIVE_WITHIN_MS = 30 * 24 * 60 * 60 * 1000;
 
-/** Devices whose log moved in the last 30 days without announcing id-carrying tokens. */
-export async function olderDevices(logs: DeviceLog[], now: number): Promise<string[]> {
+/** Devices whose log moved in the last 30 days without announcing what `announces` checks (id-carrying tokens by default). */
+export async function olderDevices(logs: DeviceLog[], now: number, announces: HelloCheck = readsIdTokens): Promise<string[]> {
   const older: string[] = [];
   for (const log of logs) {
     if (now - log.modified > ACTIVE_WITHIN_MS) continue;
-    const announces = (await log.text()).split("\n").some((line) => {
+    const announced = (await log.text()).split("\n").some((line) => {
       if (!line.includes('"client_hello"')) return false;
       try {
-        const entry = JSON.parse(line) as { o?: string; p?: { identity?: number } };
-        return entry.o === "client_hello" && (entry.p?.identity ?? 0) >= CARD_IDENTITY_VERSION;
+        const entry = JSON.parse(line) as { o?: string; p?: ClientHelloOp["p"] };
+        return entry.o === "client_hello" && entry.p !== undefined && announces(entry.p);
       } catch {
         return false;
       }
     });
-    if (!announces) older.push(log.deviceId);
+    if (!announced) older.push(log.deviceId);
   }
   return older;
 }

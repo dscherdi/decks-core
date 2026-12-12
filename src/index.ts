@@ -647,6 +647,10 @@ export {
   CARD_IDENTITY_VERSION,
   dependsOnBinding,
   helloOp,
+  MEMORY_MODEL_VERSION,
+  readsIdTokens,
+  schedulesFsrs7,
+  type HelloCheck,
   olderDevices,
 } from "./services/AnchorUpgrader";
 export type { DeviceLog, UpgradeDeck } from "./services/AnchorUpgrader";

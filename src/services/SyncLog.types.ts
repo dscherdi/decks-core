@@ -433,11 +433,12 @@ export interface AiConceptsSaveOp {
 
 // ---------- Devices ---------------------------------------------------------
 
-// Written at start and daily, so other devices can tell this one reads
-// id-carrying anchor tokens (`identity` 2). Changes nothing when applied.
+// Written at start and daily, so other devices can tell what this one reads
+// (`identity` 2: id-carrying anchor tokens). Changes nothing when applied.
 export interface ClientHelloOp {
   o: "client_hello";
-  p: { identity: number };
+  /** `memory` 7: schedules with FSRS-7 sets. Absent on builds before it. */
+  p: { identity?: number; memory?: number };
 }
 
 // ---------- Type-guard for parsed-but-unvalidated entries -------------------

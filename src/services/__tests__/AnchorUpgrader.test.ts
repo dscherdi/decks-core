@@ -1,4 +1,4 @@
-import { dependsOnBinding, helloOp, olderDevices } from "../AnchorUpgrader";
+import { dependsOnBinding, helloOp, olderDevices, schedulesFsrs7 } from "../AnchorUpgrader";
 import { encodeAnchorValue } from "../../utils/anchors";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -33,6 +33,14 @@ describe("olderDevices", () => {
       NOW
     );
     expect(found).toEqual(["old"]);
+  });
+
+  it("names a device that reads id tokens but doesn't schedule with FSRS-7 sets", async () => {
+    const hello = { hlc: "y", s: 2, v: 1, ...helloOp() };
+    const identityOnly = { hlc: "z", s: 2, v: 1, o: "client_hello", p: { identity: 2 } };
+    const logs = [log("new", 1, [rate, hello]), log("between", 3, [rate, identityOnly])];
+    expect(await olderDevices(logs, NOW)).toEqual([]);
+    expect(await olderDevices(logs, NOW, schedulesFsrs7)).toEqual(["between"]);
   });
 
   it("ignores a malformed line", async () => {
