@@ -1773,6 +1773,7 @@ export const zhTW: Translations = {
       close: "關閉",
       failedHeader: "最佳化失敗：",
       applied: "已套用訓練後的參數。",
+      olderDevices: "{count, plural, other {本月同步過的另外 # 台裝置仍在使用舊版 Decks。更新前會繼續使用 FSRS-6 排程；其複習紀錄仍會計入。}}",
     },
     flashcardManager: {
       title: "閃卡管理器",
@@ -2458,10 +2459,9 @@ export const zhTW: Translations = {
       optimize: "最佳化參數",
       optimizeButton: "最佳化",
       resetButton: "重設為預設值",
-      descUntrained:
-        "根據您的標準設定檔複習歷史來訓練演算法的 21 個權重。至少需要 100 次複習。高強度 (Intensive) 牌組不會受影響。",
-      descTrained:
-        "目前使用來自 {when} 的訓練權重 ({count} 次複習，對數損失 {before} → {after})。",
+      descUntrained: "Decks 使用 FSRS-7 進行排程。訓練會以你完整的複習歷史擬合它的權重，至少需要 100 次複習。將牌組的 FSRS 設定檔切換為「經過訓練」即可套用。",
+      descTrained: "目前使用 {when} 訓練的 FSRS-7 權重（{count} 次複習，對數損失 {before} → {after}）。",
+      descLegacy: "目前使用 {when} 訓練的 FSRS-6 權重。再次訓練即可改用較新的模型 FSRS-7。",
       descTrainedUnknownWhen: "未知的時間",
       descTrainedMissingMetric: "—",
     },

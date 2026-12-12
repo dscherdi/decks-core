@@ -1837,6 +1837,7 @@ export const sq: Translations = {
       close: "Mbyll",
       failedHeader: "Optimizimi dështoi:",
       applied: "Parametrat e trajnuar u aplikuan.",
+      olderDevices: "{count, plural, one {# pajisje tjetër që u sinkronizua këtë muaj përdor një version më të vjetër të Decks. Ajo vazhdon të planifikojë me FSRS-6 derisa të përditësohet; rishikimet e saj ende llogariten.} other {# pajisje të tjera që u sinkronizuan këtë muaj përdorin një version më të vjetër të Decks. Ato vazhdojnë të planifikojnë me FSRS-6 derisa të përditësohen; rishikimet e tyre ende llogariten.}}",
     },
     flashcardManager: {
       title: "Menaxheri i kartave",
@@ -2530,10 +2531,9 @@ export const sq: Translations = {
       optimize: "Optimizo parametrat",
       optimizeButton: "Optimizo",
       resetButton: "Rikthe te paracaktimet",
-      descUntrained:
-        "Trajnon 21 peshat e algoritmit mbi historinë tënde të rishikimeve. Kërkon të paktën 100 rishikime. Pakot me profil Intensiv nuk ndikohen.",
-      descTrained:
-        "Aktualisht po përdoren peshat e trajnuara nga {when} ({count} rishikime, log-loss {before} → {after}).",
+      descUntrained: "Decks planifikon rishikimet me FSRS-7. Trajnimi i përshtat peshat e tij me gjithë historinë tënde të rishikimeve dhe kërkon të paktën 100 rishikime. Aplikoji duke vendosur profilin FSRS të një pakoje në «I Trajnuar».",
+      descTrained: "Aktualisht po përdoren peshat e trajnuara të FSRS-7 nga {when} ({count} rishikime, log-loss {before} → {after}).",
+      descLegacy: "Aktualisht po përdoren peshat e trajnuara të FSRS-6 nga {when}. Trajno përsëri për të kaluar te FSRS-7, modeli më i ri.",
       descTrainedUnknownWhen: "kohë e panjohur",
       descTrainedMissingMetric: "—",
     },

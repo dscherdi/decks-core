@@ -1673,9 +1673,10 @@ export const SQL_QUERIES = {
   // Params: deleted_at, modified, weights_version.
   CLEAR_HIDDEN_WEIGHT_SETS: `UPDATE fsrs_weight_sets SET deleted_at = ?, modified = ? WHERE weights_version = ? AND deleted_at = '${HIDDEN_LIVE_SET}'`,
 
-  // A card's review history for replaying its memory, oldest first. Param: flashcard_id.
+  // A card's review history for replaying its memory, oldest first; seed marks a state an import wrote. Param: flashcard_id.
   GET_CARD_MEMORY_REVIEWS: `
-    SELECT flashcard_id, rating, reviewed_at, last_reviewed_at, old_state, old_stability, old_difficulty
+    SELECT flashcard_id, rating, reviewed_at, last_reviewed_at, old_state, old_stability, old_difficulty,
+      (id GLOB 'log_migrate_*') AS seed, new_stability, new_difficulty
     FROM review_logs
     WHERE flashcard_id = ?
     ORDER BY reviewed_at ASC
@@ -1683,7 +1684,8 @@ export const SQL_QUERIES = {
 
   // Every card's review history, grouped by card and oldest first.
   GET_ALL_MEMORY_REVIEWS: `
-    SELECT flashcard_id, rating, reviewed_at, last_reviewed_at, old_state, old_stability, old_difficulty
+    SELECT flashcard_id, rating, reviewed_at, last_reviewed_at, old_state, old_stability, old_difficulty,
+      (id GLOB 'log_migrate_*') AS seed, new_stability, new_difficulty
     FROM review_logs
     ORDER BY flashcard_id, reviewed_at ASC
   `,

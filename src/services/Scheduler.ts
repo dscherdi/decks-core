@@ -21,13 +21,12 @@ import type {
 } from "../database/DatabaseService.interface";
 import { FSRS, type RatingLabel, type SchedulingCard } from "../algorithm/fsrs";
 import {
-  FSRS7_SET_VERSION,
   getMinMinutesForProfile,
   getMaxIntervalDaysForProfile,
   usableTrainedWeights,
   type FSRSProfile,
 } from "../algorithm/fsrs-weights";
-import { validateFsrs7Weights } from "../algorithm/fsrs7";
+import { activeModelSets, deckModel } from "../algorithm/deck-model";
 import { fsrs7FromS90, fsrs7MemoryFromHistory, fsrs7Review, type Fsrs7Memory } from "../algorithm/fsrs7-memory";
 import { cardMemoryReviews } from "./memory-history";
 import { parseSteps } from "../utils/step-parser";
@@ -103,8 +102,8 @@ export interface NewSession {
 export class Scheduler {
   private db: IDatabaseService;
   private fsrs: FSRS;
-  /** The FSRS-7 set the deck last configured schedules with; null when it uses FSRS-6. */
-  private fsrs7: { setId: string; weights: number[] } | null = null;
+  /** The FSRS-7 weights the deck last configured schedules with (setId null for the defaults); null when it uses FSRS-6. */
+  private fsrs7: { setId: string | null; weights: number[] } | null = null;
   private currentSessionId: string | null = null;
   /** Cards buried or suspended in each session before being graded; they leave its goal. */
   private setAsideInSession = new Map<string, number>();
@@ -952,26 +951,17 @@ export class Scheduler {
    * stamp it on the review log.
    */
   private async updateFSRSForDeck(deck: DeckWithProfile): Promise<string | null> {
-    let weights: number[] | undefined;
-    let weightSetId: string | null = null;
-    this.fsrs7 = null;
-    if (deck.profile.fsrs.profile === "TRAINED") {
-      const active = await this.db.getActiveTrainedWeightSet();
-      // A set this build cannot schedule with falls back to the standard weights.
-      weights = usableTrainedWeights(active);
-      if (active && weights) weightSetId = active.id;
-      const active7 = await this.db.getActiveTrainedWeightSet(FSRS7_SET_VERSION);
-      if (active7 && validateFsrs7Weights(active7.weights)) {
-        this.fsrs7 = { setId: active7.id, weights: active7.weights };
-      }
-    }
+    const model = deckModel(deck.profile.fsrs.profile, await activeModelSets(this.db));
+    this.fsrs7 = model.model === "fsrs-7" ? { setId: model.setId, weights: model.weights } : null;
+    // FSRS-6 still serves cram and due dates; a set this build can't read falls back to the standard weights.
+    const weights6 = deck.profile.fsrs.profile === "TRAINED" ? usableTrainedWeights(await this.db.getActiveTrainedWeightSet()) : undefined;
     this.fsrs.updateParameters({
       requestRetention: deck.profile.fsrs.requestRetention,
       profile: deck.profile.fsrs.profile,
-      weights,
+      weights: weights6,
       nextDayStartsAt: this.settings.review.nextDayStartsAt,
     });
-    return this.fsrs7?.setId ?? weightSetId;
+    return model.setId;
   }
 
   /** A card's FSRS-7 memory before a review: replayed from its history, else seeded from its stored state. */

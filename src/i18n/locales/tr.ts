@@ -1827,6 +1827,7 @@ export const tr: Translations = {
       close: "Kapat",
       failedHeader: "Optimizasyon başarısız:",
       applied: "Eğitilmiş parametreler uygulandı.",
+      olderDevices: "{count, plural, one {Bu ay eşitlenen # diğer cihaz, Decks’in eski bir sürümünü kullanıyor. Bu cihaz güncellenene kadar FSRS-6 ile zamanlamaya devam eder; tekrarları yine de sayılır.} other {Bu ay eşitlenen # diğer cihaz, Decks’in eski bir sürümünü kullanıyor. Bu cihazlar güncellenene kadar FSRS-6 ile zamanlamaya devam eder; tekrarları yine de sayılır.}}",
     },
     flashcardManager: {
       title: "Bilgi kartı yöneticisi",
@@ -2521,10 +2522,9 @@ export const tr: Translations = {
       optimize: "Parametreleri optimize et",
       optimizeButton: "Optimize et",
       resetButton: "Varsayılanlara sıfırla",
-      descUntrained:
-        "Algoritmanın 21 ağırlığını standart profilli tekrar geçmişinize göre eğitir. En az 100 tekrar gerektirir. Yoğun desteler etkilenmez.",
-      descTrained:
-        "Şu anda {when} tarihli eğitilmiş ağırlıklar kullanılıyor ({count} tekrar, log-loss {before} → {after}).",
+      descUntrained: "Decks, tekrarları FSRS-7 ile zamanlar. Eğitim, ağırlıklarını tüm tekrar geçmişinize uydurur ve en az 100 tekrar gerektirir. Uygulamak için bir destenin FSRS profilini Eğitilmiş olarak değiştirin.",
+      descTrained: "Şu anda {when} tarihli eğitilmiş FSRS-7 ağırlıkları kullanılıyor ({count} tekrar, log-loss {before} → {after}).",
+      descLegacy: "Şu anda {when} tarihli eğitilmiş FSRS-6 ağırlıkları kullanılıyor. Daha yeni model olan FSRS-7’ye geçmek için yeniden eğitin.",
       descTrainedUnknownWhen: "bilinmeyen zaman",
       descTrainedMissingMetric: "—",
     },

@@ -1844,6 +1844,7 @@ export const de: Translations = {
       close: "Schließen",
       failedHeader: "Optimierung fehlgeschlagen:",
       applied: "Trainierte Parameter angewendet.",
+      olderDevices: "{count, plural, one {# weiteres Gerät, das diesen Monat synchronisiert hat, nutzt eine ältere Version von Decks. Es plant weiter mit FSRS-6, bis es aktualisiert wird; seine Wiederholungen zählen trotzdem.} other {# weitere Geräte, die diesen Monat synchronisiert haben, nutzen eine ältere Version von Decks. Sie planen weiter mit FSRS-6, bis sie aktualisiert werden; ihre Wiederholungen zählen trotzdem.}}",
     },
     flashcardManager: {
       title: "Karteikarten-Manager",
@@ -2538,10 +2539,9 @@ export const de: Translations = {
       optimize: "Parameter optimieren",
       optimizeButton: "Optimieren",
       resetButton: "Auf Standard zurücksetzen",
-      descUntrained:
-        "Trainiert die 21 Gewichte des Algorithmus auf deinem Standard-Profil-Wiederholungsverlauf. Benötigt mindestens 100 Wiederholungen. Intensive Stapel sind nicht betroffen.",
-      descTrained:
-        "Verwende derzeit trainierte Gewichte vom {when} ({count} Wiederholungen, Log-Loss {before} → {after}).",
+      descUntrained: "Decks plant Wiederholungen mit FSRS-7. Das Training passt seine Gewichte an deinen gesamten Wiederholungsverlauf an und braucht mindestens 100 Wiederholungen. Wende sie an, indem du das FSRS-Profil eines Stapels auf Trainiert stellst.",
+      descTrained: "Derzeit werden trainierte FSRS-7-Gewichte vom {when} verwendet ({count} Wiederholungen, Log-Loss {before} → {after}).",
+      descLegacy: "Derzeit werden trainierte FSRS-6-Gewichte vom {when} verwendet. Trainiere erneut, um zu FSRS-7 zu wechseln, dem neueren Modell.",
       descTrainedUnknownWhen: "unbekannt",
       descTrainedMissingMetric: "—",
     },

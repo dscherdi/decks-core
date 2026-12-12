@@ -1802,6 +1802,7 @@ export const ja: Translations = {
       close: "閉じる",
       failedHeader: "最適化に失敗：",
       applied: "学習済みパラメータを適用しました。",
+      olderDevices: "{count, plural, other {今月同期したほかの # 台の端末で、古いバージョンの Decks が動いています。更新されるまでは FSRS-6 でスケジュールを組み続けますが、その端末での復習も引き続き反映されます。}}",
     },
     flashcardManager: { title: "カード管理" },
     decksView: { title: "デッキ" },
@@ -2479,10 +2480,9 @@ export const ja: Translations = {
       optimize: "パラメータを最適化",
       optimizeButton: "最適化",
       resetButton: "既定値に戻す",
-      descUntrained:
-        "標準プロファイルの復習履歴に基づいてアルゴリズムの 21 個の重みを学習します。最低 100 件の復習が必要です。集中デッキには影響しません。",
-      descTrained:
-        "現在 {when} の学習済み重みを使用中（{count} 件の復習、log-loss {before} → {after}）。",
+      descUntrained: "Decks は FSRS-7 でスケジュールを組みます。学習では復習履歴全体に合わせて重みを調整します。100 件以上の復習が必要です。適用するには、デッキの FSRS プロファイルを「学習済み」に切り替えてください。",
+      descTrained: "現在 {when} に学習した FSRS-7 の重みを使用中（{count} 件の復習、log-loss {before} → {after}）。",
+      descLegacy: "現在 {when} に学習した FSRS-6 の重みを使用中。再学習すると、より新しいモデルの FSRS-7 に移行します。",
       descTrainedUnknownWhen: "不明",
       descTrainedMissingMetric: "—",
     },

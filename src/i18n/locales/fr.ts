@@ -1837,6 +1837,7 @@ export const fr: Translations = {
       close: "Fermer",
       failedHeader: "Échec de l'optimisation :",
       applied: "Paramètres entraînés appliqués.",
+      olderDevices: "{count, plural, one {# autre appareil synchronisé ce mois-ci utilise une ancienne version de Decks. Il continue de planifier avec FSRS-6 jusqu’à sa mise à jour ; ses révisions comptent toujours.} other {# autres appareils synchronisés ce mois-ci utilisent une ancienne version de Decks. Ils continuent de planifier avec FSRS-6 jusqu’à leur mise à jour ; leurs révisions comptent toujours.}}",
     },
     flashcardManager: { title: "Gestionnaire de cartes" },
     decksView: { title: "Paquets" },
@@ -2523,10 +2524,9 @@ export const fr: Translations = {
       optimize: "Optimiser les paramètres",
       optimizeButton: "Optimiser",
       resetButton: "Restaurer les valeurs par défaut",
-      descUntrained:
-        "Entraîne les 21 poids de l'algorithme sur ton historique de révision du profil standard. Nécessite au moins 100 révisions. Les paquets intensifs ne sont pas affectés.",
-      descTrained:
-        "Utilisation actuelle des poids entraînés du {when} ({count} révisions, log-loss {before} → {after}).",
+      descUntrained: "Decks planifie les révisions avec FSRS-7. L’entraînement ajuste ses poids à tout votre historique de révision et nécessite au moins 100 révisions. Appliquez-les en réglant le profil FSRS d’un paquet sur Entraîné.",
+      descTrained: "Utilisation actuelle des poids FSRS-7 entraînés du {when} ({count} révisions, log-loss {before} → {after}).",
+      descLegacy: "Utilisation actuelle des poids FSRS-6 entraînés du {when}. Entraînez à nouveau pour passer à FSRS-7, le modèle plus récent.",
       descTrainedUnknownWhen: "inconnu",
       descTrainedMissingMetric: "—",
     },

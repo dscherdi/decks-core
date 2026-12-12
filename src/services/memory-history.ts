@@ -11,6 +11,9 @@ export interface MemoryReviewRow {
   old_state: string;
   old_stability: number | null;
   old_difficulty: number | null;
+  seed: number;
+  new_stability: number | null;
+  new_difficulty: number | null;
 }
 
 function epochOf(iso: string | null): number | null {
@@ -27,6 +30,9 @@ export function memoryReviewOf(row: MemoryReviewRow): MemoryReview {
     oldState: row.old_state === "new" ? "new" : "review",
     oldStability: Number(row.old_stability ?? 0),
     oldDifficulty: Number(row.old_difficulty ?? 5),
+    seed: Number(row.seed) === 1,
+    newStability: Number(row.new_stability ?? 0),
+    newDifficulty: Number(row.new_difficulty ?? 5),
   };
 }
 

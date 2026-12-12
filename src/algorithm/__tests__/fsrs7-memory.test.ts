@@ -46,6 +46,14 @@ describe("FSRS-7 memory from review history", () => {
     expect(memory?.state).toEqual(fsrs7Step(seeded, 10, 3, w));
   });
 
+  it("starts from a state an import wrote, then replays the reviews after it", () => {
+    const seed: MemoryReview = { ...review(3, t0, { oldState: "new" }), seed: true, newStability: 40, newDifficulty: 6 };
+    const memory = fsrs7MemoryFromHistory([seed, review(3, t0 + 12 * DAY)], w);
+    const seeded = fsrs7FromS90(40, 6, w);
+    expect(memory?.state).toEqual(fsrs7Step(seeded, 12, 3, w));
+    expect(memory?.lastReviewedAt).toBe(t0 + 12 * DAY);
+  });
+
   it("skips reviews it can't read and returns null with nothing to replay", () => {
     expect(fsrs7MemoryFromHistory([], w)).toBeNull();
     expect(fsrs7MemoryFromHistory([review(7, t0, { oldState: "new" })], w)).toBeNull();

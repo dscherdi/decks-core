@@ -4,6 +4,7 @@ export * from "./algorithm/fsrs-weights";
 export * from "./algorithm/fsrs7";
 export * from "./algorithm/fsrs7-memory";
 export * from "./algorithm/model-comparison";
+export * from "./algorithm/deck-model";
 export * from "./algorithm/fsrs-training-data";
 export * from "./algorithm/fsrs-bounds";
 export * from "./algorithm/fsrs-optimizer";
@@ -172,6 +173,16 @@ export type { ExamJudge, ExamJudgeVerdict, JudgeOutcome } from "./services/ExamJ
 export { FsrsOptimizationService, type TrainedWeights, type WeightModel, type WeightTrainer } from "./services/FsrsOptimizationService";
 export { createWasmTrainer, FsrsTrainerError } from "./services/fsrs-wasm-trainer";
 export { allMemoryReviews, cardMemoryReviews, memoryReviewOf, type MemoryReviewRow } from "./services/memory-history";
+export {
+  applyModelChoice,
+  currentModel,
+  MIN_MODEL_GAIN,
+  trainModels,
+  type ModelChoice,
+  type ModelScorer,
+  type ModelTrainingOptions,
+  type TrainedModel,
+} from "./services/model-training";
 export { FlashcardSynchronizer } from "./services/FlashcardSynchronizer";
 export type {
   SyncData,

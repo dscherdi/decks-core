@@ -1825,6 +1825,7 @@ export const it: Translations = {
       close: "Chiudi",
       failedHeader: "Ottimizzazione fallita:",
       applied: "Parametri addestrati applicati.",
+      olderDevices: "{count, plural, one {# altro dispositivo sincronizzato questo mese usa una versione precedente di Decks. Continua a pianificare con FSRS-6 finché non viene aggiornato; i suoi ripassi contano comunque.} other {# altri dispositivi sincronizzati questo mese usano una versione precedente di Decks. Continuano a pianificare con FSRS-6 finché non vengono aggiornati; i loro ripassi contano comunque.}}",
     },
     flashcardManager: { title: "Gestore schede" },
     decksView: { title: "Mazzi" },
@@ -2508,10 +2509,9 @@ export const it: Translations = {
       optimize: "Ottimizza parametri",
       optimizeButton: "Ottimizza",
       resetButton: "Ripristina predefiniti",
-      descUntrained:
-        "Addestra i 21 pesi dell'algoritmo sulla tua cronologia di ripasso del profilo standard. Servono almeno 100 ripassi. I mazzi intensivi non sono influenzati.",
-      descTrained:
-        "Sta usando pesi addestrati del {when} ({count} ripassi, log-loss {before} → {after}).",
+      descUntrained: "Decks pianifica i ripassi con FSRS-7. L’addestramento adatta i suoi pesi a tutta la tua cronologia di ripasso e richiede almeno 100 ripassi. Applicali impostando il profilo FSRS di un mazzo su Addestrato.",
+      descTrained: "Al momento sono in uso i pesi FSRS-7 addestrati il {when} ({count} ripassi, log-loss {before} → {after}).",
+      descLegacy: "Al momento sono in uso i pesi FSRS-6 addestrati il {when}. Addestra di nuovo per passare a FSRS-7, il modello più recente.",
       descTrainedUnknownWhen: "sconosciuto",
       descTrainedMissingMetric: "—",
     },

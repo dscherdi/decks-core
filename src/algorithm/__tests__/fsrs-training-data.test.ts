@@ -83,3 +83,33 @@ describe("review history for weight training", () => {
     expect(Array.from(packed.deltas)).toEqual([0, 4.5, 0]);
   });
 });
+
+describe("histories training leaves out", () => {
+  const day = (n: number) => new Date(Date.UTC(2026, 0, 1 + n, 12)).toISOString();
+
+  it("drops a state an import wrote and the part-way history after it", () => {
+    const histories = cardHistories(
+      [
+        { id: "log_migrate_a", flashcardId: "a", reviewedAt: day(0), rating: 3, oldState: "new" },
+        { id: "log_1", flashcardId: "a", reviewedAt: day(10), rating: 3, oldState: "review" },
+        { id: "log_2", flashcardId: "a", reviewedAt: day(30), rating: 1, oldState: "review" },
+      ],
+      { exact: true }
+    );
+    expect(histories).toEqual([]);
+  });
+
+  it("drops a history that begins part-way until the card starts over", () => {
+    const histories = cardHistories(
+      [
+        { flashcardId: "b", reviewedAt: day(0), rating: 3, oldState: "review" },
+        { flashcardId: "b", reviewedAt: day(5), rating: 3, oldState: "review" },
+        { flashcardId: "b", reviewedAt: day(40), rating: 2, oldState: "new" },
+        { flashcardId: "b", reviewedAt: day(42), rating: 3, oldState: "review" },
+      ],
+      { exact: true }
+    );
+    expect(histories).toHaveLength(1);
+    expect(histories[0].reviews.map((r) => r.rating)).toEqual([2, 3]);
+  });
+});

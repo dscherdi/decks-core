@@ -1757,6 +1757,7 @@ export const zh: Translations = {
       close: "关闭",
       failedHeader: "优化失败：",
       applied: "已应用训练参数。",
+      olderDevices: "{count, plural, other {本月同步过的另外 # 台设备仍在使用旧版 Decks。更新之前会继续使用 FSRS-6 排程；其复习记录仍会计入。}}",
     },
     flashcardManager: { title: "卡片管理器" },
     decksView: { title: "牌组" },
@@ -2433,10 +2434,9 @@ export const zh: Translations = {
       optimize: "优化参数",
       optimizeButton: "优化",
       resetButton: "重置为默认",
-      descUntrained:
-        "在你的标准配置文件复习历史上训练算法的 21 个权重。至少需要 100 次复习。强化牌组不受影响。",
-      descTrained:
-        "当前使用 {when} 训练的权重（{count} 次复习，log-loss {before} → {after}）。",
+      descUntrained: "Decks 使用 FSRS-7 进行排程。训练会用你的全部复习历史拟合它的权重，至少需要 100 次复习。将牌组的 FSRS 配置切换为「已训练」即可应用。",
+      descTrained: "当前使用 {when} 训练的 FSRS-7 权重（{count} 次复习，log-loss {before} → {after}）。",
+      descLegacy: "当前使用 {when} 训练的 FSRS-6 权重。再次训练即可切换到更新的模型 FSRS-7。",
       descTrainedUnknownWhen: "未知",
       descTrainedMissingMetric: "—",
     },

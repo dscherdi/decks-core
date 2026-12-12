@@ -6,6 +6,8 @@ export type TrainingRating = 1 | 2 | 3 | 4;
 
 /** What training needs of a review log; the database's ReviewLog satisfies it. */
 export interface TrainingLog {
+  /** `log_migrate_*`: a state an import wrote, not a review. */
+  id?: string;
   flashcardId: string;
   reviewedAt: string;
   rating: number;
@@ -44,13 +46,13 @@ function isRating(value: number): value is TrainingRating {
 
 /** Each card's reviews in order; a review of a card that was new again (reset) starts a fresh history. */
 export function cardHistories(logs: readonly TrainingLog[], options: HistoryOptions = {}): CardHistory[] {
-  const byCard = new Map<string, { time: number; rating: TrainingRating; restart: boolean }[]>();
+  const byCard = new Map<string, { time: number; rating: TrainingRating; oldState?: string; seed: boolean }[]>();
   for (const log of logs) {
     const time = Date.parse(log.reviewedAt);
     if (!Number.isFinite(time) || !isRating(log.rating)) continue;
     let list = byCard.get(log.flashcardId);
     if (!list) byCard.set(log.flashcardId, (list = []));
-    list.push({ time, rating: log.rating, restart: log.oldState === "new" });
+    list.push({ time, rating: log.rating, oldState: log.oldState, seed: log.id?.startsWith("log_migrate_") ?? false });
   }
   const out: CardHistory[] = [];
   for (const [cardId, list] of byCard) {
@@ -61,16 +63,23 @@ export function cardHistories(logs: readonly TrainingLog[], options: HistoryOpti
     let reviews: TrainingReview[] = [];
     let first = 0;
     let last = 0;
+    const flush = () => {
+      if (reviews.length > 0) out.push({ cardId, startDay: first / MS_PER_DAY, reviews });
+      reviews = [];
+    };
     for (const entry of list) {
-      if (entry.restart && reviews.length > 0) {
-        out.push({ cardId, startDay: first / MS_PER_DAY, reviews });
-        reviews = [];
+      // An imported state ends the history; what follows it begins part-way and is left out until the card starts over.
+      if (entry.seed) {
+        flush();
+        continue;
       }
+      if (entry.oldState === "new" && reviews.length > 0) flush();
+      if (reviews.length === 0 && entry.oldState === "review") continue;
       if (reviews.length === 0) first = entry.time;
       reviews.push({ rating: entry.rating, deltaDays: reviews.length === 0 ? 0 : gap(last, entry.time) });
       last = entry.time;
     }
-    if (reviews.length > 0) out.push({ cardId, startDay: first / MS_PER_DAY, reviews });
+    flush();
   }
   return out;
 }

@@ -1836,6 +1836,7 @@ export const es: Translations = {
       close: "Cerrar",
       failedHeader: "Optimización fallida:",
       applied: "Parámetros entrenados aplicados.",
+      olderDevices: "{count, plural, one {# dispositivo más que se sincronizó este mes usa una versión anterior de Decks. Seguirá programando con FSRS-6 hasta que se actualice; sus repasos siguen contando.} other {# dispositivos más que se sincronizaron este mes usan una versión anterior de Decks. Seguirán programando con FSRS-6 hasta que se actualicen; sus repasos siguen contando.}}",
     },
     flashcardManager: {
       title: "Gestor de tarjetas",
@@ -2529,10 +2530,9 @@ export const es: Translations = {
       optimize: "Optimizar parámetros",
       optimizeButton: "Optimizar",
       resetButton: "Restablecer predeterminados",
-      descUntrained:
-        "Entrena los 21 pesos del algoritmo con tu historial de repasos del perfil estándar. Requiere al menos 100 repasos. Los mazos intensivos no se ven afectados.",
-      descTrained:
-        "Usando actualmente pesos entrenados desde {when} ({count} repasos, log-loss {before} → {after}).",
+      descUntrained: "Decks programa los repasos con FSRS-7. El entrenamiento ajusta sus pesos a todo tu historial de repasos y necesita al menos 100 repasos. Aplícalos cambiando el perfil FSRS de un mazo a Entrenado.",
+      descTrained: "Usando actualmente pesos de FSRS-7 entrenados el {when} ({count} repasos, log-loss {before} → {after}).",
+      descLegacy: "Usando actualmente pesos de FSRS-6 entrenados el {when}. Vuelve a entrenar para pasar a FSRS-7, el modelo más reciente.",
       descTrainedUnknownWhen: "desconocido",
       descTrainedMissingMetric: "—",
     },

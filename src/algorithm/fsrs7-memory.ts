@@ -25,6 +25,10 @@ export interface MemoryReview {
   oldState: "new" | "review";
   oldStability: number;
   oldDifficulty: number;
+  /** Written by an import to carry a card's state, not a review: replay starts from it. */
+  seed?: boolean;
+  newStability?: number;
+  newDifficulty?: number;
 }
 
 /** A card's FSRS-7 memory and when it was last reviewed (epoch ms). */
@@ -66,7 +70,15 @@ export function fsrs7FromS90(s90: number, difficulty: number, w: readonly number
 export function fsrs7MemoryFromHistory(reviews: readonly MemoryReview[], w: readonly number[]): Fsrs7Memory | null {
   let memory: Fsrs7Memory | null = null;
   for (const review of reviews) {
-    if (!isRating(review.rating) || !Number.isFinite(review.reviewedAt)) continue;
+    if (!Number.isFinite(review.reviewedAt)) continue;
+    if (review.seed) {
+      if ((review.newStability ?? 0) > 0) {
+        const state = fsrs7FromS90(review.newStability ?? 0, review.newDifficulty ?? 5, w);
+        memory = { state, lastReviewedAt: review.reviewedAt };
+      }
+      continue;
+    }
+    if (!isRating(review.rating)) continue;
     if (review.oldState === "new") {
       memory = { state: fsrs7Init(review.rating, w), lastReviewedAt: review.reviewedAt };
       continue;
