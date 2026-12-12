@@ -9,6 +9,7 @@ import {
   headingProfileName,
 } from "./types";
 import { getStudyDaySQL } from "../utils/date-utils";
+import { SUPPORTED_WEIGHTS_VERSIONS } from "../algorithm/fsrs-weights";
 
 import { CURRENT_SCHEMA_VERSION } from "./schema-version";
 
@@ -1635,13 +1636,14 @@ export const SQL_QUERIES = {
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
   `,
 
-  // Active set = newest live training run.
+  // Active set = newest live training run of a model this build schedules with.
   GET_ACTIVE_WEIGHT_SET: `
     SELECT id, weights, trained_at, reviews_trained, cards_trained,
       before_log_loss, after_log_loss, steps, duration_ms, weights_version,
       created, modified, deleted_at
     FROM fsrs_weight_sets
     WHERE deleted_at IS NULL
+      AND weights_version IN (${SUPPORTED_WEIGHTS_VERSIONS.map((v) => `'${v}'`).join(", ")})
     ORDER BY trained_at DESC
     LIMIT 1
   `,

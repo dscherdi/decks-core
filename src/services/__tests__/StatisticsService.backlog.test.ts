@@ -99,7 +99,7 @@ function serviceWith(
   rollover = 4
 ): StatisticsService {
   const db = {
-    getActiveTrainedWeightSet: async () => (trained ? { id: "trained", weights: trained } : null),
+    getActiveTrainedWeightSet: async () => (trained ? { id: "trained", weights: trained, weightsVersion: "fsrs-6" } : null),
     getFlashcardsByDeck: async (deckId: string) => cards.filter((c) => c.deckId === deckId),
     getDeckWithProfile: async (deckId: string) => {
       const setup = decks[deckId] ?? {};

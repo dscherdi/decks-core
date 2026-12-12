@@ -23,6 +23,7 @@ import { FSRS, type RatingLabel, type SchedulingCard } from "../algorithm/fsrs";
 import {
   getMinMinutesForProfile,
   getMaxIntervalDaysForProfile,
+  usableTrainedWeights,
   type FSRSProfile,
 } from "../algorithm/fsrs-weights";
 import { parseSteps } from "../utils/step-parser";
@@ -942,10 +943,9 @@ export class Scheduler {
     let weightSetId: string | null = null;
     if (deck.profile.fsrs.profile === "TRAINED") {
       const active = await this.db.getActiveTrainedWeightSet();
-      if (active) {
-        weights = active.weights;
-        weightSetId = active.id;
-      }
+      // A set this build cannot schedule with falls back to the standard weights.
+      weights = usableTrainedWeights(active);
+      if (active && weights) weightSetId = active.id;
     }
     this.fsrs.updateParameters({
       requestRetention: deck.profile.fsrs.requestRetention,

@@ -95,6 +95,20 @@ export function validateFSRSWeights(weights: number[]): boolean {
   return weights.every((w) => isFinite(w));
 }
 
+/** The model a trained weight set was fitted for, as stored in `fsrs_weight_sets.weights_version`. */
+export const FSRS6_WEIGHTS_VERSION = "fsrs-6";
+
+/** Weight sets this build can schedule with; a set trained for another model is passed over. */
+export const SUPPORTED_WEIGHTS_VERSIONS: readonly string[] = [FSRS6_WEIGHTS_VERSION];
+
+/** A trained set's weights when this build can schedule with them, else undefined. */
+export function usableTrainedWeights(
+  set: { weights: number[]; weightsVersion: string } | null | undefined
+): number[] | undefined {
+  if (!set || !SUPPORTED_WEIGHTS_VERSIONS.includes(set.weightsVersion)) return undefined;
+  return validateFSRSWeights(set.weights) ? set.weights : undefined;
+}
+
 /**
  * Validate FSRS profile
  */

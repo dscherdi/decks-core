@@ -19,7 +19,7 @@ import type { DecksSettings } from "../settings";
 import { FSRS, intervalStudyDays, reviewStateOf } from "../algorithm/fsrs";
 import {
   DEFAULT_FSRS_PARAMETERS,
-  validateFSRSWeights,
+  usableTrainedWeights,
   validateRequestRetention,
 } from "../algorithm/fsrs-weights";
 import {
@@ -2592,8 +2592,7 @@ export class StatisticsService {
 
   /** The trained weight set the TRAINED profile uses, if there is a usable one. */
   private async activeTrainedWeights(): Promise<number[] | undefined> {
-    const set = await this.db.getActiveTrainedWeightSet();
-    return set && validateFSRSWeights(set.weights) ? set.weights : undefined;
+    return usableTrainedWeights(await this.db.getActiveTrainedWeightSet());
   }
 
   /** A deck's daily review capacity: its review limit, else its average over the `windowDays` before `start`. */
