@@ -275,7 +275,7 @@ describe("the backlog forecast", () => {
       lastReviewed: new Date(due.getTime() - 0.6 * 86400000).toISOString(),
     });
     const out = await serviceWith([late], { a: { limit: 10 } }).simulateFutureDueLoad(["a"], 4, NOW);
-    expect(out.map((d) => d.scheduledDue)).toEqual([0, 1, 1, 0]);
+    expect(out.map((d) => d.scheduledDue)).toEqual([0, 1, 1, 1]);
     expect(out.map((d) => d.scheduledDue)).toEqual(scheduledDays(late, 4));
   });
 
@@ -354,7 +354,7 @@ describe("the backlog forecast", () => {
     });
     const early = card("early", new Date(2026, 0, 15, 6));
     const sameDay = await serviceWith([hard, early], { a: { limit: 1 } }).simulateFutureDueLoad(["a"], 4, NOW);
-    expect(sameDay.map((d) => d.scheduledDue)).toEqual([0, 2, 0, 0]);
+    expect(sameDay.map((d) => d.scheduledDue)).toEqual([0, 2, 0, 1]);
   });
 
   it("never grows the backlog past the cards when nothing is reviewed", async () => {

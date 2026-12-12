@@ -47,7 +47,7 @@ describe("simulateStudy", () => {
   it("leaves due cards over the limit waiting, and works the backlog down", () => {
     const cards = Array.from({ length: 10 }, () => card(0, 30));
     const out = simulateStudy([deck(cards, { reviewLimit: 4, firstDayReviewLimit: 1 })], DEFAULT_GRADE_SPLIT, 4);
-    expect(out.map((day) => day.reviews)).toEqual([1, 4, 4, 1]);
+    expect(out.map((day) => day.reviews)).toEqual([1, 4, 4, 2]);
     expect(out.map((day) => day.backlog)).toEqual([9, 5, 1, 0]);
   });
 

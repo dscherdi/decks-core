@@ -1542,12 +1542,7 @@ export class Scheduler {
   }
 
   private calculateDueDateForInterval(intervalMinutes: number, now: Date): string {
-    if (intervalMinutes < 1440) {
-      return new Date(now.getTime() + intervalMinutes * 60 * 1000).toISOString();
-    }
-    const nextDayStartsAt = this.settings.review.nextDayStartsAt;
-    const intervalDays = Math.ceil(intervalMinutes / 1440);
-    return this.getStudyDayStartAfterDays(now, intervalDays, nextDayStartsAt);
+    return this.fsrs.dueAfter(now, intervalMinutes).toISOString();
   }
 
   // CRAM (DRILL) METHODS

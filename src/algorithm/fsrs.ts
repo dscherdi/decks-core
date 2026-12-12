@@ -70,9 +70,9 @@ export function reviewStateOf(card: Pick<Flashcard, "stability" | "difficulty">)
   return { stability: card.stability || 0, difficulty: difficulty || 0 };
 }
 
-/** Study days a day-scale interval moves the due date on, from the review's study day; null below a day. */
+/** Study days a day-scale interval moves a card on from a review at a study day's start; null below a day. */
 export function intervalStudyDays(intervalMinutes: number): number | null {
-  return intervalMinutes < MINUTES_PER_DAY ? null : Math.ceil(intervalMinutes / MINUTES_PER_DAY);
+  return intervalMinutes < MINUTES_PER_DAY ? null : Math.max(1, Math.floor(intervalMinutes / MINUTES_PER_DAY));
 }
 
 /**
@@ -371,14 +371,17 @@ export class FSRS {
     };
   }
 
-  /** When a review at `now` is next due: a sub-day interval exactly, a day-scale one at a study day's start. */
+  /**
+   * When a review at `now` is next due: a sub-day interval at its exact time, a day-scale one from the start of the
+   * study day its exact time falls in, never the review's own.
+   */
   dueAfter(now: Date, intervalMinutes: number): Date {
-    const intervalDays = intervalStudyDays(intervalMinutes);
-    if (intervalDays === null) {
-      return new Date(now.getTime() + intervalMinutes * 60 * 1000);
-    }
+    const exact = new Date(now.getTime() + intervalMinutes * 60 * 1000);
+    if (intervalMinutes < MINUTES_PER_DAY) return exact;
     const nextDayStartsAt = this.params.nextDayStartsAt ?? 4;
-    return new Date(this.getStudyDayStartAfterDays(now, intervalDays, nextDayStartsAt));
+    const dayOfDue = Date.parse(this.getStudyDayStart(exact, nextDayStartsAt));
+    const nextDay = Date.parse(this.getStudyDayStartAfterDays(now, 1, nextDayStartsAt));
+    return new Date(Math.max(dayOfDue, nextDay));
   }
 
   /**

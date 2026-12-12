@@ -231,12 +231,8 @@ function simulateDeckBacklog(
       card.difficulty = next.difficulty;
       card.lastReview = at;
       const minutes = fsrs.reviewIntervalMinutes(next.stability, GOOD);
-      const studyDays = intervalStudyDays(minutes);
-      // Day-scale intervals land on a study day's start, as the scheduler sets them.
-      let due: number;
-      if (studyDays === null) due = at + minutes * 60000;
-      else if (regular[day]) due = bounds[Math.min(day + studyDays, days)];
-      else due = fsrs.dueAfter(new Date(at), minutes).getTime();
+      // Due as the scheduler sets it: a day-scale interval from the start of the study day its exact time falls in.
+      const due = fsrs.dueAfter(new Date(at), minutes).getTime();
       // The review limit counts a card once a study day, so a return within it waits for the next.
       card.nextDue = Math.max(due, dayEnd);
       if (card.nextDue < bounds[days]) arriving[dayIndex(bounds, card.nextDue)].push(card);
