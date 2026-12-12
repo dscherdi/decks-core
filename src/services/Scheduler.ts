@@ -963,14 +963,13 @@ export class Scheduler {
     return Math.max(0, (now.getTime() - lastReview.getTime()) / 86400000);
   }
 
+  /** Recall chance at the review, on the deck's own forgetting curve (its trained decay included). */
   private calculateRetrievability(
     card: Flashcard,
     elapsedDays: number
   ): number {
     if (!card.stability || card.state === "new") return 1;
-
-    // R = (1 + elapsedDays / (9 * stability))^(-1)
-    return Math.pow(1 + elapsedDays / (9 * card.stability), -1);
+    return this.fsrs.forgettingCurve(elapsedDays, card.stability);
   }
 
   private ratingToNumber(rating: RatingLabel): number {
