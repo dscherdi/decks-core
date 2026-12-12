@@ -19,9 +19,8 @@ import {
   type TrainingResult,
 } from "../src/algorithm/fsrs-optimizer";
 import { FSRS_WEIGHTS_STANDARD } from "../src/algorithm/fsrs-weights";
-import type { Flashcard } from "../src/database/types";
 import type { ReviewRecord, UserData } from "./loadDataset";
-import { replayUser } from "./replayEngine";
+import { makeNewFlashcard, replayUser } from "./replayEngine";
 import type { PredictionRecord } from "./replayEngine";
 import { timeSeriesSplit } from "./timeSeriesSplit";
 
@@ -77,6 +76,21 @@ function adaptiveSteps(nReviews: number): number {
   return Math.max(FLOOR, N_EPOCH * Math.ceil(nReviews / BATCH));
 }
 
+/** FSRS-6 weights from the in-house optimiser for one training slice; the `--trainer ts` path. */
+export async function trainInHouseFsrs6(
+  train: readonly ReviewRecord[],
+  userId: number,
+  options: Pick<TrainEvalOptions, "trainBatchCards" | "minTrainReviews">
+): Promise<TrainingResult> {
+  const inputs = train.map((r) => recordToOptimizerInput(r, userId));
+  return optimizeWeights(inputs, {
+    steps: adaptiveSteps(inputs.length),
+    batchCards: options.trainBatchCards,
+    minReviews: options.minTrainReviews,
+    yieldEveryNSteps: 0,
+  });
+}
+
 export interface UserTrainEvalResult {
   testPredictions: PredictionRecord[];
   training: TrainingResult;
@@ -84,33 +98,6 @@ export interface UserTrainEvalResult {
   perFoldTrainings?: TrainingResult[];
   foldsExecuted?: number;
   foldsSkipped?: number;
-}
-
-function makeNewFlashcard(): Flashcard {
-  return {
-    id: "",
-    deckId: "",
-    front: "",
-    back: "",
-    type: "header-paragraph",
-    sourceFile: "",
-    contentHash: "",
-    breadcrumb: "",
-    notes: "",
-    tags: [],
-    clozeText: null,
-    clozeOrder: null,
-    state: "new",
-    dueDate: "",
-    interval: 0,
-    repetitions: 0,
-    difficulty: 0,
-    stability: 0,
-    lapses: 0,
-    lastReviewed: null,
-    created: "",
-    modified: "",
-  };
 }
 
 const EPOCH_REPLAY_MS = Date.UTC(2020, 0, 1, 12, 0, 0);
@@ -273,6 +260,7 @@ export async function trainAndEvalUserKFold(
               elapsedDays: elapsed,
               reviewCount: i + 1,
               lapses: card.lapses,
+              sameDay,
             });
           }
         }

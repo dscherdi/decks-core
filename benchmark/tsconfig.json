@@ -1,12 +1,15 @@
 {
   "extends": "../tsconfig.json",
   "compilerOptions": {
-    "lib": ["ES2022"],
+    "lib": ["ES2022", "DOM"],
     "module": "ESNext",
     "moduleResolution": "bundler",
     "target": "ES2022",
-    "verbatimModuleSyntax": false
+    "verbatimModuleSyntax": false,
+    "skipLibCheck": true,
+    "typeRoots": ["../node_modules/@types", "../../../node_modules/.pnpm/node_modules/@types"],
+    "types": ["node"]
   },
   "include": ["./**/*.ts", "../src/algorithm/**/*.ts", "../src/database/types.ts"],
-  "exclude": ["node_modules", "data", "results"]
+  "exclude": ["node_modules", "data", "results", ".bundle", "../src/**/__tests__/**"]
 }

@@ -161,6 +161,15 @@ export class StreamingMetrics {
   }
 }
 
+export function logLossOf(records: readonly PredictionRecord[]): number {
+  let sum = 0;
+  for (const r of records) {
+    const p = Math.min(Math.max(r.p, EPS), 1 - EPS);
+    sum += r.y === 1 ? -Math.log(p) : -Math.log(1 - p);
+  }
+  return records.length === 0 ? Number.NaN : sum / records.length;
+}
+
 export function computeMetrics(records: PredictionRecord[]): BenchmarkMetrics {
   const m = new StreamingMetrics();
   m.addMany(records);

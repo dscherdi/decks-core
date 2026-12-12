@@ -1,20 +1,36 @@
 import { resolve } from "node:path";
-import { runBenchmark } from "./runBenchmark";
+import type { ModelChoice, TrainerChoice } from "./modelComparison";
+import { formatReport, runBenchmark } from "./runBenchmark";
 
 interface ParsedArgs {
   data: string;
   users: number | "all";
+  model: ModelChoice;
   includeSameDay: boolean;
   train: boolean;
+  trainer: TrainerChoice;
   kfold: number;
   out: string;
 }
 
-function parseArgs(argv: string[]): ParsedArgs {
+const MODELS: readonly ModelChoice[] = ["fsrs-6", "fsrs-7", "both"];
+const TRAINERS: readonly TrainerChoice[] = ["wasm", "ts"];
+
+function isModel(value: string): value is ModelChoice {
+  return (MODELS as readonly string[]).includes(value);
+}
+
+function isTrainer(value: string): value is TrainerChoice {
+  return (TRAINERS as readonly string[]).includes(value);
+}
+
+function parseArgs(argv: string[]): ParsedArgs | null {
   const args: Record<string, string | boolean> = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "--include-same-day") {
+    if (a === "--help" || a === "-h") {
+      return null;
+    } else if (a === "--include-same-day") {
       args.includeSameDay = true;
     } else if (a === "--train") {
       args.train = true;
@@ -47,6 +63,22 @@ function parseArgs(argv: string[]): ParsedArgs {
     }
   }
 
+  let model: ModelChoice = "both";
+  if (args.model !== undefined) {
+    if (typeof args.model !== "string" || !isModel(args.model)) {
+      throw new Error(`--model must be one of ${MODELS.join("|")}, got "${String(args.model)}"`);
+    }
+    model = args.model;
+  }
+
+  let trainer: TrainerChoice = "wasm";
+  if (args.trainer !== undefined) {
+    if (typeof args.trainer !== "string" || !isTrainer(args.trainer)) {
+      throw new Error(`--trainer must be one of ${TRAINERS.join("|")}, got "${String(args.trainer)}"`);
+    }
+    trainer = args.trainer;
+  }
+
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const out =
     typeof args.out === "string"
@@ -65,65 +97,68 @@ function parseArgs(argv: string[]): ParsedArgs {
   return {
     data: resolve(args.data),
     users,
+    model,
     includeSameDay: args.includeSameDay === true,
     train: args.train === true,
+    trainer,
     kfold,
     out,
   };
 }
 
 function usage(): string {
-  return `Usage: npm run benchmark -- --data <path> [--users N|all] [--include-same-day] [--train] [--kfold N] [--out <path>]
+  return `Usage: npm run benchmark -- --data <path> [--users N|all] [--model fsrs-6|fsrs-7|both]
+                              [--include-same-day] [--train] [--trainer wasm|ts] [--kfold N] [--out <path>]
 
   --data <path>          Path to revlogs/ root (containing user_id=N/ subdirs)
   --users N|all          Number of users to evaluate (default 50)
-  --include-same-day     Include reviews with elapsed_days=0 in metrics
-  --train                Per-user training. Default: 80/20 chronological split.
-                         Combined with --kfold N, uses TimeSeriesSplit (matches
-                         the published srs-benchmark methodology).
-  --kfold N              Number of TimeSeriesSplit folds (default 1 = simple 80/20).
-                         Use 5 to match published FSRS-6 baseline methodology.
-                         Only meaningful with --train.
+  --model <m>            fsrs-6, fsrs-7 or both (default both). Both models are scored
+                         on the same reviews: those a study day or more after the
+                         card's previous review. FSRS-7 replays exact gaps from
+                         elapsed_seconds and steps same-day reviews.
+  --include-same-day     Also report FSRS-7 on all reviews, same-day ones included
+                         (with --model fsrs-6: FSRS-6 on all reviews, as before)
+  --train                Per user: train each model on the earlier reviews, score
+                         default and trained weights on the later ones. Default
+                         split: 80/20 chronological.
+  --trainer wasm|ts      FSRS-6 trainer for --train: wasm = the compiled trainer
+                         (default), ts = the in-house optimiser. FSRS-7 always uses
+                         the compiled trainer.
+  --kfold N              TimeSeriesSplit folds for --train (default 1 = 80/20).
+                         Use 5 to match the srs-benchmark methodology.
   --out <path>           Output JSON path (default benchmark/results/<timestamp>.json)
+  --help                 Show this help
 `;
+}
+
+function describe(opts: ParsedArgs): string {
+  const models = opts.model === "both" ? "FSRS-6 + FSRS-7" : opts.model.toUpperCase();
+  if (!opts.train) return `${models} (default weights)`;
+  const split = opts.kfold >= 2 ? `${opts.kfold}-fold TimeSeriesSplit` : "80/20 split";
+  const trainer =
+    opts.trainer === "ts" && opts.model !== "fsrs-7" ? "in-house optimiser for FSRS-6" : "compiled trainer";
+  return `${models} (default vs per-user trained, ${split}, ${trainer})`;
 }
 
 async function main(): Promise<void> {
   const opts = parseArgs(process.argv.slice(2));
-  let mode = "FSRS-6 (STANDARD default weights)";
-  if (opts.train) {
-    mode = opts.kfold >= 2
-      ? `FSRS-6 (per-user trained weights, ${opts.kfold}-fold TimeSeriesSplit)`
-      : "FSRS-6 (per-user trained weights, 80/20 split)";
+  if (!opts) {
+    process.stdout.write(usage());
+    return;
   }
-  process.stderr.write(
-    `Benchmarking ${mode} on ${opts.users} users from ${opts.data}\n`
-  );
+  process.stderr.write(`Benchmarking ${describe(opts)} on ${opts.users} users from ${opts.data}\n`);
   const result = await runBenchmark({
     dataPath: opts.data,
     users: opts.users,
+    model: opts.model,
     includeSameDay: opts.includeSameDay,
     train: opts.train,
-    trainOptions: opts.kfold >= 2 ? { kfold: opts.kfold } : undefined,
+    trainer: opts.trainer,
+    kfold: opts.kfold,
     outPath: opts.out,
+    log: (line) => process.stderr.write(`${line}\n`),
   });
-
-  const m = result.metrics;
-  process.stdout.write(
-    [
-      "",
-      `users processed:  ${result.usersProcessed}`,
-      `predictions:      ${m.count}`,
-      `mean predicted R: ${m.meanPredicted.toFixed(4)}`,
-      `mean actual recall: ${m.meanActual.toFixed(4)}`,
-      `LogLoss:          ${m.logLoss.toFixed(4)}`,
-      `RMSE(bins):       ${m.rmseBins.toFixed(4)}`,
-      `AUC:              ${m.auc.toFixed(4)}`,
-      `runtime:          ${(result.durationMs / 1000).toFixed(1)}s`,
-      `output:           ${opts.out}`,
-      "",
-    ].join("\n")
-  );
+  process.stdout.write(`\n${formatReport(result)}\noutput:            ${opts.out}\n`);
 }
 
 main().catch((err) => {

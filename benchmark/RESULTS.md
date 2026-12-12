@@ -32,6 +32,32 @@ The cross-check turned up two real divergences from the FSRS-6 spec, both fixed:
 
 Aggregate-metric impact was small (sub-0.001 on LogLoss/AUC at 500-user slice) because both bugs only matter at edge inputs. The fix is about correctness, not headline numbers.
 
+## FSRS-7
+
+`npm run benchmark` now replays FSRS-6 and FSRS-7 side by side ([README](README.md#fsrs-7)): both scored on the same reviews (a study day or more after the card's previous one), FSRS-7 with exact gaps from `elapsed_seconds` and same-day reviews stepped. Numbers below are from validation slices run 2026-12-12 on an Apple Silicon Mac, Node 22; **headline numbers (full 10k default, 500-user `--train --kfold 5`) are pending a dataset run.**
+
+Default weights, all of each user's reviews scored (pooled):
+
+| Run | Users | Predictions | Model | LogLoss | RMSE-bins | AUC | Mean p | Mean y |
+|-----|-------|-------------|-------|---------|-----------|-----|--------|--------|
+| Default 500 | 500 | 20,408,022 | FSRS-6 | 0.3510 | 0.0339 | 0.7588 | 0.8528 | 0.8589 |
+| Default 500 | 500 | 20,408,022 | FSRS-7 | 0.3485 | 0.0306 | 0.7588 | 0.8601 | 0.8589 |
+
+The FSRS-6 row reproduces "Post-fix 500" above exactly, so the refactored replay leaves FSRS-6 unchanged. FSRS-7 has the lower log loss for 64.0% of users (320/500). Replay per 100k reviews: FSRS-6 600 ms (through `updateCard`), FSRS-7 103 ms.
+
+Per-user trained, 5-fold TimeSeriesSplit, first 50 users (`--train --kfold 5 --include-same-day`), test folds only:
+
+| Series | Predictions | LogLoss | RMSE-bins | AUC |
+|--------|-------------|---------|-----------|-----|
+| FSRS-6 default | 993,977 | 0.4174 | 0.0480 | 0.7519 |
+| FSRS-6 trained | 993,977 | 0.3844 | 0.0348 | 0.8052 |
+| FSRS-7 default | 993,977 | 0.4173 | 0.0528 | 0.7523 |
+| FSRS-7 trained | 993,977 | 0.3779 | 0.0271 | 0.8106 |
+| FSRS-7 default, all reviews | 1,597,461 | 0.3844 | 0.0446 | 0.7834 |
+| FSRS-7 trained, all reviews | 1,597,461 | 0.3523 | 0.0240 | 0.8290 |
+
+Trained FSRS-7 beats trained FSRS-6 on log loss for 70% of users (35/50); training beats the defaults for 80% (FSRS-6) and 82% (FSRS-7). Training time per user, all 5 folds, compiled trainer (SIMD build): FSRS-6 mean 77 ms (median 54 ms, max 236 ms), FSRS-7 mean 398 ms (median 218 ms, max 1.51 s). The first 50 users are harder than the 500-user average (default FSRS-6 LogLoss 0.41 vs 0.35), so compare rows within a run, not across runs.
+
 ## Re-running
 
 ```bash
@@ -48,4 +74,7 @@ npm run benchmark -- --data "$DS" --users 500
 
 # Full 10k (~70 min, ~328 MB peak heap)
 npm run benchmark -- --data "$DS" --users all
+
+# FSRS-6 vs FSRS-7, default vs trained, srs-benchmark split (~2 min per 50 users)
+npm run benchmark -- --data "$DS" --users 500 --train --kfold 5 --include-same-day
 ```

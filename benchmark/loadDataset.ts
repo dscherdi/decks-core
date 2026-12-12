@@ -8,6 +8,8 @@ export interface ReviewRecord {
   dayOffset: number;
   rating: 1 | 2 | 3 | 4;
   elapsedDays: number;
+  /** Seconds since the card's previous review; -1 for its first, NaN when the log lacks the column. */
+  elapsedSeconds: number;
 }
 
 export interface UserData {
@@ -15,7 +17,7 @@ export interface UserData {
   reviews: ReviewRecord[];
 }
 
-const COLUMNS = ["card_id", "day_offset", "rating", "elapsed_days"];
+const COLUMNS = ["card_id", "day_offset", "rating", "elapsed_days", "elapsed_seconds"];
 
 export function discoverUsers(revlogsRoot: string): number[] {
   const entries = readdirSync(revlogsRoot, { withFileTypes: true });
@@ -86,9 +88,10 @@ export async function loadUser(
       if (!isValidRating(rating)) continue;
       const dayOffset = toNumber(row.day_offset);
       const elapsedDays = toNumber(row.elapsed_days);
+      const elapsedSeconds = toNumber(row.elapsed_seconds);
       const cardId = toCardId(row.card_id);
       if (!Number.isFinite(dayOffset) || !cardId) continue;
-      reviews.push({ cardId, dayOffset, rating, elapsedDays });
+      reviews.push({ cardId, dayOffset, rating, elapsedDays, elapsedSeconds });
     }
   }
   return { userId, reviews };
