@@ -3,6 +3,7 @@ export * from "./algorithm/fsrs";
 export * from "./algorithm/fsrs-weights";
 export * from "./algorithm/fsrs7";
 export * from "./algorithm/fsrs7-memory";
+export * from "./algorithm/model-comparison";
 export * from "./algorithm/fsrs-training-data";
 export * from "./algorithm/fsrs-bounds";
 export * from "./algorithm/fsrs-optimizer";

@@ -19,6 +19,9 @@ import type { DecksSettings } from "../settings";
 import { FSRS, intervalStudyDays, reviewStateOf } from "../algorithm/fsrs";
 import {
   DEFAULT_FSRS_PARAMETERS,
+  FSRS7_SET_VERSION,
+  getMaxIntervalDaysForProfile,
+  getMinMinutesForProfile,
   usableTrainedWeights,
   validateRequestRetention,
 } from "../algorithm/fsrs-weights";
@@ -41,12 +44,17 @@ import { directoryPackageLabel, directoryRecordRef } from "./directory/Directory
 import { newCardLimit, planNewCards } from "../utils/daily-limits";
 import {
   blendGradeSplit,
+  fsrs6SimulationModel,
+  fsrs7SimulationModel,
   simulateStudy as runSimulation,
+  type AnySimulationDeck,
   type GradeSplit,
   type SimulatedDay,
   type SimulationCard,
-  type SimulationDeck,
 } from "./study-simulation";
+import { validateFsrs7Weights, type Fsrs7MemoryState } from "../algorithm/fsrs7";
+import { fsrs7FromS90, fsrs7MemoryFromHistory, type MemoryReview } from "../algorithm/fsrs7-memory";
+import { allMemoryReviews } from "./memory-history";
 import { isReverseCardId } from "./ReverseCards";
 import { localDayKeySQL, localDayOfKey } from "../utils/local-days";
 import {
@@ -92,6 +100,7 @@ export interface StudySimulation {
 }
 
 interface SimulationCardRow {
+  id: string;
   deck_id: string;
   state: string;
   stability: number;
@@ -2464,30 +2473,46 @@ export class StatisticsService {
     const bounds = Array.from({ length: days + 1 }, (_, i) => studyDayStartAfter(now, rollover, i).getTime());
     const start = bounds[0];
     const rows = await this.db.querySql<SimulationCardRow>(
-      `SELECT deck_id, state, stability, difficulty, last_reviewed, due_date FROM flashcards
+      `SELECT id, deck_id, state, stability, difficulty, last_reviewed, due_date FROM flashcards
       WHERE ${scoped.on("")} AND suspended_at IS NULL`,
       scoped.params,
       { asObject: true }
     );
     if (rows.length === 0) return empty;
 
-    const byDeck = new Map<string, { cards: SimulationCard[]; newCards: number }>();
+    const byDeck = new Map<string, { rows: SimulationCardRow[]; newCards: number }>();
     for (const row of rows) {
       let deck = byDeck.get(row.deck_id);
-      if (!deck) byDeck.set(row.deck_id, (deck = { cards: [], newCards: 0 }));
-      if (row.state === "new") {
-        deck.newCards++;
-        continue;
-      }
-      const due = new Date(row.due_date).getTime();
-      if (!Number.isFinite(due)) continue;
-      const last = row.last_reviewed ? new Date(row.last_reviewed).getTime() : NaN;
-      deck.cards.push({
-        ...reviewStateOf(row),
-        lastReview: (last - start) / 86400000,
-        dueDay: due < start ? Math.floor((due - start) / 86400000) : due >= bounds[days] ? days : dayIndex(bounds, due),
-      });
+      if (!deck) byDeck.set(row.deck_id, (deck = { rows: [], newCards: 0 }));
+      if (row.state === "new") deck.newCards++;
+      else if (Number.isFinite(new Date(row.due_date).getTime())) deck.rows.push(row);
     }
+    const dueDayOf = (row: SimulationCardRow) => {
+      const due = new Date(row.due_date).getTime();
+      return due < start ? Math.floor((due - start) / 86400000) : due >= bounds[days] ? days : dayIndex(bounds, due);
+    };
+    const fsrs6Cards = (deckRows: SimulationCardRow[]): SimulationCard[] =>
+      deckRows
+        .map((row) => {
+          const last = row.last_reviewed ? new Date(row.last_reviewed).getTime() : NaN;
+          return { state: reviewStateOf(row), lastReview: (last - start) / 86400000, dueDay: dueDayOf(row) };
+        })
+        .filter((card) => card.state.stability > 0);
+    let histories: Promise<Map<string, MemoryReview[]>> | undefined;
+    const fsrs7Cards = async (deckRows: SimulationCardRow[], weights: number[]): Promise<SimulationCard<Fsrs7MemoryState>[]> => {
+      const byCard = await (histories ??= allMemoryReviews(this.db));
+      const cards: SimulationCard<Fsrs7MemoryState>[] = [];
+      for (const row of deckRows) {
+        const last = row.last_reviewed ? new Date(row.last_reviewed).getTime() : NaN;
+        const memory =
+          fsrs7MemoryFromHistory(byCard.get(row.id) ?? [], weights) ??
+          (row.stability > 0 && Number.isFinite(last)
+            ? { state: fsrs7FromS90(row.stability, row.difficulty, weights), lastReviewedAt: last }
+            : null);
+        if (memory) cards.push({ state: memory.state, lastReview: (memory.lastReviewedAt - start) / 86400000, dueDay: dueDayOf(row) });
+      }
+      return cards;
+    };
 
     const [pace, studied, split] = await Promise.all([
       this.getNewCardPace(scoped, 30, now),
@@ -2497,7 +2522,9 @@ export class StatisticsService {
     const studiedToday = new Map(studied.map((row) => [row.deckId, row]));
     let trained: Promise<number[] | undefined> | undefined;
     const trainedWeights = () => (trained ??= this.activeTrainedWeights());
-    const decks: SimulationDeck[] = [];
+    let trained7: Promise<number[] | undefined> | undefined;
+    const fsrs7Weights = () => (trained7 ??= this.activeFsrs7Weights());
+    const decks: AnySimulationDeck[] = [];
     for (const [deckId, deck] of byDeck) {
       const profile = (await this.db.getDeckWithProfile(deckId))?.profile ?? DEFAULT_DECK_PROFILE;
       const today = studiedToday.get(deckId);
@@ -2508,13 +2535,30 @@ export class StatisticsService {
       }
       const reviewLimit =
         profile.hasReviewCardsLimitEnabled && profile.reviewCardsPerDay > 0 ? profile.reviewCardsPerDay : Infinity;
-      decks.push({
-        fsrs: await this.schedulerFsrs(profile, rollover, trainedWeights),
-        cards: deck.cards,
-        newPerDay,
-        reviewLimit,
-        firstDayReviewLimit: Math.max(0, reviewLimit - (today?.reviewCount ?? 0)),
-      });
+      const limits = { newPerDay, reviewLimit, firstDayReviewLimit: Math.max(0, reviewLimit - (today?.reviewCount ?? 0)) };
+      const weights7 = profile.fsrs?.profile === "TRAINED" ? await fsrs7Weights() : undefined;
+      if (weights7) {
+        const config = profile.fsrs;
+        const retention = validateRequestRetention(config.requestRetention)
+          ? config.requestRetention
+          : DEFAULT_FSRS_PARAMETERS.requestRetention;
+        decks.push({
+          ...limits,
+          model: fsrs7SimulationModel(
+            weights7,
+            retention,
+            getMinMinutesForProfile(config.profile),
+            getMaxIntervalDaysForProfile(config.profile)
+          ),
+          cards: await fsrs7Cards(deck.rows, weights7),
+        });
+      } else {
+        decks.push({
+          ...limits,
+          model: fsrs6SimulationModel(await this.schedulerFsrs(profile, rollover, trainedWeights)),
+          cards: fsrs6Cards(deck.rows),
+        });
+      }
     }
 
     // One run at a time, so the screen stays responsive between them.
@@ -2593,6 +2637,12 @@ export class StatisticsService {
   /** The trained weight set the TRAINED profile uses, if there is a usable one. */
   private async activeTrainedWeights(): Promise<number[] | undefined> {
     return usableTrainedWeights(await this.db.getActiveTrainedWeightSet());
+  }
+
+  /** The FSRS-7 weights TRAINED decks schedule with, when an FSRS-7 set is active. */
+  private async activeFsrs7Weights(): Promise<number[] | undefined> {
+    const set = await this.db.getActiveTrainedWeightSet(FSRS7_SET_VERSION);
+    return set && validateFsrs7Weights(set.weights) ? set.weights : undefined;
   }
 
   /** A deck's daily review capacity: its review limit, else its average over the `windowDays` before `start`. */

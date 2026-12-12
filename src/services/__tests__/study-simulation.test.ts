@@ -1,7 +1,10 @@
 import { FSRS } from "../../algorithm/fsrs";
+import { FSRS7_DEFAULT_WEIGHTS, fsrs7Init } from "../../algorithm/fsrs7";
 import {
   DEFAULT_GRADE_SPLIT,
   blendGradeSplit,
+  fsrs6SimulationModel,
+  fsrs7SimulationModel,
   simulateStudy,
   type SimulationCard,
   type SimulationDeck,
@@ -11,7 +14,7 @@ const fsrs = new FSRS({ requestRetention: 0.9, profile: "STANDARD", nextDayStart
 
 function deck(cards: SimulationCard[], overrides: Partial<SimulationDeck> = {}): SimulationDeck {
   return {
-    fsrs,
+    model: fsrs6SimulationModel(fsrs),
     cards,
     newPerDay: [],
     reviewLimit: Infinity,
@@ -21,8 +24,7 @@ function deck(cards: SimulationCard[], overrides: Partial<SimulationDeck> = {}):
 }
 
 const card = (dueDay: number, stability = 10, lastReview = dueDay - stability): SimulationCard => ({
-  stability,
-  difficulty: 5,
+  state: { stability, difficulty: 5 },
   lastReview,
   dueDay,
 });
@@ -112,5 +114,49 @@ describe("simulateStudy over different spans", () => {
       expect(long[day].reviews).toBe(short[day].reviews);
       expect(long[day].learned).toBe(short[day].learned);
     }
+  });
+});
+
+describe("simulateStudy with FSRS-7", () => {
+  const w = [...FSRS7_DEFAULT_WEIGHTS];
+  const deck7 = (
+    cards: SimulationCard<ReturnType<typeof fsrs7Init>>[],
+    retention = 0.9,
+    newPerDay: number[] = []
+  ): SimulationDeck<ReturnType<typeof fsrs7Init>> => ({
+    model: fsrs7SimulationModel(w, retention, 1, 36500),
+    cards,
+    newPerDay,
+    reviewLimit: Infinity,
+    firstDayReviewLimit: Infinity,
+  });
+
+  it("counts a card that isn't due on its own forgetting curve", () => {
+    const state = fsrs7Init(4, w);
+    const out = simulateStudy([deck7([{ state, lastReview: -3, dueDay: 400 }])], DEFAULT_GRADE_SPLIT, 10);
+    const model = fsrs7SimulationModel(w, 0.9, 1, 36500);
+    for (let day = 0; day < 10; day++) {
+      expect(out[day].reviews).toBe(0);
+      expect(out[day].remembered).toBeCloseTo(model.recall(state, day + 3), 6);
+    }
+  });
+
+  it("brings cards back within the day at a high desired retention", () => {
+    const newPerDay = Array.from({ length: 20 }, () => 5);
+    const at90 = simulateStudy([deck7([], 0.9, newPerDay)], DEFAULT_GRADE_SPLIT, 20, { seed: 5 });
+    const at97 = simulateStudy([deck7([], 0.97, newPerDay)], DEFAULT_GRADE_SPLIT, 20, { seed: 5 });
+    const repeats = (days: typeof at90) => days.reduce((sum, day) => sum + day.repeats, 0);
+    expect(repeats(at97)).toBeGreaterThan(repeats(at90));
+    expect(at97.every((day) => day.remembered <= 100)).toBe(true);
+  });
+
+  it("simulates FSRS-6 and FSRS-7 decks side by side", () => {
+    const mixed = simulateStudy(
+      [deck([card(0), card(2)]), deck7([{ state: fsrs7Init(3, w), lastReview: -5, dueDay: 0 }])],
+      DEFAULT_GRADE_SPLIT,
+      5,
+      { seed: 2 }
+    );
+    expect(mixed[0].reviews).toBe(2);
   });
 });

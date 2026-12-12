@@ -201,6 +201,14 @@ export function fsrs7Init(rating: Fsrs7Rating, w: readonly number[]): Fsrs7Memor
   };
 }
 
+/** A state's forgetting curve prepared once, for many evaluations: recall after elapsedDays. */
+export function fsrs7RecallCurve(state: Fsrs7MemoryState, w: readonly number[]): (elapsedDays: number) => number {
+  assertWeights(w);
+  assertState(state);
+  const params = prepareCurve(state, w);
+  return (elapsedDays) => evalCurve(elapsedDays, params).recall;
+}
+
 /** Probability of recall after elapsedDays (fractional; negative counts as 0). */
 export function fsrs7Recall(state: Fsrs7MemoryState, elapsedDays: number, w: readonly number[]): number {
   assertWeights(w);
