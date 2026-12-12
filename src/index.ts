@@ -2,6 +2,7 @@
 export * from "./algorithm/fsrs";
 export * from "./algorithm/fsrs-weights";
 export * from "./algorithm/fsrs7";
+export * from "./algorithm/fsrs-training-data";
 export * from "./algorithm/fsrs-bounds";
 export * from "./algorithm/fsrs-optimizer";
 
@@ -166,7 +167,8 @@ export type {
 } from "./services/ExamAttempt";
 export { judgePending } from "./services/ExamJudging";
 export type { ExamJudge, ExamJudgeVerdict, JudgeOutcome } from "./services/ExamJudging";
-export { FsrsOptimizationService } from "./services/FsrsOptimizationService";
+export { FsrsOptimizationService, type TrainedWeights, type WeightTrainer } from "./services/FsrsOptimizationService";
+export { createWasmTrainer, FsrsTrainerError } from "./services/fsrs-wasm-trainer";
 export { FlashcardSynchronizer } from "./services/FlashcardSynchronizer";
 export type {
   SyncData,

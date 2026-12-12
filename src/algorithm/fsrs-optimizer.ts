@@ -239,6 +239,12 @@ function cosineLR(stepIdx: number, totalSteps: number, lr0: number): number {
   return lr0 * 0.5 * (1 + Math.cos((Math.PI * stepIdx) / (totalSteps - 1)));
 }
 
+/** Log loss of `weights` on the review history: how far their recall predictions miss, lower is better. */
+export function weightsLogLoss(logs: OptimizerReviewInput[], weights: number[]): number {
+  const fsrs = new FSRS({ profile: "TRAINED", requestRetention: 0.9, weights: clampWeights(weights.slice()) });
+  return bceLoss(replay(fsrs, buildSequences(logs)));
+}
+
 // ---------- Entry point ----------
 
 export async function optimizeWeights(

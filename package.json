@@ -11,12 +11,14 @@
     "./exam": {
       "import": "./dist/exam.js",
       "types": "./dist/exam.d.ts"
-    }
+    },
+    "./assets/*": "./assets/*"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [
-    "dist"
+    "dist",
+    "assets"
   ],
   "scripts": {
     "build": "tsup src/index.ts src/exam.ts --format esm --dts --out-dir dist --clean",
