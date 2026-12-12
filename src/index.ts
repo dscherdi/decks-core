@@ -1,6 +1,7 @@
 // Algorithm — single source of truth (the plugin re-exports these).
 export * from "./algorithm/fsrs";
 export * from "./algorithm/fsrs-weights";
+export * from "./algorithm/fsrs7";
 export * from "./algorithm/fsrs-bounds";
 export * from "./algorithm/fsrs-optimizer";
 
