@@ -28,6 +28,8 @@ export interface CardHistory {
 export interface HistoryOptions {
   /** Counts gaps in whole study days with this rollover hour (local time), as FSRS-6 training does. */
   nextDayStartsAt?: number;
+  /** Fractional days between the reviews' own times, as FSRS-7 training takes them; overrides `nextDayStartsAt`. */
+  exact?: boolean;
 }
 
 /** The local study day a moment falls on, counted from 1970. */
@@ -53,7 +55,7 @@ export function cardHistories(logs: readonly TrainingLog[], options: HistoryOpti
   const out: CardHistory[] = [];
   for (const [cardId, list] of byCard) {
     list.sort((a, b) => a.time - b.time);
-    const rollover = options.nextDayStartsAt;
+    const rollover = options.exact ? undefined : options.nextDayStartsAt;
     const gap = (from: number, to: number): number =>
       rollover === undefined ? Math.max(0, (to - from) / MS_PER_DAY) : Math.max(0, studyDay(to, rollover) - studyDay(from, rollover));
     let reviews: TrainingReview[] = [];

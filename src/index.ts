@@ -168,7 +168,7 @@ export type {
 } from "./services/ExamAttempt";
 export { judgePending } from "./services/ExamJudging";
 export type { ExamJudge, ExamJudgeVerdict, JudgeOutcome } from "./services/ExamJudging";
-export { FsrsOptimizationService, type TrainedWeights, type WeightTrainer } from "./services/FsrsOptimizationService";
+export { FsrsOptimizationService, type TrainedWeights, type WeightModel, type WeightTrainer } from "./services/FsrsOptimizationService";
 export { createWasmTrainer, FsrsTrainerError } from "./services/fsrs-wasm-trainer";
 export { allMemoryReviews, cardMemoryReviews, memoryReviewOf, type MemoryReviewRow } from "./services/memory-history";
 export { FlashcardSynchronizer } from "./services/FlashcardSynchronizer";

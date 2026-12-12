@@ -1,11 +1,13 @@
 import type { PackedHistories } from "../algorithm/fsrs-training-data";
-import type { TrainedWeights, WeightTrainer } from "./FsrsOptimizationService";
+import type { TrainedWeights, WeightModel, WeightTrainer } from "./FsrsOptimizationService";
 
 // Loads the trainer module built from wasm/fsrs-trainer and drives it through its C exports.
 
-const PARAM_COUNT = 21;
-const OUT_LEN = PARAM_COUNT + 4;
+const PARAM_COUNTS: Record<WeightModel, number> = { "fsrs-6": 21, "fsrs-7": 34 };
+/** After the weights: log loss and RMSE of the defaults, then of the trained weights. */
+const METRIC_COUNT = 4;
 const FLAG_EVALUATE = 1;
+const FLAG_FSRS7 = 4;
 /** Phase spans of the 0–1 progress: parsing, scoring the defaults, training, scoring the result. */
 const PHASES: Record<number, [number, number]> = { 1: [0, 0.02], 2: [0.02, 0.3], 3: [0.3, 0.7], 4: [0.7, 1] };
 
@@ -22,7 +24,8 @@ interface TrainerExports {
     startDays: number,
     params: number,
     paramCount: number,
-    out: number
+    out: number,
+    flags: number
   ): number;
   fsrs_train_histories(
     lengths: number,
@@ -81,9 +84,18 @@ export async function createWasmTrainer(
   const wasm: TrainerExports = exports;
   memory = wasm.memory;
 
-  const run = (histories: PackedHistories, onProgress?: (fraction: number) => void, baseline?: number[]): TrainedWeights => {
+  const run = (
+    histories: PackedHistories,
+    onProgress: ((fraction: number) => void) | undefined,
+    baseline: number[] | undefined,
+    model: WeightModel
+  ): TrainedWeights => {
+    const count = PARAM_COUNTS[model];
+    if (count === undefined) throw new Error(`Unknown FSRS model ${String(model)}`);
+    const outLen = count + METRIC_COUNT;
+    const modelFlags = model === "fsrs-7" ? FLAG_FSRS7 : 0;
     const params = Float32Array.from(baseline ?? []);
-    const arrays: ArrayBufferView[] = [histories.lengths, histories.ratings, histories.deltas, histories.startDays, new Float32Array(OUT_LEN), params];
+    const arrays: ArrayBufferView[] = [histories.lengths, histories.ratings, histories.deltas, histories.startDays, new Float32Array(outLen), params];
     const allocations: { ptr: number; len: number }[] = [];
     try {
       for (const array of arrays) {
@@ -99,21 +111,22 @@ export async function createWasmTrainer(
         onProgress?.(from + (to - from) * (total ? current / total : 1));
       };
       const status = wasm.fsrs_train_histories(
-        lengths, histories.lengths.length, ratings, deltas, histories.ratings.length, startDays, out, 0, 0, FLAG_EVALUATE
+        lengths, histories.lengths.length, ratings, deltas, histories.ratings.length, startDays, out, 0, 0, FLAG_EVALUATE | modelFlags
       );
       if (status !== 0) throw new FsrsTrainerError(status);
-      const result = Array.from(new Float32Array(wasm.memory.buffer, out, OUT_LEN));
-      let before = result[21];
+      const result = Array.from(new Float32Array(wasm.memory.buffer, out, outLen));
+      let before = result[count];
+      const after = result[count + 2];
       if (params.length > 0) {
         const scored = wasm.fsrs_evaluate_histories(
-          lengths, histories.lengths.length, ratings, deltas, histories.ratings.length, startDays, paramsPtr, params.length, out
+          lengths, histories.lengths.length, ratings, deltas, histories.ratings.length, startDays, paramsPtr, params.length, out, modelFlags
         );
         before = scored === 0 ? new Float32Array(wasm.memory.buffer, out, 1)[0] : Number.NaN;
       }
       return {
-        weights: result.slice(0, PARAM_COUNT),
+        weights: result.slice(0, count),
         beforeLogLoss: Number.isNaN(before) ? undefined : before,
-        afterLogLoss: Number.isNaN(result[23]) ? undefined : result[23],
+        afterLogLoss: Number.isNaN(after) ? undefined : after,
       };
     } finally {
       report = null;
@@ -122,6 +135,7 @@ export async function createWasmTrainer(
   };
 
   return {
-    train: (histories, onProgress, baseline) => Promise.resolve().then(() => run(histories, onProgress, baseline)),
+    train: (histories, onProgress, baseline, model = "fsrs-6") =>
+      Promise.resolve().then(() => run(histories, onProgress, baseline, model)),
   };
 }

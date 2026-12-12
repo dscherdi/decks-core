@@ -11,7 +11,11 @@ import {
 } from "../algorithm/fsrs-optimizer";
 import { clampWeights } from "../algorithm/fsrs-bounds";
 import { FSRS_WEIGHTS_STANDARD } from "../algorithm/fsrs-weights";
+import { clampFsrs7Weights, FSRS7_DEFAULT_WEIGHTS, FSRS7_WEIGHT_COUNT } from "../algorithm/fsrs7";
 import { cardHistories, packHistories, type PackedHistories } from "../algorithm/fsrs-training-data";
+
+/** The model a training run fits. */
+export type WeightModel = "fsrs-6" | "fsrs-7";
 
 export interface TrainedWeights {
   weights: number[];
@@ -20,9 +24,14 @@ export interface TrainedWeights {
   afterLogLoss?: number;
 }
 
-/** Trains FSRS-6 weights from packed card histories, e.g. the reference optimiser compiled for the platform. */
+/** Trains FSRS-6 (default) or FSRS-7 weights from packed card histories, e.g. the reference optimiser compiled for the platform. */
 export interface WeightTrainer {
-  train(histories: PackedHistories, onProgress?: (fraction: number) => void, baseline?: number[]): Promise<TrainedWeights>;
+  train(
+    histories: PackedHistories,
+    onProgress?: (fraction: number) => void,
+    baseline?: number[],
+    model?: WeightModel
+  ): Promise<TrainedWeights>;
 }
 
 /**
@@ -45,15 +54,22 @@ export class FsrsOptimizationService {
 
   async run(
     onProgress?: (p: TrainingProgress) => void,
-    options?: Partial<TrainingOptions>
+    options?: Partial<TrainingOptions>,
+    model: WeightModel = "fsrs-6"
   ): Promise<TrainingResult> {
+    if (model === "fsrs-7" && !this.trainer) {
+      throw new Error("FSRS-7 training needs the compiled trainer; the built-in optimiser fits FSRS-6 only");
+    }
+    if (model === "fsrs-7" && options?.initial && options.initial.length !== FSRS7_WEIGHT_COUNT) {
+      throw new Error(`initial must have ${FSRS7_WEIGHT_COUNT} weights, got ${options.initial.length}`);
+    }
     this.logger?.debug?.("FsrsOptimizationService.run: loading review logs");
     const logs = await this.db.getReviewLogsForTraining();
     this.logger?.debug?.(
       `FsrsOptimizationService.run: ${logs.length} review logs loaded`
     );
 
-    if (this.trainer) return this.runTrainer(this.trainer, logs, onProgress, options);
+    if (this.trainer) return this.runTrainer(this.trainer, logs, onProgress, options, model);
 
     // Step count scales with data size (matches fsrs-optimizer's
     // n_epoch=5, batch_size=512), but floored at 100 so lightweight users
@@ -69,17 +85,19 @@ export class FsrsOptimizationService {
     });
   }
 
-  /** The injected trainer fits the weights; both sets are scored here the same way as the built-in optimiser. */
+  /** The injected trainer fits the weights; FSRS-6 losses it leaves out are scored as the built-in optimiser scores them. */
   private async runTrainer(
     trainer: WeightTrainer,
     logs: Awaited<ReturnType<IDatabaseService["getReviewLogsForTraining"]>>,
-    onProgress?: (p: TrainingProgress) => void,
-    options?: Partial<TrainingOptions>
+    onProgress: ((p: TrainingProgress) => void) | undefined,
+    options: Partial<TrainingOptions> | undefined,
+    model: WeightModel
   ): Promise<TrainingResult> {
     const start = Date.now();
+    const fsrs7 = model === "fsrs-7";
     const minReviews = options?.minReviews ?? DEFAULT_TRAINING_OPTIONS.minReviews;
-    const histories = cardHistories(logs, { nextDayStartsAt: this.nextDayStartsAt });
-    const initial = options?.initial ?? [...FSRS_WEIGHTS_STANDARD];
+    const histories = cardHistories(logs, fsrs7 ? { exact: true } : { nextDayStartsAt: this.nextDayStartsAt });
+    const initial = options?.initial ?? [...(fsrs7 ? FSRS7_DEFAULT_WEIGHTS : FSRS_WEIGHTS_STANDARD)];
     const base = {
       reviewsTrained: logs.length,
       cardsTrained: new Set(histories.map((history) => history.cardId)).size,
@@ -100,8 +118,19 @@ export class FsrsOptimizationService {
     const trained = await trainer.train(
       packHistories(histories),
       (fraction) => onProgress?.({ step: Math.round(Math.min(Math.max(fraction, 0), 1) * total), totalSteps: total }),
-      options?.initial
+      options?.initial,
+      model
     );
+    if (fsrs7) {
+      return {
+        ...base,
+        ok: true,
+        weights: clampFsrs7Weights(trained.weights),
+        beforeLogLoss: trained.beforeLogLoss ?? Number.NaN,
+        afterLogLoss: trained.afterLogLoss ?? Number.NaN,
+        durationMs: Date.now() - start,
+      };
+    }
     const weights = clampWeights(trained.weights.slice());
     return {
       ...base,

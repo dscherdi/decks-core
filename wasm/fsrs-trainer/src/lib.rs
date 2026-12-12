@@ -1,18 +1,20 @@
-//! Trains FSRS-6 parameters with the `fsrs` crate (BSD-3-Clause) inside a single-threaded WebAssembly module.
+//! Trains FSRS-6 or FSRS-7 parameters with the `fsrs` crate (BSD-3-Clause) inside a single-threaded WebAssembly module.
 //! Input is one review history per card as flat arrays, as decks-core's `packHistories` writes them.
 
 use fsrs::{
-    CardPrefix, CardPrefixes, CardReviews, ComputeParametersInput, ComputeParametersVersion, FSRS,
-    FSRS6_DEFAULT_PARAMETERS, FSRSError, FSRSReview, ItemProgress, TrainingConfig,
+    CardPrefix, CardPrefixes, CardReviews, ComputeParametersInput, ComputeParametersVersion, DEFAULT_PARAMETERS,
+    FSRS, FSRS6_DEFAULT_PARAMETERS, FSRSError, FSRSReview, ItemProgress, TrainingConfig,
     compute_parameters_from_card_prefixes,
 };
 
-const PARAM_COUNT: usize = 21;
-/// Output slots: 21 parameters, then log loss and RMSE(bins) with the defaults and with the trained ones.
-const TRAIN_OUT_LEN: usize = PARAM_COUNT + 4;
+const FSRS6_PARAM_COUNT: usize = 21;
+const FSRS7_PARAM_COUNT: usize = 34;
+/// Metric slots after the parameters: log loss and RMSE(bins) with the defaults, then with the trained ones.
+const METRIC_COUNT: usize = 4;
 
 const FLAG_EVALUATE: u32 = 1;
 const FLAG_NO_SHORT_TERM: u32 = 2;
+const FLAG_FSRS7: u32 = 4;
 
 const STATUS_OK: i32 = 0;
 const STATUS_MALFORMED_INPUT: i32 = 1;
@@ -62,14 +64,53 @@ mod host {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Model {
+    Fsrs6,
+    Fsrs7,
+}
+
+impl Model {
+    fn of(flags: u32) -> Self {
+        if flags & FLAG_FSRS7 != 0 { Model::Fsrs7 } else { Model::Fsrs6 }
+    }
+
+    fn param_count(self) -> usize {
+        match self {
+            Model::Fsrs6 => FSRS6_PARAM_COUNT,
+            Model::Fsrs7 => FSRS7_PARAM_COUNT,
+        }
+    }
+
+    fn defaults(self) -> &'static [f32] {
+        match self {
+            Model::Fsrs6 => &FSRS6_DEFAULT_PARAMETERS,
+            Model::Fsrs7 => &DEFAULT_PARAMETERS,
+        }
+    }
+
+    fn version(self) -> ComputeParametersVersion {
+        match self {
+            Model::Fsrs6 => ComputeParametersVersion::Fsrs6,
+            Model::Fsrs7 => ComputeParametersVersion::Fsrs7,
+        }
+    }
+}
+
 fn install_panic_hook() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| std::panic::set_hook(Box::new(|info| host::log(&format!("panic: {info}")))));
 }
 
-/// The crate's training input: one item per review after a card's first whose gap is a day or more, oldest first.
-/// FSRS-6 counts whole days, so gaps are rounded as the crate's trainer rounds them.
-fn card_prefixes(lengths: &[u32], ratings: &[u8], deltas: &[f32], start_days: Option<&[f64]>) -> Option<CardPrefixes> {
+/// The crate's training input, oldest first: FSRS-6 takes each review after a card's first whose gap rounds to a day or more,
+/// in whole days; FSRS-7 takes every review after the first, same-day ones too, with the gaps as given.
+fn card_prefixes(
+    lengths: &[u32],
+    ratings: &[u8],
+    deltas: &[f32],
+    start_days: Option<&[f64]>,
+    model: Model,
+) -> Option<CardPrefixes> {
     if ratings.len() != deltas.len() || start_days.is_some_and(|s| s.len() != lengths.len()) {
         return None;
     }
@@ -91,8 +132,11 @@ fn card_prefixes(lengths: &[u32], ratings: &[u8], deltas: &[f32], start_days: Op
                 return None;
             }
             time += delta_t as f64;
-            let delta_t = delta_t.round();
-            if i > 0 && delta_t >= 1.0 {
+            let delta_t = match model {
+                Model::Fsrs6 => delta_t.round(),
+                Model::Fsrs7 => delta_t,
+            };
+            if i > 0 && (matches!(model, Model::Fsrs7) || delta_t >= 1.0) {
                 keyed.push((time, CardPrefix { card_index: index as u32, len: i as u32 + 1 }));
             }
             reviews.push(FSRSReview { rating, delta_t });
@@ -127,17 +171,19 @@ fn evaluate(prefixes: &CardPrefixes, parameters: &[f32], phase: u32) -> Result<(
 }
 
 fn train(prefixes: &CardPrefixes, num_epochs: u32, learning_rate: f32, flags: u32, out: &mut [f32]) -> Result<(), FSRSError> {
+    let model = Model::of(flags);
+    let n = model.param_count();
     let evaluate_too = flags & FLAG_EVALUATE != 0;
     if evaluate_too {
-        (out[21], out[22]) = evaluate(prefixes, &FSRS6_DEFAULT_PARAMETERS, PHASE_EVALUATE_BEFORE)?;
+        (out[n], out[n + 1]) = evaluate(prefixes, model.defaults(), PHASE_EVALUATE_BEFORE)?;
     }
     let input = ComputeParametersInput {
         train_set: Vec::new(),
         card_ids: None,
         progress: None,
         enable_short_term: flags & FLAG_NO_SHORT_TERM == 0,
-        enable_sched_penalties: false,
-        model_version: ComputeParametersVersion::Fsrs6,
+        enable_sched_penalties: matches!(model, Model::Fsrs7),
+        model_version: model.version(),
         num_relearning_steps: None,
         training_config: Some(TrainingConfig {
             num_epochs: num_epochs as usize,
@@ -153,9 +199,12 @@ fn train(prefixes: &CardPrefixes, num_epochs: u32, learning_rate: f32, flags: u3
     if !host::progress(PHASE_TRAIN, total, total) {
         return Err(FSRSError::Interrupted);
     }
-    out[..PARAM_COUNT].copy_from_slice(&parameters);
+    if parameters.len() != n {
+        return Err(FSRSError::InvalidParameters);
+    }
+    out[..n].copy_from_slice(&parameters);
     if evaluate_too {
-        (out[23], out[24]) = evaluate(prefixes, &parameters, PHASE_EVALUATE_AFTER)?;
+        (out[n + 2], out[n + 3]) = evaluate(prefixes, &parameters, PHASE_EVALUATE_AFTER)?;
     }
     Ok(())
 }
@@ -191,6 +240,7 @@ unsafe fn histories(
     deltas: *const f32,
     review_count: usize,
     start_days: *const f64,
+    model: Model,
 ) -> Option<CardPrefixes> {
     unsafe {
         card_prefixes(
@@ -198,12 +248,13 @@ unsafe fn histories(
             std::slice::from_raw_parts(ratings, review_count),
             std::slice::from_raw_parts(deltas, review_count),
             (!start_days.is_null()).then(|| std::slice::from_raw_parts(start_days, history_count)),
+            model,
         )
     }
 }
 
-/// Trains FSRS-6 parameters; writes 25 floats to `out` (see `TRAIN_OUT_LEN`) and returns a status, 0 for success.
-/// # Safety: see `histories`; `out` must hold 25 floats.
+/// Trains FSRS-6 parameters, or FSRS-7 ones with `FLAG_FSRS7`; writes them and the 4 metrics to `out`; returns 0 for success.
+/// # Safety: see `histories`; `out` must hold 25 floats (FSRS-6) or 38 (FSRS-7).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fsrs_train_histories(
     lengths: *const u32,
@@ -218,9 +269,10 @@ pub unsafe extern "C" fn fsrs_train_histories(
     flags: u32,
 ) -> i32 {
     install_panic_hook();
-    let out = unsafe { std::slice::from_raw_parts_mut(out, TRAIN_OUT_LEN) };
+    let model = Model::of(flags);
+    let out = unsafe { std::slice::from_raw_parts_mut(out, model.param_count() + METRIC_COUNT) };
     out.fill(f32::NAN);
-    let Some(prefixes) = (unsafe { histories(lengths, history_count, ratings, deltas, review_count, start_days) }) else {
+    let Some(prefixes) = (unsafe { histories(lengths, history_count, ratings, deltas, review_count, start_days, model) }) else {
         return STATUS_MALFORMED_INPUT;
     };
     let total = prefixes.prefixes.len() as u32;
@@ -233,7 +285,7 @@ pub unsafe extern "C" fn fsrs_train_histories(
     }
 }
 
-/// Scores 17, 19 or 21 parameters (none: the defaults) on the histories; writes log loss and RMSE(bins) to `out`.
+/// Scores 17, 19 or 21 parameters, or 34 with `FLAG_FSRS7` (none: the defaults); writes log loss and RMSE(bins) to `out`.
 /// # Safety: see `histories`; `params` must hold `param_count` floats and `out` two.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fsrs_evaluate_histories(
@@ -246,13 +298,18 @@ pub unsafe extern "C" fn fsrs_evaluate_histories(
     params: *const f32,
     param_count: usize,
     out: *mut f32,
+    flags: u32,
 ) -> i32 {
     install_panic_hook();
     let out = unsafe { std::slice::from_raw_parts_mut(out, 2) };
     out.fill(f32::NAN);
+    let model = Model::of(flags);
+    if param_count != 0 && (param_count == FSRS7_PARAM_COUNT) != matches!(model, Model::Fsrs7) {
+        return status_of(FSRSError::InvalidParameters);
+    }
     let parameters: &[f32] =
-        if param_count == 0 { &FSRS6_DEFAULT_PARAMETERS } else { unsafe { std::slice::from_raw_parts(params, param_count) } };
-    let Some(prefixes) = (unsafe { histories(lengths, history_count, ratings, deltas, review_count, start_days) }) else {
+        if param_count == 0 { model.defaults() } else { unsafe { std::slice::from_raw_parts(params, param_count) } };
+    let Some(prefixes) = (unsafe { histories(lengths, history_count, ratings, deltas, review_count, start_days, model) }) else {
         return STATUS_MALFORMED_INPUT;
     };
     match evaluate(&prefixes, parameters, PHASE_EVALUATE_AFTER) {

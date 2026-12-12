@@ -52,6 +52,26 @@ describe("review history for weight training", () => {
     expect(cardHistories(logs, { nextDayStartsAt: 4 })[0].reviews.map((r) => r.deltaDays)).toEqual([0, 1, 0, 0]);
   });
 
+  it("measures exact fractional gaps in exact mode, keeping same-day reviews and ignoring the rollover", () => {
+    const local = (day: number, hour: number, minute = 0): string => new Date(2026, 0, 1 + day, hour, minute).toISOString();
+    const logs: TrainingLog[] = [
+      { flashcardId: "a", reviewedAt: local(0, 22), rating: 1, oldState: "new" },
+      { flashcardId: "a", reviewedAt: local(0, 22, 10), rating: 3, oldState: "learning" },
+      { flashcardId: "a", reviewedAt: local(1, 7), rating: 3, oldState: "review" },
+      { flashcardId: "a", reviewedAt: local(1, 23), rating: 3, oldState: "review" },
+      { flashcardId: "a", reviewedAt: local(4, 11), rating: 2, oldState: "new" },
+      { flashcardId: "a", reviewedAt: local(4, 11, 30), rating: 3, oldState: "learning" },
+    ];
+    const histories = cardHistories(logs, { exact: true, nextDayStartsAt: 4 });
+    expect(histories.map((h) => h.startDay)).toEqual([Date.parse(local(0, 22)) / 86_400_000, Date.parse(local(4, 11)) / 86_400_000]);
+    const gaps = histories.map((h) => h.reviews.map((r) => r.deltaDays));
+    expect(gaps).toHaveLength(2);
+    [[0, 10 / 1440, 530 / 1440, 16 / 24], [0, 30 / 1440]].forEach((expected, i) =>
+      expected.forEach((gap, j) => expect(gaps[i][j]).toBeCloseTo(gap, 12))
+    );
+    expect(cardHistories(logs, { exact: true })).toEqual(histories);
+  });
+
   it("packs histories into flat arrays", () => {
     const packed = packHistories([
       { cardId: "a", startDay: 20000.5, reviews: [{ rating: 3, deltaDays: 0 }, { rating: 1, deltaDays: 4.5 }] },
