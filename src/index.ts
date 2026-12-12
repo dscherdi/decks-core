@@ -85,8 +85,21 @@ export {
 export type { BadgeParts, DeckLookup } from "./services/FilterBadgeFormatter";
 export { Scheduler } from "./services/Scheduler";
 export type { SchedulerOptions, SchedulingPreview, SessionProgress, NewSession, ClozeStep } from "./services/Scheduler";
-export { StatisticsService, knowledgePoints } from "./services/StatisticsService";
+export {
+  StatisticsService,
+  knowledgePoints,
+  predictionFallsShort,
+  predictionModelOf,
+  PREDICTION_BANDS,
+  PREDICTION_CHECK_MIN_REVIEWS,
+  PREDICTION_SHORT_POINTS,
+  RECALL_BANDS,
+} from "./services/StatisticsService";
 export type {
+  PredictionBand,
+  PredictionCheck,
+  PredictionModel,
+  RecallToday,
   TimeframeStats,
   FutureDueData,
   BacklogForecastData,

@@ -16,10 +16,9 @@ import {
   isCardMature,
 } from "../database/types";
 import type { DecksSettings } from "../settings";
-import { FSRS, intervalStudyDays, reviewStateOf } from "../algorithm/fsrs";
+import { FSRS, reviewStateOf } from "../algorithm/fsrs";
 import {
   DEFAULT_FSRS_PARAMETERS,
-  FSRS7_SET_VERSION,
   getMaxIntervalDaysForProfile,
   getMinMinutesForProfile,
   usableTrainedWeights,
@@ -52,8 +51,9 @@ import {
   type SimulatedDay,
   type SimulationCard,
 } from "./study-simulation";
-import { validateFsrs7Weights, type Fsrs7MemoryState } from "../algorithm/fsrs7";
-import { fsrs7FromS90, fsrs7MemoryFromHistory, type MemoryReview } from "../algorithm/fsrs7-memory";
+import { fsrs7Recall, type Fsrs7MemoryState } from "../algorithm/fsrs7";
+import { activeModelSets, deckModel, type ActiveModelSets, type DeckModel } from "../algorithm/deck-model";
+import { fsrs7FromS90, fsrs7MemoryFromHistory, type Fsrs7Memory, type MemoryReview } from "../algorithm/fsrs7-memory";
 import { allMemoryReviews } from "./memory-history";
 import { isReverseCardId } from "./ReverseCards";
 import { localDayKeySQL, localDayOfKey } from "../utils/local-days";
@@ -408,6 +408,115 @@ export interface PeriodSummary {
   /** The decks' desired retention in percent, weighted by their studied cards; null with none studied. */
   target: number | null;
 }
+
+/** Where the recall bands start, lowest first: under 50%, 50–70%, 70–85%, 85–95%, 95% and up. */
+export const RECALL_BANDS: readonly number[] = [0.5, 0.7, 0.85, 0.95];
+
+/** The studied cards of a scope and their chance of recall now. */
+export interface RecallToday {
+  /** Cards neither new nor suspended that have a memory to read. */
+  cards: number;
+  /** The sum of their recall chances: how many they would recall now. */
+  expected: number;
+  /** Cards in each of RECALL_BANDS, lowest first. */
+  bands: number[];
+}
+
+/** Where the prediction bands start, lowest first: under 70%, 70–80%, 80–90%, 90–95%, 95% and up. */
+export const PREDICTION_BANDS: readonly number[] = [0.7, 0.8, 0.9, 0.95];
+/** Fewer reviews than this say too little about the predictions. */
+export const PREDICTION_CHECK_MIN_REVIEWS = 20;
+/** Remembered more than this many points below the expected share reads as falling short of it. */
+export const PREDICTION_SHORT_POINTS = 5;
+
+/** Whether the share remembered falls short of the expected one, both rounded to whole points. */
+export function predictionFallsShort(check: Pick<PredictionCheck, "expected" | "actual">): boolean {
+  return Math.round(check.expected * 100) - Math.round(check.actual * 100) > PREDICTION_SHORT_POINTS;
+}
+
+export interface PredictionBand {
+  reviews: number;
+  remembered: number;
+}
+
+/** The memory model a review log names in its weights version. */
+export interface PredictionModel {
+  fsrs: 6 | 7;
+  trained: boolean;
+}
+
+/** Recall chances logged at reviews a day or more apart, against what was remembered. */
+export interface PredictionCheck {
+  reviews: number;
+  /** Mean logged recall chance, 0 to 1. */
+  expected: number;
+  /** Share answered Hard, Good or Easy, 0 to 1. */
+  actual: number;
+  /** Reviews in each of PREDICTION_BANDS, lowest first. */
+  bands: PredictionBand[];
+  /** Mean log loss of the logged chances; null without reviews. */
+  logLoss: number | null;
+  /** The model behind every review, or null when several or an unknown one made them. */
+  model: PredictionModel | null;
+}
+
+/** The model a weights version such as "TRAINED-v7" or "STANDARD-v6" names; null for any other. */
+export function predictionModelOf(version: string): PredictionModel | null {
+  const match = /^([A-Z]+)-v([67])$/.exec(version);
+  return match ? { fsrs: match[2] === "7" ? 7 : 6, trained: match[1] === "TRAINED" } : null;
+}
+
+/** The band `value` falls in, as an index into the bands `starts` begins. */
+function bandOf(value: number, starts: readonly number[]): number {
+  let band = 0;
+  while (band < starts.length && value >= starts[band]) band++;
+  return band;
+}
+
+function bandSql(column: string, starts: readonly number[]): string {
+  return `CASE ${starts.map((start, i) => `WHEN ${column} < ${start} THEN ${i}`).join(" ")} ELSE ${starts.length} END`;
+}
+
+/** Logged chances this close to 0 or 1 are scored as if they were this close. */
+const LOG_LOSS_CLAMP = 1e-4;
+
+interface PredictionRow {
+  band: number;
+  version: string;
+  chance: number;
+  reviews: number;
+  remembered: number;
+  predicted: number;
+}
+
+/** A studied card as the memory models read it. */
+interface MemoryCardRow {
+  id: string;
+  deck_id: string;
+  stability: number;
+  difficulty: number;
+  last_reviewed: string | null;
+}
+
+/** A card's FSRS-7 memory: replayed from its history, else seeded from its stored state; null with neither. */
+function fsrs7MemoryOfRow(row: Omit<MemoryCardRow, "deck_id">, history: readonly MemoryReview[], weights: number[]): Fsrs7Memory | null {
+  const last = row.last_reviewed ? new Date(row.last_reviewed).getTime() : NaN;
+  return (
+    fsrs7MemoryFromHistory(history, weights) ??
+    (row.stability > 0 && Number.isFinite(last)
+      ? { state: fsrs7FromS90(row.stability, row.difficulty, weights), lastReviewedAt: last }
+      : null)
+  );
+}
+
+/** Each deck's memory model as the scheduler picks it; weight sets and histories are read once, when first needed. */
+interface DeckModels {
+  of(profile: Pick<DeckProfile, "fsrs">): Promise<DeckModel>;
+  histories(): Promise<Map<string, MemoryReview[]>>;
+}
+
+/** Cards between two yields while recall is computed card by card. */
+const RECALL_YIELD_EVERY = 2_000;
 
 /** Cards already late, then review cards coming due on each study day from today. */
 export interface DueForecast {
@@ -1879,74 +1988,6 @@ export class StatisticsService {
   }
 
   /**
-   * Get retrievability distribution - database aggregation
-   */
-  async getRetrievabilityDistribution(
-    scope: StatisticsScope = []
-  ): Promise<Map<string, number>> {
-    const scoped = await this.scopeOf(scope);
-    let sql: string;
-    let params: SqlJsValue[];
-
-    if (scoped.all) {
-      sql = `
-        SELECT
-          CASE
-            WHEN retrievability < 0.1 THEN '0-10%'
-            WHEN retrievability < 0.2 THEN '10-20%'
-            WHEN retrievability < 0.3 THEN '20-30%'
-            WHEN retrievability < 0.4 THEN '30-40%'
-            WHEN retrievability < 0.5 THEN '40-50%'
-            WHEN retrievability < 0.6 THEN '50-60%'
-            WHEN retrievability < 0.7 THEN '60-70%'
-            WHEN retrievability < 0.8 THEN '70-80%'
-            WHEN retrievability < 0.9 THEN '80-90%'
-            ELSE '90-100%'
-          END as bucket,
-          COUNT(*) as count
-        FROM review_logs
-        WHERE retrievability IS NOT NULL AND retrievability >= 0
-        GROUP BY bucket
-      `;
-      params = [];
-    } else {
-      const logs = await this.logsOf(scoped);
-      sql = `
-        SELECT
-          CASE
-            WHEN rl.retrievability < 0.1 THEN '0-10%'
-            WHEN rl.retrievability < 0.2 THEN '10-20%'
-            WHEN rl.retrievability < 0.3 THEN '20-30%'
-            WHEN rl.retrievability < 0.4 THEN '30-40%'
-            WHEN rl.retrievability < 0.5 THEN '40-50%'
-            WHEN rl.retrievability < 0.6 THEN '50-60%'
-            WHEN rl.retrievability < 0.7 THEN '60-70%'
-            WHEN rl.retrievability < 0.8 THEN '70-80%'
-            WHEN rl.retrievability < 0.9 THEN '80-90%'
-            ELSE '90-100%'
-          END as bucket,
-          COUNT(*) as count
-        FROM ${logs.from}
-        WHERE ${logs.inDecks}
-          AND rl.retrievability IS NOT NULL AND rl.retrievability >= 0
-        GROUP BY bucket
-      `;
-      params = [...scoped.params];
-    }
-
-    const results = await this.db.querySql(sql, params);
-    const distribution = new Map<string, number>();
-
-    results.forEach((row: SqlJsValue[]) => {
-      const bucket = row[0] as string;
-      const count = row[1] as number;
-      distribution.set(bucket, count);
-    });
-
-    return distribution;
-  }
-
-  /**
    * Get true retention statistics - database aggregation
    */
   async getTrueRetentionStats(scope: StatisticsScope = []): Promise<TrueRetentionStats> {
@@ -1999,6 +2040,106 @@ export class StatisticsService {
     const params = [...(range.start ? [range.start.toISOString()] : []), range.end.toISOString(), ...scoped.params];
     const [row] = await this.db.querySql<PeriodPassRow>(sql, params, { asObject: true });
     return { retention: retentionOf(row), learned: row?.learned ?? 0, target };
+  }
+
+  /** Each studied card's chance of recall at `now`, on the model its deck schedules with. */
+  async getRecallToday(scope: StatisticsScope, now: Date = new Date()): Promise<RecallToday> {
+    const scoped = await this.scopeOf(scope);
+    const rows = await this.db.querySql<MemoryCardRow>(
+      `SELECT id, deck_id, stability, difficulty, last_reviewed FROM flashcards
+      WHERE state != 'new' AND suspended_at IS NULL AND ${scoped.on("")}`,
+      scoped.params,
+      { asObject: true }
+    );
+    const out: RecallToday = { cards: 0, expected: 0, bands: new Array<number>(RECALL_BANDS.length + 1).fill(0) };
+    const byDeck = new Map<string, MemoryCardRow[]>();
+    for (const row of rows) {
+      const deck = byDeck.get(row.deck_id);
+      if (deck) deck.push(row);
+      else byDeck.set(row.deck_id, [row]);
+    }
+    const profiles = new Map((await this.db.getAllDecksWithProfiles()).map((deck) => [deck.id, deck.profile]));
+    const models = this.deckModels();
+    const at = now.getTime();
+    const add = (recall: number) => {
+      out.cards++;
+      out.expected += recall;
+      out.bands[bandOf(recall, RECALL_BANDS)]++;
+    };
+    let counted = 0;
+    for (const [deckId, deckRows] of byDeck) {
+      const profile = profiles.get(deckId) ?? DEFAULT_DECK_PROFILE;
+      const { model, weights } = await models.of(profile);
+      const histories = model === "fsrs-7" ? await models.histories() : null;
+      const fsrs6 = model === "fsrs-6" ? this.trainedFsrs6(profile, weights) : null;
+      for (const row of deckRows) {
+        if (++counted % RECALL_YIELD_EVERY === 0) await yieldToUI();
+        if (histories) {
+          const memory = fsrs7MemoryOfRow(row, histories.get(row.id) ?? [], weights);
+          if (memory) add(fsrs7Recall(memory.state, Math.max(0, (at - memory.lastReviewedAt) / DAY_MS), weights));
+        } else if (fsrs6) {
+          const last = row.last_reviewed ? new Date(row.last_reviewed).getTime() : NaN;
+          if (row.stability > 0 && Number.isFinite(last)) add(fsrs6.forgettingCurve(Math.max(0, (at - last) / DAY_MS), row.stability));
+        }
+      }
+    }
+    return out;
+  }
+
+  /**
+   * The recall chance logged at each review a day or more after the card's last, against whether it was remembered;
+   * no start reaches back to the first review. Imported history is left out: it logs the deck's target, not a prediction.
+   */
+  async getPredictionCheck(scope: StatisticsScope, range: { start: Date | null; end: Date }): Promise<PredictionCheck> {
+    const scoped = await this.scopeOf(scope);
+    const logs = scoped.all ? null : await this.logsOf(scoped);
+    const where = [
+      range.start ? "rl.reviewed_at >= ?" : "",
+      "rl.reviewed_at <= ?",
+      "rl.old_state = 'review' AND rl.elapsed_days >= 1",
+      "rl.retrievability > 0 AND rl.retrievability <= 1",
+      "rl.id NOT GLOB 'log_anki_*' AND rl.id NOT GLOB 'log_migrate_*'",
+      logs ? logs.inDecks : "",
+    ];
+    // Chances rounded to 4 places for the log loss keep the rows few; the bands read them unrounded.
+    const rows = await this.db.querySql<PredictionRow>(
+      `SELECT ${bandSql("rl.retrievability", PREDICTION_BANDS)} AS band, rl.fsrs_weights_version AS version,
+        ROUND(rl.retrievability, 4) AS chance, COUNT(*) AS reviews,
+        SUM(CASE WHEN rl.rating > 1 THEN 1 ELSE 0 END) AS remembered, SUM(rl.retrievability) AS predicted
+      FROM ${logs ? logs.from : "review_logs rl"} WHERE ${where.filter((part) => part !== "").join(" AND ")}
+      GROUP BY band, version, chance`,
+      [...(range.start ? [range.start.toISOString()] : []), range.end.toISOString(), ...scoped.params],
+      { asObject: true }
+    );
+    const bands: PredictionBand[] = Array.from({ length: PREDICTION_BANDS.length + 1 }, () => ({ reviews: 0, remembered: 0 }));
+    const versions = new Set<string>();
+    let reviews = 0;
+    let remembered = 0;
+    let predicted = 0;
+    let loss = 0;
+    for (const row of rows) {
+      const band = bands[row.band];
+      if (!band) continue;
+      band.reviews += row.reviews;
+      band.remembered += row.remembered;
+      reviews += row.reviews;
+      remembered += row.remembered;
+      predicted += row.predicted;
+      versions.add(row.version);
+      const chance = Math.min(Math.max(row.chance, LOG_LOSS_CLAMP), 1 - LOG_LOSS_CLAMP);
+      loss -= row.remembered * Math.log(chance) + (row.reviews - row.remembered) * Math.log(1 - chance);
+    }
+    const models = [...versions].map(predictionModelOf);
+    const [model] = models;
+    const shared = model && models.every((m) => m?.fsrs === model.fsrs && m.trained === model.trained) ? model : null;
+    return {
+      reviews,
+      expected: reviews > 0 ? predicted / reviews : 0,
+      actual: reviews > 0 ? remembered / reviews : 0,
+      bands,
+      logLoss: reviews > 0 ? loss / reviews : null,
+      model: shared,
+    };
   }
 
   /** Review-state cards per deck. */
@@ -2494,17 +2635,12 @@ export class StatisticsService {
           return { state: reviewStateOf(row), lastReview: (last - start) / 86400000, dueDay: dueDayOf(row) };
         })
         .filter((card) => card.state.stability > 0);
-    let histories: Promise<Map<string, MemoryReview[]>> | undefined;
+    const models = this.deckModels();
     const fsrs7Cards = async (deckRows: SimulationCardRow[], weights: number[]): Promise<SimulationCard<Fsrs7MemoryState>[]> => {
-      const byCard = await (histories ??= allMemoryReviews(this.db));
+      const byCard = await models.histories();
       const cards: SimulationCard<Fsrs7MemoryState>[] = [];
       for (const row of deckRows) {
-        const last = row.last_reviewed ? new Date(row.last_reviewed).getTime() : NaN;
-        const memory =
-          fsrs7MemoryFromHistory(byCard.get(row.id) ?? [], weights) ??
-          (row.stability > 0 && Number.isFinite(last)
-            ? { state: fsrs7FromS90(row.stability, row.difficulty, weights), lastReviewedAt: last }
-            : null);
+        const memory = fsrs7MemoryOfRow(row, byCard.get(row.id) ?? [], weights);
         if (memory) cards.push({ state: memory.state, lastReview: (memory.lastReviewedAt - start) / 86400000, dueDay: dueDayOf(row) });
       }
       return cards;
@@ -2516,10 +2652,6 @@ export class StatisticsService {
       this.gradeSplit(scoped),
     ]);
     const studiedToday = new Map(studied.map((row) => [row.deckId, row]));
-    let trained: Promise<number[] | undefined> | undefined;
-    const trainedWeights = () => (trained ??= this.activeTrainedWeights());
-    let trained7: Promise<number[] | undefined> | undefined;
-    const fsrs7Weights = () => (trained7 ??= this.activeFsrs7Weights());
     const decks: AnySimulationDeck[] = [];
     for (const [deckId, deck] of byDeck) {
       const profile = (await this.db.getDeckWithProfile(deckId))?.profile ?? DEFAULT_DECK_PROFILE;
@@ -2532,8 +2664,8 @@ export class StatisticsService {
       const reviewLimit =
         profile.hasReviewCardsLimitEnabled && profile.reviewCardsPerDay > 0 ? profile.reviewCardsPerDay : Infinity;
       const limits = { newPerDay, reviewLimit, firstDayReviewLimit: Math.max(0, reviewLimit - (today?.reviewCount ?? 0)) };
-      const weights7 = profile.fsrs?.profile === "TRAINED" ? await fsrs7Weights() : undefined;
-      if (weights7) {
+      const { model, weights } = await models.of(profile);
+      if (model === "fsrs-7") {
         const config = profile.fsrs;
         const retention = validateRequestRetention(config.requestRetention)
           ? config.requestRetention
@@ -2541,17 +2673,17 @@ export class StatisticsService {
         decks.push({
           ...limits,
           model: fsrs7SimulationModel(
-            weights7,
+            weights,
             retention,
             getMinMinutesForProfile(config.profile),
             getMaxIntervalDaysForProfile(config.profile)
           ),
-          cards: await fsrs7Cards(deck.rows, weights7),
+          cards: await fsrs7Cards(deck.rows, weights),
         });
       } else {
         decks.push({
           ...limits,
-          model: fsrs6SimulationModel(await this.schedulerFsrs(profile, rollover, trainedWeights)),
+          model: fsrs6SimulationModel(this.trainedFsrs6(profile, weights)),
           cards: fsrs6Cards(deck.rows),
         });
       }
@@ -2630,15 +2762,30 @@ export class StatisticsService {
     });
   }
 
+  private deckModels(): DeckModels {
+    let sets: Promise<ActiveModelSets> | undefined;
+    let histories: Promise<Map<string, MemoryReview[]>> | undefined;
+    return {
+      of: async (profile) =>
+        deckModel((profile.fsrs ?? DEFAULT_DECK_PROFILE.fsrs).profile, await (sets ??= activeModelSets(this.db))),
+      histories: () => (histories ??= allMemoryReviews(this.db)),
+    };
+  }
+
+  /** FSRS-6 with a deck's trained weights, for a deck that still schedules with them. */
+  private trainedFsrs6(profile: Pick<DeckProfile, "fsrs">, weights: number[]): FSRS {
+    const retention = profile.fsrs?.requestRetention;
+    return new FSRS({
+      requestRetention: retention !== undefined && validateRequestRetention(retention) ? retention : DEFAULT_FSRS_PARAMETERS.requestRetention,
+      profile: "TRAINED",
+      weights,
+      nextDayStartsAt: this.settings.review.nextDayStartsAt,
+    });
+  }
+
   /** The trained weight set the TRAINED profile uses, if there is a usable one. */
   private async activeTrainedWeights(): Promise<number[] | undefined> {
     return usableTrainedWeights(await this.db.getActiveTrainedWeightSet());
-  }
-
-  /** The FSRS-7 weights TRAINED decks schedule with, when an FSRS-7 set is active. */
-  private async activeFsrs7Weights(): Promise<number[] | undefined> {
-    const set = await this.db.getActiveTrainedWeightSet(FSRS7_SET_VERSION);
-    return set && validateFsrs7Weights(set.weights) ? set.weights : undefined;
   }
 
   /** A deck's daily review capacity: its review limit, else its average over the `windowDays` before `start`. */
