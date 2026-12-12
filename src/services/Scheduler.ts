@@ -21,11 +21,15 @@ import type {
 } from "../database/DatabaseService.interface";
 import { FSRS, type RatingLabel, type SchedulingCard } from "../algorithm/fsrs";
 import {
+  FSRS7_SET_VERSION,
   getMinMinutesForProfile,
   getMaxIntervalDaysForProfile,
   usableTrainedWeights,
   type FSRSProfile,
 } from "../algorithm/fsrs-weights";
+import { validateFsrs7Weights } from "../algorithm/fsrs7";
+import { fsrs7FromS90, fsrs7MemoryFromHistory, fsrs7Review, type Fsrs7Memory } from "../algorithm/fsrs7-memory";
+import { cardMemoryReviews } from "./memory-history";
 import { parseSteps } from "../utils/step-parser";
 import { addCalendarDays, studyDayStart } from "../utils/date-utils";
 import { yieldToUI } from "../utils/ui";
@@ -99,6 +103,8 @@ export interface NewSession {
 export class Scheduler {
   private db: IDatabaseService;
   private fsrs: FSRS;
+  /** The FSRS-7 set the deck last configured schedules with; null when it uses FSRS-6. */
+  private fsrs7: { setId: string; weights: number[] } | null = null;
   private currentSessionId: string | null = null;
   /** Cards buried or suspended in each session before being graded; they leave its goal. */
   private setAsideInSession = new Map<string, number>();
@@ -427,8 +433,12 @@ export class Scheduler {
     const preview: Partial<SchedulingPreview> = {};
     const now = new Date();
 
+    const fsrs7 = this.fsrs7;
+    const memory = fsrs7 ? await this.fsrs7MemoryOf(card, fsrs7.weights) : null;
     for (const rating of ratings) {
-      const fsrsResult = this.fsrs.updateCard(card, rating, now);
+      const fsrsResult = fsrs7
+        ? this.fsrs7Update(card, rating, now, memory, fsrs7.weights, deck).card
+        : this.fsrs.updateCard(card, rating, now);
       const updatedCard = this.applyStepOverride(card, rating, deck, fsrsResult, now);
       preview[rating] = {
         dueDate: updatedCard.dueDate,
@@ -513,20 +523,23 @@ export class Scheduler {
       `Found card: ${card.front.substring(0, 50)}... in deck: ${deck.name}`
     );
     const activeWeightSetId = await this.updateFSRSForDeck(deck);
+    const fsrs7 = this.fsrs7;
 
     // Calculate new card state
     const oldCard = { ...card };
-    const updatedCard = this.applyStepOverride(
-      card,
-      rating,
-      deck,
-      this.fsrs.updateCard(card, rating),
-      now
-    );
-
-    // Calculate review metrics
     const elapsedDays = this.getElapsedDays(card, now);
-    const retrievability = this.calculateRetrievability(card, elapsedDays);
+    let scheduled: Flashcard;
+    let retrievability: number;
+    if (fsrs7) {
+      const memory = await this.fsrs7MemoryOf(card, fsrs7.weights);
+      const review = this.fsrs7Update(card, rating, now, memory, fsrs7.weights, deck);
+      scheduled = review.card;
+      retrievability = review.recall;
+    } else {
+      scheduled = this.fsrs.updateCard(card, rating, now);
+      retrievability = this.calculateRetrievability(card, elapsedDays);
+    }
+    const updatedCard = this.applyStepOverride(card, rating, deck, scheduled, now);
 
     // Check if this is the first time reviewing this card in the session
     let isFirstReviewInSession = false;
@@ -597,7 +610,7 @@ export class Scheduler {
         deck.profile.fsrs.profile
       ),
       minMinutes: getMinMinutesForProfile(deck.profile.fsrs.profile),
-      fsrsWeightsVersion: this.getWeightsHash(deck.profile.fsrs.profile),
+      fsrsWeightsVersion: this.getWeightsHash(deck.profile.fsrs.profile, fsrs7 !== null),
       schedulerVersion: "1.0",
 
       // Trained weight set used (TRAINED profile only)
@@ -941,11 +954,16 @@ export class Scheduler {
   private async updateFSRSForDeck(deck: DeckWithProfile): Promise<string | null> {
     let weights: number[] | undefined;
     let weightSetId: string | null = null;
+    this.fsrs7 = null;
     if (deck.profile.fsrs.profile === "TRAINED") {
       const active = await this.db.getActiveTrainedWeightSet();
       // A set this build cannot schedule with falls back to the standard weights.
       weights = usableTrainedWeights(active);
       if (active && weights) weightSetId = active.id;
+      const active7 = await this.db.getActiveTrainedWeightSet(FSRS7_SET_VERSION);
+      if (active7 && validateFsrs7Weights(active7.weights)) {
+        this.fsrs7 = { setId: active7.id, weights: active7.weights };
+      }
     }
     this.fsrs.updateParameters({
       requestRetention: deck.profile.fsrs.requestRetention,
@@ -953,7 +971,50 @@ export class Scheduler {
       weights,
       nextDayStartsAt: this.settings.review.nextDayStartsAt,
     });
-    return weightSetId;
+    return this.fsrs7?.setId ?? weightSetId;
+  }
+
+  /** A card's FSRS-7 memory before a review: replayed from its history, else seeded from its stored state. */
+  private async fsrs7MemoryOf(card: Flashcard, weights: number[]): Promise<Fsrs7Memory | null> {
+    if (card.state === "new") return null;
+    const replayed = fsrs7MemoryFromHistory(await cardMemoryReviews(this.db, card.id), weights);
+    if (replayed) return replayed;
+    const lastReviewed = card.lastReviewed ? Date.parse(card.lastReviewed) : Number.NaN;
+    if (!(card.stability > 0) || !Number.isFinite(lastReviewed)) return null;
+    return { state: fsrs7FromS90(card.stability, card.difficulty, weights), lastReviewedAt: lastReviewed };
+  }
+
+  /** The card after an FSRS-7 review; its stability holds S90, as FSRS-6 stability means. */
+  private fsrs7Update(
+    card: Flashcard,
+    rating: RatingLabel,
+    now: Date,
+    memory: Fsrs7Memory | null,
+    weights: number[],
+    deck: DeckWithProfile
+  ): { card: Flashcard; recall: number } {
+    const ratingNum = this.ratingToNumber(rating) as 1 | 2 | 3 | 4;
+    const outcome = fsrs7Review(memory, ratingNum, now.getTime(), deck.profile.fsrs.requestRetention, weights);
+    const minMinutes = getMinMinutesForProfile(deck.profile.fsrs.profile);
+    const maxMinutes = getMaxIntervalDaysForProfile(deck.profile.fsrs.profile) * 1440;
+    const raw = outcome.intervalDays * 1440;
+    const interval = Number.isFinite(raw) ? Math.min(Math.max(raw, minMinutes), maxMinutes) : minMinutes;
+    const isNew = card.state === "new";
+    return {
+      card: {
+        ...card,
+        state: "review",
+        dueDate: this.fsrs.dueAfter(now, interval).toISOString(),
+        interval,
+        difficulty: outcome.state.difficulty,
+        repetitions: isNew ? 1 : (card.repetitions || 0) + 1,
+        stability: outcome.s90,
+        lapses: (isNew ? 0 : card.lapses || 0) + (ratingNum === 1 ? 1 : 0),
+        lastReviewed: now.toISOString(),
+        modified: now.toISOString(),
+      },
+      recall: outcome.recall,
+    };
   }
 
   private getElapsedDays(card: Flashcard, now: Date): number {
@@ -982,8 +1043,8 @@ export class Scheduler {
     return ratingMap[rating];
   }
 
-  private getWeightsHash(profile: FSRSProfile): string {
-    return `${profile}-v6`;
+  private getWeightsHash(profile: FSRSProfile, fsrs7: boolean): string {
+    return `${profile}-${fsrs7 ? "v7" : "v6"}`;
   }
 
   private async getDueCardCount(

@@ -101,6 +101,17 @@ export const FSRS6_WEIGHTS_VERSION = "fsrs-6";
 /** Weight sets this build can schedule with; a set trained for another model is passed over. */
 export const SUPPORTED_WEIGHTS_VERSIONS: readonly string[] = [FSRS6_WEIGHTS_VERSION];
 
+/** The FSRS-7 model's weight sets; kept in the same table, hidden from builds that read only FSRS-6. */
+export const FSRS7_SET_VERSION = "fsrs-7";
+
+/** `deleted_at` of a live set older builds must pass over: they only read rows whose `deleted_at` is null. */
+export const HIDDEN_LIVE_SET = "1970-01-01T00:00:00.000Z";
+
+/** The `deleted_at` a new set of `weightsVersion` is written with. */
+export function liveSetDeletedAt(weightsVersion: string): string | null {
+  return weightsVersion === FSRS6_WEIGHTS_VERSION ? null : HIDDEN_LIVE_SET;
+}
+
 /** A trained set's weights when this build can schedule with them, else undefined. */
 export function usableTrainedWeights(
   set: { weights: number[]; weightsVersion: string } | null | undefined

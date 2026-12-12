@@ -9,7 +9,7 @@ import {
   headingProfileName,
 } from "./types";
 import { getStudyDaySQL } from "../utils/date-utils";
-import { SUPPORTED_WEIGHTS_VERSIONS } from "../algorithm/fsrs-weights";
+import { HIDDEN_LIVE_SET, SUPPORTED_WEIGHTS_VERSIONS } from "../algorithm/fsrs-weights";
 
 import { CURRENT_SCHEMA_VERSION } from "./schema-version";
 
@@ -1633,7 +1633,7 @@ export const SQL_QUERIES = {
       id, weights, trained_at, reviews_trained, cards_trained,
       before_log_loss, after_log_loss, steps, duration_ms, weights_version,
       created, modified, deleted_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
 
   // Active set = newest live training run of a model this build schedules with.
@@ -1659,6 +1659,34 @@ export const SQL_QUERIES = {
 
   // Reset to defaults: soft-delete every live weight set. Same ISO timestamp for both ? params.
   CLEAR_WEIGHT_SETS: `UPDATE fsrs_weight_sets SET deleted_at = ?, modified = ? WHERE deleted_at IS NULL`,
+
+  // Live sets of a model older builds must not read: their deleted_at is HIDDEN_LIVE_SET. Param: weights_version.
+  GET_LIVE_HIDDEN_WEIGHT_SETS: `
+    SELECT id, weights, trained_at, reviews_trained, cards_trained,
+      before_log_loss, after_log_loss, steps, duration_ms, weights_version,
+      created, modified, deleted_at
+    FROM fsrs_weight_sets
+    WHERE weights_version = ? AND deleted_at = '${HIDDEN_LIVE_SET}'
+    ORDER BY trained_at DESC
+  `,
+
+  // Params: deleted_at, modified, weights_version.
+  CLEAR_HIDDEN_WEIGHT_SETS: `UPDATE fsrs_weight_sets SET deleted_at = ?, modified = ? WHERE weights_version = ? AND deleted_at = '${HIDDEN_LIVE_SET}'`,
+
+  // A card's review history for replaying its memory, oldest first. Param: flashcard_id.
+  GET_CARD_MEMORY_REVIEWS: `
+    SELECT flashcard_id, rating, reviewed_at, last_reviewed_at, old_state, old_stability, old_difficulty
+    FROM review_logs
+    WHERE flashcard_id = ?
+    ORDER BY reviewed_at ASC
+  `,
+
+  // Every card's review history, grouped by card and oldest first.
+  GET_ALL_MEMORY_REVIEWS: `
+    SELECT flashcard_id, rating, reviewed_at, last_reviewed_at, old_state, old_stability, old_difficulty
+    FROM review_logs
+    ORDER BY flashcard_id, reviewed_at ASC
+  `,
 
   COUNT_DECKS_USING_PROFILE: `
     SELECT COUNT(*) as count FROM decks WHERE profile_id = ?

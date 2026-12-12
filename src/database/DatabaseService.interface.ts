@@ -222,9 +222,11 @@ export interface IDatabaseService {
   saveTrainedWeightSet(
     input: Omit<FsrsWeightSet, "id" | "created" | "modified" | "deletedAt">
   ): Promise<string>;
-  getActiveTrainedWeightSet(): Promise<FsrsWeightSet | null>;
+  /** The newest live FSRS-6 set, or with a version older builds can't read (e.g. "fsrs-7"), that model's. */
+  getActiveTrainedWeightSet(weightsVersion?: string): Promise<FsrsWeightSet | null>;
   getAllTrainedWeightSets(): Promise<FsrsWeightSet[]>;
-  clearTrainedWeights(): Promise<void>;
+  /** Soft-deletes the live FSRS-6 sets, or with a version, that model's. */
+  clearTrainedWeights(weightsVersion?: string): Promise<void>;
 
   createReviewSession(session: Omit<ReviewSession, "id">): Promise<string>;
   getReviewSessionById(sessionId: string): Promise<ReviewSession | null>;
