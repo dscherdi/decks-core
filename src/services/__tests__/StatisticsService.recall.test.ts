@@ -252,12 +252,21 @@ describe("prediction check", () => {
     const service = serviceWith({});
     expect((await service.getPredictionCheck(["deck_a"], PERIOD)).model).toEqual({ fsrs: 7, trained: true });
 
-    addLog({ card: "c1", at: ago(3), rating: 3, version: "STANDARD-v6" });
+    addLog({ card: "c1", at: ago(3), rating: 3, version: "STANDARD-v7" });
     expect((await service.getPredictionCheck(["deck_a"], PERIOD)).model).toBeNull();
     expect((await service.getPredictionCheck(["deck_a"], { start: new Date(NOW.getTime() - 3.5 * DAY), end: NOW })).model).toEqual({
-      fsrs: 6,
+      fsrs: 7,
       trained: false,
     });
+  });
+
+  it("leaves out logs from builds before FSRS-7", async () => {
+    addLog({ card: "c1", at: ago(5), rating: 3, version: "TRAINED-v7" });
+    addLog({ card: "c1", at: ago(4), rating: 1, version: "STANDARD-v6" });
+    addLog({ card: "c1", at: ago(3), rating: 3, version: "1.0" });
+    const check = await serviceWith({}).getPredictionCheck(["deck_a"], PERIOD);
+    expect(check.reviews).toBe(1);
+    expect(check.model).toEqual({ fsrs: 7, trained: true });
   });
 
   it("reads models from weights versions, and nothing from an unknown one", () => {

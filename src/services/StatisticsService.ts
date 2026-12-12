@@ -2087,8 +2087,8 @@ export class StatisticsService {
   }
 
   /**
-   * The recall chance logged at each review a day or more after the card's last, against whether it was remembered;
-   * no start reaches back to the first review. Imported history is left out: it logs the deck's target, not a prediction.
+   * The recall chance FSRS-7 logged at each review a day or more after the card's last, against whether it was
+   * remembered; no start reaches back to the first review. Imported history logs the deck's target, so it is left out.
    */
   async getPredictionCheck(scope: StatisticsScope, range: { start: Date | null; end: Date }): Promise<PredictionCheck> {
     const scoped = await this.scopeOf(scope);
@@ -2099,6 +2099,8 @@ export class StatisticsService {
       "rl.old_state = 'review' AND rl.elapsed_days >= 1",
       "rl.retrievability > 0 AND rl.retrievability <= 1",
       "rl.id NOT GLOB 'log_anki_*' AND rl.id NOT GLOB 'log_migrate_*'",
+      // Only FSRS-7 builds' logs: earlier ones can't be told from those that logged an older curve.
+      "rl.fsrs_weights_version GLOB '*-v7'",
       logs ? logs.inDecks : "",
     ];
     // Chances rounded to 4 places for the log loss keep the rows few; the bands read them unrounded.
