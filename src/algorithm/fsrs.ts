@@ -40,6 +40,8 @@ export interface SchedulingCard {
   stability: number;
   difficulty: number;
   state: FlashcardState;
+  /** Study days until the due day, for an interval of a day or more; what a rating button shows. */
+  dueInDays?: number;
 }
 
 export interface SchedulingInfo {

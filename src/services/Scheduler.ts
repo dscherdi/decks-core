@@ -432,13 +432,9 @@ export class Scheduler {
     const preview: Partial<SchedulingPreview> = {};
     const now = new Date();
 
-    const fsrs7 = this.fsrs7;
-    const memory = fsrs7 ? await this.fsrs7MemoryOf(card, fsrs7.weights) : null;
+    const { cards } = await this.outcomes(card, deck, now);
     for (const rating of ratings) {
-      const fsrsResult = fsrs7
-        ? this.fsrs7Update(card, rating, now, memory, fsrs7.weights, deck).card
-        : this.fsrs.updateCard(card, rating, now);
-      const updatedCard = this.applyStepOverride(card, rating, deck, fsrsResult, now);
+      const updatedCard = cards[rating];
       preview[rating] = {
         dueDate: updatedCard.dueDate,
         interval: updatedCard.interval,
@@ -446,6 +442,7 @@ export class Scheduler {
         stability: updatedCard.stability,
         difficulty: updatedCard.difficulty,
         state: updatedCard.state,
+        dueInDays: updatedCard.interval < 1440 ? undefined : this.studyDaysUntil(now, new Date(updatedCard.dueDate)),
       };
     }
 
@@ -527,18 +524,9 @@ export class Scheduler {
     // Calculate new card state
     const oldCard = { ...card };
     const elapsedDays = this.getElapsedDays(card, now);
-    let scheduled: Flashcard;
-    let retrievability: number;
-    if (fsrs7) {
-      const memory = await this.fsrs7MemoryOf(card, fsrs7.weights);
-      const review = this.fsrs7Update(card, rating, now, memory, fsrs7.weights, deck);
-      scheduled = review.card;
-      retrievability = review.recall;
-    } else {
-      scheduled = this.fsrs.updateCard(card, rating, now);
-      retrievability = this.calculateRetrievability(card, elapsedDays);
-    }
-    const updatedCard = this.applyStepOverride(card, rating, deck, scheduled, now);
+    const outcomes = await this.outcomes(card, deck, now);
+    const updatedCard = outcomes.cards[rating];
+    const retrievability = outcomes.recall ?? this.calculateRetrievability(card, elapsedDays);
 
     // Check if this is the first time reviewing this card in the session
     let isFirstReviewInSession = false;
@@ -1005,6 +993,53 @@ export class Scheduler {
       },
       recall: outcome.recall,
     };
+  }
+
+  /**
+   * Every rating's outcome at `now`, step overrides applied, with Hard, Good and Easy each at least a study day apart
+   * once they reach a day; `recall` is FSRS-7's chance at the review, else null.
+   */
+  private async outcomes(
+    card: Flashcard,
+    deck: DeckWithProfile,
+    now: Date
+  ): Promise<{ cards: Record<RatingLabel, Flashcard>; recall: number | null }> {
+    const fsrs7 = this.fsrs7;
+    const memory = fsrs7 ? await this.fsrs7MemoryOf(card, fsrs7.weights) : null;
+    let recall: number | null = null;
+    const scheduled = (rating: RatingLabel): Flashcard => {
+      if (!fsrs7) return this.applyStepOverride(card, rating, deck, this.fsrs.updateCard(card, rating, now), now);
+      const review = this.fsrs7Update(card, rating, now, memory, fsrs7.weights, deck);
+      recall = review.recall;
+      return this.applyStepOverride(card, rating, deck, review.card, now);
+    };
+    const cards: Record<RatingLabel, Flashcard> = {
+      again: scheduled("again"),
+      hard: scheduled("hard"),
+      good: scheduled("good"),
+      easy: scheduled("easy"),
+    };
+    const order: RatingLabel[] = ["hard", "good", "easy"];
+    for (let i = 1; i < order.length; i++) {
+      const before = cards[order[i - 1]];
+      const after = cards[order[i]];
+      if (before.interval < 1440 || after.interval < 1440) continue;
+      const day = this.studyDaysUntil(now, new Date(before.dueDate));
+      if (this.studyDaysUntil(now, new Date(after.dueDate)) > day) continue;
+      const due = this.getStudyDayStartAfterDays(now, day + 1, this.settings.review.nextDayStartsAt);
+      const minutes = (Date.parse(due) - now.getTime()) / 60000;
+      cards[order[i]] = { ...after, dueDate: due, interval: Math.max(after.interval, minutes) };
+    }
+    return { cards, recall };
+  }
+
+  /** Study days from `now`'s to the one `due` falls in. */
+  private studyDaysUntil(now: Date, due: Date): number {
+    const rollover = this.settings.review.nextDayStartsAt;
+    const from = new Date(this.getStudyDayStart(now, rollover));
+    const to = new Date(this.getStudyDayStart(due, rollover));
+    const calendar = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+    return Math.round((calendar(to) - calendar(from)) / 86_400_000);
   }
 
   private getElapsedDays(card: Flashcard, now: Date): number {
