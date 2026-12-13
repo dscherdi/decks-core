@@ -489,6 +489,41 @@ describe("directory decks in the main database", () => {
   });
 
 
+  it("keeps a deck's cards while its stored content holds fewer than the manifest lists", async () => {
+    const db = await mainDb();
+    const [france, germany, italy] = v1().cards;
+    await install(db, course([france, germany], [italy]), 1, "2026-10-01T10:00:00.000Z");
+    review(db, germany.id, "2026-10-02T09:00:00.000Z", 9);
+    review(db, italy.id, "2026-10-02T09:01:00.000Z", 4);
+
+    // A copy cut off after the first stored card.
+    db.run("DELETE FROM directory_cards WHERE directory_deck_id = ? AND position >= 1", [DECK]);
+    materialiseDirectoryDecks(db, "2026-10-03T10:00:00.000Z");
+
+    expect(deckOf(db, germany.id)).toEqual({ deck_id: WEST, state: "review", stability: 9 });
+    expect(deckOf(db, italy.id)).toEqual({ deck_id: EAST, state: "review", stability: 4 });
+  });
+
+  it("completes the same version from another copy when its own copy was cut off", async () => {
+    const SQL = await sqlJs();
+    const phone = await mainDb();
+    const laptop = await mainDb();
+    const [france, germany, italy] = v1().cards;
+    await install(phone, course([france, germany], [italy]), 1, "2026-10-01T10:00:00.000Z");
+    mergeDirectoryTables(laptop, new SQL.Database(phone.export()));
+    materialiseDirectoryDecks(laptop, "2026-10-01T11:00:00.000Z");
+    review(laptop, germany.id, "2026-10-02T09:00:00.000Z", 9);
+    laptop.run("DELETE FROM directory_cards WHERE directory_deck_id = ? AND position >= 1", [DECK]);
+
+    expect(mergeDirectoryTables(laptop, new SQL.Database(phone.export()))).toEqual([DECK]);
+    materialiseDirectoryDecks(laptop, "2026-10-02T10:00:00.000Z");
+
+    expect(rows(laptop, "SELECT COUNT(*) AS n FROM directory_cards WHERE directory_deck_id = ?", [DECK])[0].n).toBe(3);
+    expect(deckOf(laptop, germany.id)).toEqual({ deck_id: WEST, state: "review", stability: 9 });
+    expect(deckOf(laptop, italy.id).deck_id).toBe(EAST);
+    expect(mergeDirectoryTables(laptop, new SQL.Database(phone.export()))).toEqual([]);
+  });
+
   it("arrives on another device with all of its decks", async () => {
     const SQL = await sqlJs();
     const phone = await mainDb();

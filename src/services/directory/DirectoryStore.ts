@@ -162,6 +162,8 @@ export interface DirectoryPackageDeck {
   key: string;
   title: string;
   exam: boolean;
+  /** The cards its manifest lists; absent when this build cannot read the manifest. */
+  cardCount?: number;
 }
 
 /** The decks an installed package holds, as its manifest lists them. */
@@ -172,6 +174,7 @@ export function directoryPackageDecks(db: RawDatabase, record: DirectoryDeckReco
       key: deck.key,
       title: deck.key === "" ? record.title : deck.title,
       exam: exams.has(deck.key),
+      cardCount: deck.cardCount,
     }));
   } catch {
     // A manifest this build cannot read still names its decks through the stored cards.
@@ -553,6 +556,10 @@ function toParsed(card: DirectoryCardContent): ParsedFlashcard {
 }
 
 function materialiseOne(db: RawDatabase, record: DirectoryDeckRecord, deck: DirectoryPackageDeck, now: string): SyncResult {
+  // Stored content short of its manifest was cut off mid-copy: the deck keeps its cards until a merge completes it.
+  if (deck.cardCount !== undefined && Number(storedCount(db, record, deck.key) ?? 0) < deck.cardCount) {
+    return { success: true, parsedCount: 0, operationsCount: 0, duplicatesSkipped: 0, skippedEmptyParse: true };
+  }
   const id = directoryDeckId(directoryRecordRef(record), deck.key);
   const path = directoryDeckPath(directoryRecordRef(record), deck.key);
   const tag = directoryDeckTag(directoryRecordRef(record), deck.key);
@@ -699,6 +706,18 @@ function columnsOf(db: RawDatabase, table: string): string[] {
   return query(db, `PRAGMA table_info(${table})`).map((row) => String(row.name));
 }
 
+function contentRows(db: RawDatabase, table: string, deckId: string): number {
+  if (!hasTable(db, table)) return 0;
+  return Number(scalar(db, `SELECT COUNT(*) FROM ${table} WHERE directory_deck_id = ?`, [deckId]) ?? 0);
+}
+
+// A version's content never changes, so the same version with fewer rows here was cut off mid-copy.
+function cutShort(local: RawDatabase, remote: RawDatabase, deckId: string): boolean {
+  return ["directory_cards", "directory_templates"].some(
+    (table) => contentRows(local, table, deckId) < contentRows(remote, table, deckId)
+  );
+}
+
 function copyRows(remote: RawDatabase, local: RawDatabase, table: string, deckId: string): void {
   const localColumns = new Set(columnsOf(local, table));
   const columns = columnsOf(remote, table).filter((column) => localColumns.has(column));
@@ -715,8 +734,8 @@ function copyRows(remote: RawDatabase, local: RawDatabase, table: string, deckId
 }
 
 /**
- * Merge another copy's directory tables: a newer deck row wins with all its content.
- * Returns the ids taken from `remote`; follow with `materialiseDirectoryDecks`.
+ * Merge another copy's directory tables: a newer deck row wins with all its content, and so does the
+ * same version when ours holds less of it. Returns the ids taken from `remote`; follow with `materialiseDirectoryDecks`.
  */
 export function mergeDirectoryTables(local: RawDatabase, remote: RawDatabase): string[] {
   ensureDirectoryTables(local);
@@ -734,7 +753,8 @@ export function mergeDirectoryTables(local: RawDatabase, remote: RawDatabase): s
     const id = String(row.id ?? "");
     const modified = String(row.modified ?? "");
     const localModified = scalar(local, "SELECT modified FROM directory_decks WHERE id = ?", [id]);
-    if (typeof localModified === "string" && localModified >= modified) continue;
+    const held = typeof localModified === "string" && localModified >= modified;
+    if (held && (localModified > modified || !cutShort(local, remote, id))) continue;
     local.run(
       `INSERT OR REPLACE INTO directory_decks (${shared.join(", ")}) VALUES (${shared.map(() => "?").join(", ")})`,
       shared.map((column) => row[column] ?? null)
