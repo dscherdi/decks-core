@@ -164,8 +164,8 @@ Reference values from the [srs-benchmark README](https://github.com/open-spaced-
 srs-benchmark has no default-weight FSRS-6 row, and our default rows are pooled over all of a user's reviews rather than averaged over test folds, so these are reference points, not targets. What follows from them for default-weight FSRS-7:
 
 - **Absolute:** the FSRS-6 envelope above applies unchanged as a coarse bound (srs-benchmark's default FSRS-7 sits within 0.02 LogLoss of trained FSRS-6).
-- **Relative, same run (heuristic, not from srs-benchmark):** default FSRS-7 LogLoss within about ±0.03 of default FSRS-6 on the same reviews; our 500-user run has 0.3485 vs 0.3510 ([RESULTS.md](RESULTS.md#fsrs-7)). A larger gap either way points at the replay (gaps, same-day stepping) rather than the model.
-- **All reviews vs spaced only:** the "all reviews" row should have lower LogLoss and higher AUC than the spaced-only row, as in srs-benchmark (0.3399 vs 0.3620). The reverse suggests same-day gaps are wrong (for example whole days where seconds were expected).
+- **Relative, same run (heuristic, not from srs-benchmark):** default FSRS-7 LogLoss within about ±0.03 of default FSRS-6 on the same reviews; the full 10k has 0.3470 vs 0.3511 ([RESULTS.md](RESULTS.md#fsrs-7)). A larger gap either way points at the replay (gaps, same-day stepping) rather than the model.
+- **All reviews vs spaced only:** the "all reviews" row should have higher AUC than the spaced-only row. Its LogLoss can go either way, since it depends on how often same-day reviews are recalled (lower in the full 10k, higher in the first 50 users); compare the same-day reviews against a constant guess at their recall rate instead. Same-day LogLoss no better than that guess suggests the gaps are wrong (for example whole days where seconds were expected).
 - **Trained:** trained FSRS-7 should beat its default on most users, and beat trained FSRS-6 on pooled LogLoss with `--kfold 5` (srs-benchmark: 0.3401 vs 0.3460). Which srs-benchmark FSRS-7 variant the compiled trainer matches ("FSRS-7", "recency", "sched. penalties": 0.3370–0.3401) is unverified.
 
 ## Files
