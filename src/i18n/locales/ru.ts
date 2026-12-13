@@ -1283,7 +1283,6 @@ export const ru: Translations = {
     totalReviewsCount: "{count} повторений",
     cardDifficulty: "Сложность карточек",
     cardStability: "Стабильность карточек",
-    cardRetrievability: "Извлекаемость",
     cardsAdded: "Добавленные карточки",
     futureDue: "Будущие повторения",
     hourlyBreakdown: "По часам",
@@ -1321,7 +1320,6 @@ export const ru: Translations = {
     countLabel: "Количество",
     averageDifficulty: "Средняя сложность",
     averageStability: "Средняя стабильность",
-    averageRetrievability: "Средняя извлекаемость",
     totalReviews: "Всего повторений",
     totalCards: "Всего карточек",
     studyTime: "Время изучения",
@@ -1353,15 +1351,8 @@ export const ru: Translations = {
       "Значения стабильности FSRS показывают, насколько хорошо карточки удерживаются в памяти",
     selectDeckCardStability:
       "Выберите колоду, чтобы увидеть распределение стабильности.",
-    cardRetrievabilityDistribution: "Распределение извлекаемости",
-    retrievabilityRange: "Диапазон извлекаемости",
     reviewsLabel: "Повторения",
-    cardRetrievabilitySubtitle:
-      "Значения извлекаемости FSRS показывают вероятность припоминания сегодня (0-100%)",
-    higherRetrievabilityTip: "Выше извлекаемость = легче припомнить",
     reviewsTooltip: "{label}: {count} повторений ({percent}%)",
-    selectDeckCardRetrievability:
-      "Выберите колоду, чтобы увидеть распределение извлекаемости.",
     cardsAddedOverTime: "Добавленные карточки во времени",
     dateAdded: "Дата добавления",
     selectDeckCardsAdded: "Выберите колоду, чтобы увидеть карточки во времени.",

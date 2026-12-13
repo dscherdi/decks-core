@@ -1300,7 +1300,6 @@ export const de: Translations = {
     totalReviewsCount: "{count} Wiederholungen",
     cardDifficulty: "Karten-Schwierigkeit",
     cardStability: "Karten-Stabilität",
-    cardRetrievability: "Karten-Abrufbarkeit",
     cardsAdded: "Hinzugefügte Karten",
     futureDue: "Zukünftig fällige Karten",
     hourlyBreakdown: "Stündliche Aufschlüsselung",
@@ -1338,7 +1337,6 @@ export const de: Translations = {
     countLabel: "Anzahl",
     averageDifficulty: "Durchschnittliche Schwierigkeit",
     averageStability: "Durchschnittliche Stabilität",
-    averageRetrievability: "Durchschnittliche Abrufbarkeit",
     totalReviews: "Wiederholungen gesamt",
     totalCards: "Karten gesamt",
     studyTime: "Lernzeit",
@@ -1370,15 +1368,8 @@ export const de: Translations = {
       "FSRS-Stabilitätswerte zeigen, wie gut Karten im Gedächtnis verankert sind",
     selectDeckCardStability:
       "Wähle einen Stapel, um die Kartenstabilität anzuzeigen.",
-    cardRetrievabilityDistribution: "Verteilung der Karten-Abrufbarkeit",
-    retrievabilityRange: "Abrufbarkeitsbereich",
     reviewsLabel: "Wiederholungen",
-    cardRetrievabilitySubtitle:
-      "FSRS-Abrufbarkeitswerte zeigen die Wahrscheinlichkeit, sich heute zu erinnern (0-100%)",
-    higherRetrievabilityTip: "Höhere Abrufbarkeit = leichter abrufbar",
     reviewsTooltip: "{label}: {count} Wiederholungen ({percent}%)",
-    selectDeckCardRetrievability:
-      "Wähle einen Stapel, um die Karten-Abrufbarkeit anzuzeigen.",
     cardsAddedOverTime: "Hinzugefügte Karten im Zeitverlauf",
     dateAdded: "Hinzufügedatum",
     selectDeckCardsAdded:

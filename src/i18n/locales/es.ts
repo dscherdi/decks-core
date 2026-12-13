@@ -1291,7 +1291,6 @@ export const es: Translations = {
     totalReviewsCount: "{count} repasos",
     cardDifficulty: "Dificultad de tarjetas",
     cardStability: "Estabilidad de tarjetas",
-    cardRetrievability: "Recuperabilidad",
     cardsAdded: "Tarjetas añadidas",
     futureDue: "Tarjetas próximas a vencer",
     hourlyBreakdown: "Desglose por hora",
@@ -1329,7 +1328,6 @@ export const es: Translations = {
     countLabel: "Recuento",
     averageDifficulty: "Dificultad media",
     averageStability: "Estabilidad media",
-    averageRetrievability: "Recuperabilidad media",
     totalReviews: "Repasos totales",
     totalCards: "Tarjetas totales",
     studyTime: "Tiempo de estudio",
@@ -1361,15 +1359,8 @@ export const es: Translations = {
       "Los valores de estabilidad de FSRS muestran qué tan bien se retienen las tarjetas en memoria",
     selectDeckCardStability:
       "Selecciona un mazo para ver la distribución de estabilidad.",
-    cardRetrievabilityDistribution: "Distribución de recuperabilidad",
-    retrievabilityRange: "Rango de recuperabilidad",
     reviewsLabel: "Repasos",
-    cardRetrievabilitySubtitle:
-      "Los valores de recuperabilidad de FSRS muestran la probabilidad de recuerdo hoy (0-100%)",
-    higherRetrievabilityTip: "Mayor recuperabilidad = más fácil de recordar",
     reviewsTooltip: "{label}: {count} repasos ({percent}%)",
-    selectDeckCardRetrievability:
-      "Selecciona un mazo para ver la distribución de recuperabilidad.",
     cardsAddedOverTime: "Tarjetas añadidas en el tiempo",
     dateAdded: "Fecha de adición",
     selectDeckCardsAdded:

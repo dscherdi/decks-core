@@ -1275,7 +1275,6 @@ export const ja: Translations = {
     totalReviewsCount: "{count} 件の復習",
     cardDifficulty: "カードの難易度",
     cardStability: "カードの安定度",
-    cardRetrievability: "想起可能性",
     cardsAdded: "追加カード",
     futureDue: "今後の期日カード",
     hourlyBreakdown: "時間別内訳",
@@ -1313,7 +1312,6 @@ export const ja: Translations = {
     countLabel: "件数",
     averageDifficulty: "平均難易度",
     averageStability: "平均安定度",
-    averageRetrievability: "平均想起可能性",
     totalReviews: "総復習数",
     totalCards: "総カード数",
     studyTime: "学習時間",
@@ -1343,15 +1341,8 @@ export const ja: Translations = {
       "FSRS の安定度値は、カードが記憶にどれだけ定着しているかを示します",
     selectDeckCardStability:
       "デッキを選択するとカード安定度の分布が表示されます。",
-    cardRetrievabilityDistribution: "カード想起可能性の分布",
-    retrievabilityRange: "想起可能性の範囲",
     reviewsLabel: "復習",
-    cardRetrievabilitySubtitle:
-      "FSRS の想起可能性は本日の想起確率を示します（0-100%）",
-    higherRetrievabilityTip: "想起可能性が高い = 思い出しやすい",
     reviewsTooltip: "{label}：{count} 件の復習（{percent}%）",
-    selectDeckCardRetrievability:
-      "デッキを選択するとカード想起可能性の分布が表示されます。",
     cardsAddedOverTime: "経時的に追加されたカード",
     dateAdded: "追加日",
     selectDeckCardsAdded:

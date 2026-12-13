@@ -1292,7 +1292,6 @@ export const sq: Translations = {
     totalReviewsCount: "{count} rishikime",
     cardDifficulty: "Vështirësia e kartës",
     cardStability: "Stabiliteti i kartës",
-    cardRetrievability: "Rikujtimi i kartës",
     cardsAdded: "Karta të shtuara",
     futureDue: "Karta në radhë për të ardhmen",
     hourlyBreakdown: "Analiza orare",
@@ -1330,7 +1329,6 @@ export const sq: Translations = {
     countLabel: "Numri",
     averageDifficulty: "Vështirësia mesatare",
     averageStability: "Stabiliteti mesatar",
-    averageRetrievability: "Rikujtimi mesatar",
     totalReviews: "Gjithsej rishikime",
     totalCards: "Gjithsej karta",
     studyTime: "Koha e studimit",
@@ -1364,15 +1362,8 @@ export const sq: Translations = {
       "Vlerat e stabilitetit FSRS tregojnë sa mirë mbahen mend kartat",
     selectDeckCardStability:
       "Zgjidh një pako për të parë shpërndarjen e stabilitetit.",
-    cardRetrievabilityDistribution: "Shpërndarja e rikujtimit",
-    retrievabilityRange: "Gama e rikujtimit",
     reviewsLabel: "Rishikime",
-    cardRetrievabilitySubtitle:
-      "Vlerat e rikujtimit FSRS tregojnë mundësinë e kujtimit sot (0-100%)",
-    higherRetrievabilityTip: "Rikujtim më i lartë = më e lehtë për t'u kujtuar",
     reviewsTooltip: "{label}: {count} rishikime ({percent}%)",
-    selectDeckCardRetrievability:
-      "Zgjidh një pako për të parë shpërndarjen e rikujtimit.",
     cardsAddedOverTime: "Kartat e shtuara ndër kohë",
     dateAdded: "Data e shtimit",
     selectDeckCardsAdded:

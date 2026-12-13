@@ -1285,7 +1285,6 @@ export const tr: Translations = {
     totalReviewsCount: "{count} tekrar",
     cardDifficulty: "Kart zorluğu",
     cardStability: "Kart kararlılığı",
-    cardRetrievability: "Kart hatırlanabilirliği",
     cardsAdded: "Eklenen kartlar",
     futureDue: "Gelecekteki tekrarlar",
     hourlyBreakdown: "Saatlik dağılım",
@@ -1323,7 +1322,6 @@ export const tr: Translations = {
     countLabel: "Sayı",
     averageDifficulty: "Ortalama zorluk",
     averageStability: "Ortalama kararlılık",
-    averageRetrievability: "Ortalama hatırlanabilirlik",
     totalReviews: "Toplam tekrar",
     totalCards: "Toplam kart",
     studyTime: "Çalışma süresi",
@@ -1354,16 +1352,8 @@ export const tr: Translations = {
       "FSRS kararlılık değerleri kartların hafızada ne kadar iyi tutulduğunu gösterir",
     selectDeckCardStability:
       "Kart kararlılık dağılımını görmek için bir deste seçin.",
-    cardRetrievabilityDistribution: "Kart hatırlanabilirlik dağılımı",
-    retrievabilityRange: "Hatırlanabilirlik aralığı",
     reviewsLabel: "Tekrarlar",
-    cardRetrievabilitySubtitle:
-      "FSRS hatırlanabilirlik değerleri bugün hatırlanma olasılığını gösterir (%0-100)",
-    higherRetrievabilityTip:
-      "Daha yüksek hatırlanabilirlik = hatırlaması daha kolay",
     reviewsTooltip: "{label}: {count} tekrar (%{percent})",
-    selectDeckCardRetrievability:
-      "Kart hatırlanabilirlik dağılımını görmek için bir deste seçin.",
     cardsAddedOverTime: "Zaman içinde eklenen kartlar",
     dateAdded: "Eklendiği tarih",
     selectDeckCardsAdded:

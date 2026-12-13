@@ -1288,7 +1288,6 @@ export const hi: Translations = {
     totalReviewsCount: "{count} समीक्षाएं",
     cardDifficulty: "कार्ड की कठिनाई",
     cardStability: "कार्ड की स्थिरता",
-    cardRetrievability: "कार्ड की पुनर्प्राप्ति",
     cardsAdded: "जोड़े गए कार्ड",
     futureDue: "भविष्य के देय कार्ड",
     hourlyBreakdown: "प्रति घंटा विवरण",
@@ -1326,7 +1325,6 @@ export const hi: Translations = {
     countLabel: "गिनती",
     averageDifficulty: "औसत कठिनाई",
     averageStability: "औसत स्थिरता",
-    averageRetrievability: "औसत पुनर्प्राप्ति",
     totalReviews: "कुल समीक्षाएं",
     totalCards: "कुल कार्ड",
     studyTime: "अध्ययन का समय",
@@ -1355,15 +1353,8 @@ export const hi: Translations = {
     cardStabilitySubtitle:
       "FSRS स्थिरता मान दर्शाते हैं कि कार्ड स्मृति में कितने अच्छे से बने हुए हैं",
     selectDeckCardStability: "कार्ड स्थिरता वितरण देखने के लिए एक डेक चुनें।",
-    cardRetrievabilityDistribution: "कार्ड पुनर्प्राप्ति वितरण",
-    retrievabilityRange: "पुनर्प्राप्ति सीमा",
     reviewsLabel: "समीक्षाएं",
-    cardRetrievabilitySubtitle:
-      "FSRS पुनर्प्राप्ति मान आज याद आने की संभावना दर्शाते हैं (0-100%)",
-    higherRetrievabilityTip: "उच्च पुनर्प्राप्ति = याद करना आसान",
     reviewsTooltip: "{label}: {count} समीक्षाएं ({percent}%)",
-    selectDeckCardRetrievability:
-      "कार्ड पुनर्प्राप्ति वितरण देखने के लिए एक डेक चुनें।",
     cardsAddedOverTime: "समय के साथ जोड़े गए कार्ड",
     dateAdded: "जोड़े जाने की तिथि",
     selectDeckCardsAdded:
