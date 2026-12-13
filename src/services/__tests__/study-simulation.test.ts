@@ -57,11 +57,21 @@ describe("simulateStudy", () => {
     expect(out[0].backlog).toBe(1);
   });
 
-  it("learns the planned new cards and counts them as remembered from then on", () => {
+  it("learns the planned new cards and counts them as remembered from the next day", () => {
     const out = simulateStudy([deck([], { newPerDay: [5, 0, 2] })], DEFAULT_GRADE_SPLIT, 5);
     expect(out.map((day) => day.learned)).toEqual([5, 0, 2, 0, 0]);
-    expect(out[0].remembered).toBeGreaterThan(4.5);
+    expect(out[0].remembered).toBe(0);
+    expect(out[1].remembered).toBeGreaterThan(4);
     expect(out[4].remembered).toBeGreaterThan(out[1].remembered);
+  });
+
+  it("takes the first day's recall at now and each later day's before its reviews", () => {
+    const due = card(0, 10, -10);
+    const out = simulateStudy([deck([due])], DEFAULT_GRADE_SPLIT, 3, { now: 0.5 });
+    expect(out[0].reviews).toBe(1);
+    expect(out[0].remembered).toBeCloseTo(fsrs.forgettingCurve(10.5, 10), 6);
+    // Reviewed on the first day, so tomorrow starts from that review's state.
+    expect(out[1].remembered).toBeGreaterThan(out[0].remembered);
   });
 
   it("counts a card that isn't due in the window by its chance of recall", () => {

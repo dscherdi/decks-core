@@ -686,7 +686,7 @@ export function maturityLevelOf(card: Pick<Flashcard, "state" | "stability">): M
   return "learning";
 }
 
-/** A reviewed card is mature once its stability reaches 21 days. */
+/** A reviewed card is mature once its stability reaches MATURE_STABILITY_DAYS. */
 export function isCardMature(flashcard: Pick<Flashcard, "state" | "stability">): boolean {
   return flashcard.state === "review" && flashcard.stability >= MATURE_STABILITY_DAYS;
 }

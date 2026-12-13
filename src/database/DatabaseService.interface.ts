@@ -403,13 +403,6 @@ export interface IDatabaseService {
     nextDayStartsAt?: number
   ): Promise<{ deckId: string; newCount: number; reviewCount: number }[]>;
 
-  // Review-state cards studied in [startDate, endDate), each counted once a study day.
-  countReviewCardDays(
-    deckId: string,
-    startDate: string,
-    endDate: string,
-    nextDayStartsAt: number
-  ): Promise<number>;
   countNewCardsToday(deckId: string, nextDayStartsAt?: number): Promise<number>;
   countReviewCardsToday(deckId: string, nextDayStartsAt?: number): Promise<number>;
   // Distinct cards (new + review) studied today across ALL decks (global daily cap).

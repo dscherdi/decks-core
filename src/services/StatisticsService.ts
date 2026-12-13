@@ -1,8 +1,6 @@
 import type { IDatabaseService, ILogger } from "../database/DatabaseService.interface";
 import {
   type Statistics,
-  type DailyStats,
-  type Flashcard,
   type DeckProfile,
   type DeckStats,
   type DeckGroup,
@@ -21,7 +19,6 @@ import {
   DEFAULT_FSRS_PARAMETERS,
   getMaxIntervalDaysForProfile,
   getMinMinutesForProfile,
-  usableTrainedWeights,
   validateRequestRetention,
 } from "../algorithm/fsrs-weights";
 import {
@@ -29,7 +26,6 @@ import {
   getLocalDateSQL,
   getLocalHourSQL,
   getStudyDaySQL,
-  studyDayKey,
   studyDayStart,
   studyDayStartAfter,
   toLocalDateString,
@@ -117,42 +113,6 @@ interface GradeSplitRow {
   timed: number;
 }
 
-export interface TimeframeStats {
-  reviews: number;
-  timeSpent: number;
-  newCards: number;
-  learningCards: number;
-  reviewCards: number;
-  correctRate: number;
-}
-
-export interface FutureDueData {
-  date: string;
-  dueCount: number;
-}
-
-export interface BacklogForecastData {
-  date: string;
-  scheduledDue: number;
-  projectedBacklog: number;
-}
-
-// A card the forecast counts: a review card neither suspended nor still buried.
-function isSchedulable(card: Flashcard, now: Date): boolean {
-  if (card.state !== "review" || card.suspendedAt) return false;
-  return !card.buriedUntil || new Date(card.buriedUntil) <= now;
-}
-
-// A review card as the backlog simulation steps it.
-interface SimCard {
-  stability: number;
-  difficulty: number;
-  lastReview: number;
-  nextDue: number;
-}
-
-const byDue = (a: SimCard, b: SimCard) => a.nextDue - b.nextDue;
-
 // The day `ms` falls in, for `bounds[0] <= ms < bounds[bounds.length - 1]`.
 function dayIndex(bounds: number[], ms: number): number {
   let lo = 0;
@@ -163,84 +123,6 @@ function dayIndex(bounds: number[], ms: number): number {
     else hi = mid;
   }
   return lo;
-}
-
-// Whether two times show the same hour and minute on the clock.
-function sameWallClock(a: number, b: number): boolean {
-  const x = new Date(a);
-  const y = new Date(b);
-  return x.getHours() === y.getHours() && x.getMinutes() === y.getMinutes();
-}
-
-// The forecast assumes every review is answered "Good".
-const GOOD = 3;
-
-/**
- * One deck over the study days starting at each of `bounds` (its last entry is the window's end). Each day the
- * cards due so far queue oldest first; up to the day's capacity is reviewed by the deck's FSRS, and the rest wait.
- */
-function simulateDeckBacklog(
-  cards: Flashcard[],
-  bounds: number[],
-  fsrs: FSRS,
-  capacity: number,
-  todayCapacity: number
-): { due: number; backlog: number }[] {
-  const days = bounds.length - 1;
-  // A day the clocks moved its start or end on is left to the scheduler's own day rules.
-  const regular = bounds.slice(0, days).map((ms, day) => sameWallClock(ms, bounds[day + 1]));
-  const arriving: SimCard[][] = Array.from({ length: days }, () => []);
-  let waiting: SimCard[] = [];
-  for (const card of cards) {
-    const nextDue = new Date(card.dueDate).getTime();
-    if (!Number.isFinite(nextDue) || nextDue >= bounds[days]) continue;
-    const reviewed = card.lastReviewed ? new Date(card.lastReviewed).getTime() : NaN;
-    const sim: SimCard = { ...reviewStateOf(card), lastReview: reviewed, nextDue };
-    // Already studied today and due again within it: like a simulated return, it waits for tomorrow.
-    if (reviewed >= bounds[0] && nextDue < bounds[1]) sim.nextDue = bounds[1];
-    if (sim.nextDue >= bounds[days]) continue;
-    if (sim.nextDue < bounds[0]) waiting.push(sim);
-    else arriving[dayIndex(bounds, sim.nextDue)].push(sim);
-  }
-  waiting.sort(byDue);
-
-  // Reviews allowed by the end of each day, from the exact running total so an average's fractions never drift.
-  const allowedBy = (day: number) =>
-    day < 0 ? 0 : Math.floor(Math.round((todayCapacity + day * capacity) * 1e6) / 1e6);
-  const out: { due: number; backlog: number }[] = [];
-  for (let day = 0; day < days; day++) {
-    const dayStart = bounds[day];
-    const dayEnd = bounds[day + 1];
-    const today = arriving[day];
-    arriving[day] = [];
-    const reviews = Math.min(allowedBy(day) - allowedBy(day - 1), waiting.length + today.length);
-    // Oldest first: the cards already waiting, then today's by due time, which only matters when some wait.
-    if (reviews < waiting.length + today.length) today.sort(byDue);
-    const queue = waiting.length > 0 ? waiting.concat(today) : today;
-
-    for (let i = 0; i < reviews; i++) {
-      const card = queue[i];
-      const at = Math.max(card.nextDue, dayStart);
-      // Without a last review the scheduler steps a card as if reviewed just now.
-      const last = Number.isFinite(card.lastReview) ? card.lastReview : at;
-      const sameStudyDay = regular[day]
-        ? last >= dayStart && last < dayEnd
-        : fsrs.isSameStudyDay(new Date(last), new Date(at));
-      const next = fsrs.reviewStep(card, GOOD, Math.max(0, (at - last) / 86400000), sameStudyDay);
-      card.stability = next.stability;
-      card.difficulty = next.difficulty;
-      card.lastReview = at;
-      const minutes = fsrs.reviewIntervalMinutes(next.stability, GOOD);
-      // Due as the scheduler sets it: a day-scale interval from the start of the study day its exact time falls in.
-      const due = fsrs.dueAfter(new Date(at), minutes).getTime();
-      // The review limit counts a card once a study day, so a return within it waits for the next.
-      card.nextDue = Math.max(due, dayEnd);
-      if (card.nextDue < bounds[days]) arriving[dayIndex(bounds, card.nextDue)].push(card);
-    }
-    waiting = reviews > 0 ? queue.slice(reviews) : queue;
-    out.push({ due: today.length, backlog: waiting.length });
-  }
-  return out;
 }
 
 /** The FROM clause and deck condition that read the review logs of a set of decks; both bind the deck ids once. */
@@ -848,7 +730,6 @@ function retentionOf(row: ReviewPassRow | undefined | null): TrueRetentionStats 
 export class StatisticsService {
   private db: IDatabaseService;
   private settings: DecksSettings;
-  private fsrs: FSRS;
   private logger: ILogger;
   /** The pass the overall statistics just made, which the retention call of the same load takes once. */
   private passForRetention: { key: string; at: number; pass: Promise<ReviewPass> } | null = null;
@@ -856,7 +737,6 @@ export class StatisticsService {
   constructor(db: IDatabaseService, settings: DecksSettings, logger?: ILogger) {
     this.db = db;
     this.settings = settings;
-    this.fsrs = new FSRS({ requestRetention: 0.9, profile: "STANDARD" });
     this.logger = logger ?? { debug: () => {}, error: () => {} };
   }
 
@@ -1799,73 +1679,21 @@ export class StatisticsService {
     return distribution;
   }
 
-  /**
-   * Get card difficulty distribution - database aggregation
-   */
-  async getDifficultyDistribution(
-    scope: StatisticsScope = []
-  ): Promise<Map<string, number>> {
+  /** Review cards by difficulty, in tenths of FSRS's 1–10 range: 1 is 0%, 10 is 100%. */
+  async getDifficultyDistribution(scope: StatisticsScope = []): Promise<Map<string, number>> {
     const scoped = await this.scopeOf(scope);
-    // Difficulty buckets matching chart expectations: percentage ranges "0-10%", "10-20%", etc.
-    // FSRS difficulty is 1-10 scale, convert to percentages
-    let sql: string;
-    let params: SqlJsValue[];
-
-    if (scoped.all) {
-      sql = `
-        SELECT
-          CASE
-            WHEN difficulty < 1 THEN '0-10%'
-            WHEN difficulty < 2 THEN '10-20%'
-            WHEN difficulty < 3 THEN '20-30%'
-            WHEN difficulty < 4 THEN '30-40%'
-            WHEN difficulty < 5 THEN '40-50%'
-            WHEN difficulty < 6 THEN '50-60%'
-            WHEN difficulty < 7 THEN '60-70%'
-            WHEN difficulty < 8 THEN '70-80%'
-            WHEN difficulty < 9 THEN '80-90%'
-            ELSE '90-100%'
-          END as bucket,
-          COUNT(*) as count
-        FROM flashcards
-        WHERE state = 'review'
-        GROUP BY bucket
-        ORDER BY bucket
-      `;
-      params = [];
-    } else {
-      sql = `
-        SELECT
-          CASE
-            WHEN difficulty < 1 THEN '0-10%'
-            WHEN difficulty < 2 THEN '10-20%'
-            WHEN difficulty < 3 THEN '20-30%'
-            WHEN difficulty < 4 THEN '30-40%'
-            WHEN difficulty < 5 THEN '40-50%'
-            WHEN difficulty < 6 THEN '50-60%'
-            WHEN difficulty < 7 THEN '60-70%'
-            WHEN difficulty < 8 THEN '70-80%'
-            WHEN difficulty < 9 THEN '80-90%'
-            ELSE '90-100%'
-          END as bucket,
-          COUNT(*) as count
-        FROM flashcards
-        WHERE state = 'review' AND ${scoped.on("")}
-        GROUP BY bucket
-        ORDER BY bucket
-      `;
-      params = [...scoped.params];
-    }
-
-    const results = await this.db.querySql(sql, params);
+    const rows = await this.db.querySql<{ bucket: number | null; count: number }>(
+      `SELECT MIN(9, MAX(0, CAST((difficulty - 1) * 10 / 9.0 AS INTEGER))) AS bucket, COUNT(*) AS count
+      FROM flashcards
+      WHERE state = 'review'${scoped.all ? "" : ` AND ${scoped.on("")}`}
+      GROUP BY bucket`,
+      scoped.all ? [] : [...scoped.params],
+      { asObject: true }
+    );
     const distribution = new Map<string, number>();
-
-    results.forEach((row: SqlJsValue[]) => {
-      const bucket = row[0] as string;
-      const count = row[1] as number;
-      distribution.set(bucket, count);
-    });
-
+    for (const row of rows) {
+      if (row.bucket !== null) distribution.set(`${row.bucket * 10}-${row.bucket * 10 + 10}%`, row.count);
+    }
     return distribution;
   }
 
@@ -2345,262 +2173,6 @@ export class StatisticsService {
   }
 
   /**
-   * Get today's statistics from daily stats
-   */
-  getTodayStats(statistics: Statistics | null, now: Date = new Date()): DailyStats | null {
-    if (!statistics) return null;
-    // Keyed like the rows, by local calendar day; a day without reviews is all zeros.
-    const today = toLocalDateString(now);
-    return (
-      statistics.dailyStats?.find((day) => day.date === today) ?? {
-        date: today,
-        reviews: 0,
-        timeSpent: 0,
-        newCards: 0,
-        learningCards: 0,
-        reviewCards: 0,
-        correctRate: 0,
-      }
-    );
-  }
-
-  /**
-   * Get statistics for a specific timeframe (days back from today)
-   */
-  getTimeframeStats(
-    statistics: Statistics | null,
-    days: number,
-    now: Date = new Date()
-  ): TimeframeStats {
-    if (!statistics?.dailyStats) {
-      return {
-        reviews: 0,
-        timeSpent: 0,
-        newCards: 0,
-        learningCards: 0,
-        reviewCards: 0,
-        correctRate: 0,
-      };
-    }
-
-    // `days` calendar days ending today, today included.
-    const cutoffStr = toLocalDateString(addCalendarDays(now, -(days - 1)));
-
-    const filteredStats = statistics.dailyStats.filter(
-      (day) => day.date >= cutoffStr
-    );
-
-    if (filteredStats.length === 0) {
-      return {
-        reviews: 0,
-        timeSpent: 0,
-        newCards: 0,
-        learningCards: 0,
-        reviewCards: 0,
-        correctRate: 0,
-      };
-    }
-
-    return filteredStats.reduce(
-      (acc, day) => ({
-        reviews: acc.reviews + day.reviews,
-        timeSpent: acc.timeSpent + day.timeSpent,
-        newCards: acc.newCards + day.newCards,
-        learningCards: 0, // No learning cards in pure FSRS
-        reviewCards: acc.reviewCards + day.reviewCards,
-        correctRate:
-          acc.reviews + day.reviews > 0
-            ? (acc.correctRate * acc.reviews + day.correctRate * day.reviews) /
-              (acc.reviews + day.reviews)
-            : 0,
-      }),
-      {
-        reviews: 0,
-        timeSpent: 0,
-        newCards: 0,
-        learningCards: 0,
-        reviewCards: 0,
-        correctRate: 0,
-      }
-    );
-  }
-
-  /**
-   * Calculate average ease from answer buttons
-   */
-  calculateAverageEase(statistics: Statistics | null): number {
-    if (!statistics?.answerButtons) return 0;
-    const { again, hard, good, easy } = statistics.answerButtons;
-    const total = again + hard + good + easy;
-    if (total === 0) return 0;
-    // Map buttons to values: Again=1, Hard=2, Good=3, Easy=4
-    const weightedSum = again * 1 + hard * 2 + good * 3 + easy * 4;
-    return weightedSum / total;
-  }
-
-  /**
-   * Calculate average interval from intervals data
-   *
-   * NOTE: This method parses bucket labels from getIntervalDistribution() which returns
-   * strings like "1d", "2-3d", "1-2w", "1-2m", "6m-1y", "1y+", etc.
-   * For multi-value buckets (e.g., "2-3d"), we use the midpoint for averaging.
-   */
-  calculateAverageInterval(statistics: Statistics | null): number {
-    if (!statistics?.intervals || statistics.intervals.length === 0) {
-      return 0;
-    }
-
-    let totalInterval = 0;
-    let totalCards = 0;
-
-    statistics.intervals.forEach((interval) => {
-      const intervalStr = interval.interval;
-      let minutes = 0;
-
-      // Parse bucket labels to extract midpoint values
-      // Examples: "1d" -> 1 day, "2-3d" -> 2.5 days, "1-2m" -> 1.5 months
-      if (intervalStr === "1y+") {
-        minutes = 525600; // 1 year in minutes
-      } else if (intervalStr.includes("-")) {
-        // Range bucket like "2-3d", "1-2w", "1-2m", "6m-1y"
-        const [start, endWithUnit] = intervalStr.split("-");
-        const startNum = parseInt(start);
-        const endNum = parseInt(endWithUnit);
-        const unit = endWithUnit.slice(-1);
-
-        const midpoint = (startNum + endNum) / 2;
-
-        if (unit === "d") {
-          minutes = midpoint * 1440;
-        } else if (unit === "w") {
-          minutes = midpoint * 10080; // weeks to minutes
-        } else if (unit === "m") {
-          minutes = midpoint * 43200; // months (30 days) to minutes
-        } else if (unit === "y") {
-          minutes = midpoint * 525600; // years to minutes
-        }
-      } else {
-        // Single value bucket like "1d"
-        const num = parseInt(intervalStr);
-        const unit = intervalStr.slice(-1);
-
-        if (unit === "h") {
-          minutes = num * 60;
-        } else if (unit === "d") {
-          minutes = num * 1440;
-        } else if (unit === "w") {
-          minutes = num * 10080;
-        } else if (unit === "m") {
-          minutes = num * 43200; // months (30 days)
-        } else if (unit === "y") {
-          minutes = num * 525600;
-        }
-      }
-
-      totalInterval += minutes * interval.count;
-      totalCards += interval.count;
-    });
-
-    if (totalCards === 0) return 0;
-    const avgMinutes = totalInterval / totalCards;
-    return Math.round(avgMinutes / 1440); // Convert back to days
-  }
-
-  /** Cards due in today's study day, overdue ones included: the forecast's buckets are study days. */
-  getDueToday(statistics: Statistics | null, now: Date = new Date()): number {
-    if (!statistics?.forecast || statistics.forecast.length === 0) return 0;
-    const today = studyDayKey(now, this.settings.review.nextDayStartsAt);
-    return statistics.forecast.find((day) => day.date === today)?.dueCount ?? 0;
-  }
-
-  /** How many study days after today's a forecast day is: 0 for today, 1 for tomorrow. */
-  forecastDayOffset(date: string, now: Date = new Date()): number {
-    const today = studyDayStart(now, this.settings.review.nextDayStartsAt);
-    const [year, month, day] = date.split("-").map(Number);
-    // Local calendar dates, not a UTC parse; rounding absorbs 23- and 25-hour days.
-    const from = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-    return Math.round((new Date(year, month - 1, day).getTime() - from.getTime()) / 86400000);
-  }
-
-  /** Cards due in the study day after today's. */
-  getDueTomorrow(statistics: Statistics | null, now: Date = new Date()): number {
-    if (!statistics?.forecast || statistics.forecast.length === 0) return 0;
-    const next = studyDayStart(now, this.settings.review.nextDayStartsAt);
-    next.setDate(next.getDate() + 1);
-    const tomorrow = toLocalDateString(next);
-    return statistics.forecast.find((day) => day.date === tomorrow)?.dueCount ?? 0;
-  }
-
-  /**
-   * Calculate maturity ratio (mature cards / total cards)
-   */
-  getMaturityRatio(statistics: Statistics | null): number {
-    if (!statistics?.cardStats) return 0;
-    const { new: newCards, review, mature } = statistics.cardStats;
-    const total = newCards + (review || 0) + mature;
-    if (total === 0) return 0;
-    return (mature / total) * 100;
-  }
-
-  /**
-   * Get total cards count
-   */
-  getTotalCards(statistics: Statistics | null): number {
-    if (!statistics?.cardStats) return 0;
-    const { new: newCards, review, mature } = statistics.cardStats;
-    return newCards + (review || 0) + mature;
-  }
-
-  /**
-   * Review load and backlog on each of `totalDays` study days from today's. Each deck is simulated on its own:
-   * up to its daily capacity of due cards is reviewed, and the rest wait as backlog.
-   */
-  async simulateFutureDueLoad(
-    deckIds: string[],
-    totalDays: number,
-    now: Date = new Date()
-  ): Promise<BacklogForecastData[]> {
-    if (!deckIds || deckIds.length === 0 || totalDays <= 0) return [];
-    // Study days, as the forecast keys them: each day's start, then the window's end.
-    const rollover = this.settings.review.nextDayStartsAt;
-    const bounds = Array.from({ length: totalDays + 1 }, (_, i) => studyDayStartAfter(now, rollover, i).getTime());
-    const start = new Date(bounds[0]);
-    const out: BacklogForecastData[] = bounds.slice(0, -1).map((ms) => ({
-      date: toLocalDateString(new Date(ms)),
-      scheduledDue: 0,
-      projectedBacklog: 0,
-    }));
-
-    let trained: Promise<number[] | undefined> | undefined;
-    const trainedWeights = () => (trained ??= this.activeTrainedWeights());
-    for (const deckId of new Set(deckIds)) {
-      const cards = (await this.db.getFlashcardsByDeck(deckId)).filter((card) => isSchedulable(card, now));
-      if (cards.length === 0) continue;
-      const profile = (await this.db.getDeckWithProfile(deckId))?.profile ?? DEFAULT_DECK_PROFILE;
-      const capacity = await this.computeCapacity(deckId, profile, start, 30);
-      // Today's capacity is what is left after the review cards already studied today.
-      const reviewedToday = await this.db.countReviewCardDays(
-        deckId,
-        start.toISOString(),
-        now.toISOString(),
-        rollover
-      );
-      const days = simulateDeckBacklog(
-        cards,
-        bounds,
-        await this.schedulerFsrs(profile, rollover, trainedWeights),
-        capacity,
-        Math.max(0, capacity - reviewedToday)
-      );
-      days.forEach((day, i) => {
-        out[i].scheduledDue += day.due;
-        out[i].projectedBacklog += day.backlog;
-      });
-    }
-    return out;
-  }
-
-  /**
    * `days` study days from today's, simulated at each deck's limits: new cards come at the deck's pace over the last
    * 30 days, never above its new-card limit, and every card is graded the way the logs grade.
    */
@@ -2695,7 +2267,7 @@ export class StatisticsService {
     const simulated: SimulatedDay[][] = [];
     for (let run = 0; run < Math.max(1, runs); run++) {
       await yieldToUI();
-      simulated.push(runSimulation(decks, split.grades, days, { seed: run + 1 }));
+      simulated.push(runSimulation(decks, split.grades, days, { seed: run + 1, now: (now.getTime() - start) / 86400000 }));
     }
     const mean = (i: number, key: keyof SimulatedDay) =>
       simulated.reduce((sum, result) => sum + result[i][key], 0) / simulated.length;
@@ -2738,32 +2310,6 @@ export class StatisticsService {
     return { grades: blendGradeSplit(first, recalled), secondsPerReview: timed > 0 ? ms / timed / 1000 : null };
   }
 
-  /** The projected backlog on each of `days`, matched by date; null where the simulation has no such day. */
-  backlogOnDays(
-    days: readonly { date: string }[],
-    backlog: readonly BacklogForecastData[]
-  ): (number | null)[] {
-    const byDate = new Map(backlog.map((day) => [day.date, day.projectedBacklog]));
-    return days.map((day) => byDate.get(day.date) ?? null);
-  }
-
-  /** The FSRS the scheduler reviews a deck's cards with; unusable stored settings fall back to the defaults. */
-  private async schedulerFsrs(
-    profile: Pick<DeckProfile, "fsrs">,
-    nextDayStartsAt: number,
-    trainedWeights: () => Promise<number[] | undefined>
-  ): Promise<FSRS> {
-    const config = profile.fsrs ?? DEFAULT_DECK_PROFILE.fsrs;
-    return new FSRS({
-      requestRetention: validateRequestRetention(config.requestRetention)
-        ? config.requestRetention
-        : DEFAULT_FSRS_PARAMETERS.requestRetention,
-      profile: config.profile,
-      weights: config.profile === "TRAINED" ? await trainedWeights() : undefined,
-      nextDayStartsAt,
-    });
-  }
-
   private deckModels(): DeckModels {
     let sets: Promise<ActiveModelSets> | undefined;
     let histories: Promise<Map<string, MemoryReview[]>> | undefined;
@@ -2783,96 +2329,6 @@ export class StatisticsService {
       weights,
       nextDayStartsAt: this.settings.review.nextDayStartsAt,
     });
-  }
-
-  /** The trained weight set the TRAINED profile uses, if there is a usable one. */
-  private async activeTrainedWeights(): Promise<number[] | undefined> {
-    return usableTrainedWeights(await this.db.getActiveTrainedWeightSet());
-  }
-
-  /** A deck's daily review capacity: its review limit, else its average over the `windowDays` before `start`. */
-  private async computeCapacity(
-    deckId: string,
-    profile: Pick<DeckProfile, "hasReviewCardsLimitEnabled" | "reviewCardsPerDay">,
-    start: Date,
-    windowDays: number
-  ): Promise<number> {
-    if (profile.hasReviewCardsLimitEnabled && profile.reviewCardsPerDay > 0) {
-      return profile.reviewCardsPerDay;
-    }
-    const reviewed = await this.db.countReviewCardDays(
-      deckId,
-      studyDayStartAfter(start, this.settings.review.nextDayStartsAt, -windowDays).toISOString(),
-      start.toISOString(),
-      this.settings.review.nextDayStartsAt
-    );
-    return Math.max(0, reviewed / windowDays);
-  }
-
-  /**
-   * Create FSRS instance with deck-specific configuration
-   */
-  getFilteredForecastData(
-    statistics: Statistics | null,
-    maxDays: number,
-    onlyNonZero = false
-  ): FutureDueData[] {
-    if (!statistics?.forecast || statistics.forecast.length === 0) {
-      return [];
-    }
-
-    const actualForecast = statistics.forecast.slice(
-      0,
-      Math.min(maxDays, statistics.forecast.length)
-    );
-
-    if (onlyNonZero) {
-      return actualForecast.filter((day) => day.dueCount > 0).slice(0, maxDays);
-    }
-
-    return actualForecast;
-  }
-
-  /**
-   * Calculate forecast statistics
-   */
-  calculateForecastStats(
-    statistics: Statistics | null,
-    flashcards: Flashcard[],
-    timeframeDays: number,
-    now: Date = new Date()
-  ) {
-    if (!statistics?.forecast || statistics.forecast.length === 0) {
-      return {
-        totalReviews: 0,
-        averagePerDay: 0,
-        dueTomorrow: 0,
-        dailyLoad: 0,
-      };
-    }
-
-    const actualForecast = statistics.forecast.slice(0, timeframeDays);
-    const totalReviews = actualForecast.reduce(
-      (sum, day) => sum + day.dueCount,
-      0
-    );
-    const averagePerDay = totalReviews / Math.max(1, actualForecast.length);
-    const dueTomorrow = this.getDueTomorrow(statistics, now);
-
-    // Calculate average daily load over the period
-    const nonZeroDays = actualForecast.filter((day) => day.dueCount > 0);
-    const dailyLoad =
-      nonZeroDays.length > 0
-        ? nonZeroDays.reduce((sum, day) => sum + day.dueCount, 0) /
-          nonZeroDays.length
-        : 0;
-
-    return {
-      totalReviews: Math.round(totalReviews),
-      averagePerDay: Math.round(averagePerDay * 10) / 10,
-      dueTomorrow,
-      dailyLoad: Math.round(dailyLoad * 10) / 10,
-    };
   }
 
   /**
@@ -2971,21 +2427,6 @@ export class StatisticsService {
       totalCount: totalCount,
       matureCount: totalMature,
     };
-  }
-
-  /**
-   * Get statistics for all decks
-   */
-  async getAllDeckStats(): Promise<DeckStats[]> {
-    const decks = await this.db.getAllDecks();
-    const stats = [];
-
-    for (const deck of decks) {
-      const deckStats = await this.getDeckStats(deck.id);
-      stats.push(deckStats);
-    }
-
-    return stats;
   }
 
   /**

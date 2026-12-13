@@ -126,10 +126,6 @@ export interface ReviewTotalsRow {
   total_time_ms: number;
 }
 
-export interface BacklogRow {
-  n: number;
-}
-
 export interface OverdueRow {
   overdue_count: number;
 }

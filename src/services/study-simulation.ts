@@ -60,7 +60,7 @@ export interface SimulatedDay {
   learned: number;
   /** Due cards still waiting at the day's end. */
   backlog: number;
-  /** Cards expected to be remembered on the day: the sum of every studied card's chance of recall. */
+  /** Cards expected to be remembered as the day starts, before its reviews (the first day at `now`): the summed chance of recall. */
   remembered: number;
 }
 
@@ -74,6 +74,8 @@ export interface SimulationOptions {
   /** Runs averaged together; more runs give a smoother result. */
   runs?: number;
   seed?: number;
+  /** Days from the first day's start to now, when the first day's `remembered` is taken. */
+  now?: number;
 }
 
 /** Grade weights for a learner without enough history of their own. */
@@ -177,11 +179,19 @@ interface Card<S> {
   state: S;
   lastReview: number;
   dueDay: number;
+  /** The first day `remembered` counts the card on its current state. */
+  countFrom: number;
 }
 
 const byDue = <S>(a: Card<S>, b: Card<S>) => a.dueDay - b.dueDay || a.lastReview - b.lastReview;
 
-function simulateDeck<S>(deck: SimulationDeck<S>, split: GradeSplit, out: SimulatedDay[], random: () => number): void {
+function simulateDeck<S>(
+  deck: SimulationDeck<S>,
+  split: GradeSplit,
+  out: SimulatedDay[],
+  random: () => number,
+  now: number
+): void {
   const days = out.length;
   const { model } = deck;
   const arriving: Card<S>[][] = Array.from({ length: days }, () => []);
@@ -190,14 +200,14 @@ function simulateDeck<S>(deck: SimulationDeck<S>, split: GradeSplit, out: Simula
   // The chance of recall on each sampled day from the card's last review up to `until`.
   const step = rememberedStep(days);
   const remember = (card: Card<S>, until: number) => {
-    const from = Math.max(0, Math.floor(card.lastReview));
+    const from = card.countFrom;
     const first = Math.ceil(from / step) * step;
     const last = days - 1;
     const tail = last % step !== 0 && from <= last && last < until;
     if (first >= until && !tail) return;
     const recall = model.recallCurve(card.state);
     for (let day = first; day < until; day += step) {
-      out[day].remembered += recall(day - card.lastReview);
+      out[day].remembered += recall((day === 0 ? now : day) - card.lastReview);
     }
     if (tail) out[last].remembered += recall(last - card.lastReview);
   };
@@ -216,6 +226,7 @@ function simulateDeck<S>(deck: SimulationDeck<S>, split: GradeSplit, out: Simula
     card.state = next;
     card.lastReview = day;
     card.dueDay = day + (studyDays ?? 1);
+    card.countFrom = day + 1;
     if (card.dueDay < days) arriving[card.dueDay].push(card);
     else remember(card, days);
   };
@@ -225,6 +236,7 @@ function simulateDeck<S>(deck: SimulationDeck<S>, split: GradeSplit, out: Simula
       state: input.state,
       lastReview: Number.isFinite(input.lastReview) ? input.lastReview : Math.min(0, Math.floor(input.dueDay)),
       dueDay: Math.floor(input.dueDay),
+      countFrom: 0,
     };
     // Studied today already and due again today: the review limit counts it once a day, so it waits for tomorrow.
     if (card.lastReview >= 0 && card.dueDay < 1) card.dueDay = 1;
@@ -245,7 +257,7 @@ function simulateDeck<S>(deck: SimulationDeck<S>, split: GradeSplit, out: Simula
 
     for (let i = 0; i < reviews; i++) {
       const card = queue[i];
-      remember(card, day);
+      remember(card, day + 1);
       const elapsed = Math.max(0, day - card.lastReview);
       const recalled = random() < model.recall(card.state, elapsed);
       const grade = recalled ? 2 + pick(split.recalled, random()) : 1;
@@ -259,7 +271,7 @@ function simulateDeck<S>(deck: SimulationDeck<S>, split: GradeSplit, out: Simula
       const grade = 1 + pick(split.first, random());
       out[day].learned++;
       const first = model.first(grade);
-      settle({ state: first, lastReview: day, dueDay: day }, first, grade, day);
+      settle({ state: first, lastReview: day, dueDay: day, countFrom: day + 1 }, first, grade, day);
     }
   }
   for (const card of waiting) remember(card, days);
@@ -287,8 +299,8 @@ export function simulateStudy(
   for (let run = 0; run < runs; run++) {
     decks.forEach((deck, i) => {
       const random = mulberry32((options.seed ?? 1) + run * 0x9e3779b1 + i * 0x85ebca6b);
-      if (isFsrs7Deck(deck)) simulateDeck(deck, split, total, random);
-      else simulateDeck(deck, split, total, random);
+      if (isFsrs7Deck(deck)) simulateDeck(deck, split, total, random, options.now ?? 0);
+      else simulateDeck(deck, split, total, random, options.now ?? 0);
     });
   }
   fillRemembered(total);

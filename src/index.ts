@@ -18,7 +18,6 @@ export {
   CURRENT_SCHEMA_VERSION,
   BACKUP_TABLES_SQL,
   buildMigrationSQL,
-  reviewCardDaysSQL,
 } from "./database/schemas";
 export { remapCardIdsToDeckIndependent } from "./database/remapCardIds";
 export * from "./database/note-order";
@@ -100,9 +99,6 @@ export type {
   PredictionCheck,
   PredictionModel,
   RecallToday,
-  TimeframeStats,
-  FutureDueData,
-  BacklogForecastData,
   StatisticsRange,
   StatisticsTimeframe,
   KnowledgePoint,

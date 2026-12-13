@@ -178,7 +178,7 @@ srs-benchmark has no default-weight FSRS-6 row, and our default rows are pooled 
 - [metrics.ts](metrics.ts) — LogLoss, RMSE-bins, AUC, pooled and per user
 - [runBenchmark.ts](runBenchmark.ts) — orchestrates load → replay/train → metrics → results.json and the console report
 - [timeSeriesSplit.ts](timeSeriesSplit.ts) — sklearn-style TimeSeriesSplit
-- [trainAndEval.ts](trainAndEval.ts) — in-house FSRS-6 optimiser per user (`--trainer ts`) and the earlier FSRS-6-only train flow
+- [trainAndEval.ts](trainAndEval.ts) — `--train` options and the in-house FSRS-6 optimiser per user (`--trainer ts`)
 - [smoke.ts](smoke.ts) — synthetic-data smoke test: FSRS-6 replay, FSRS-6 vs FSRS-7 default, trained with both trainers (no dataset needed)
 - [specCheck.ts](specCheck.ts) — FSRS-6 primitives against py-fsrs reference math (`npm run benchmark:spec-check`)
 - [compareOptimizers.ts](compareOptimizers.ts) — in-house FSRS-6 optimiser vs fsrs-rs (`npm run benchmark:compare`)

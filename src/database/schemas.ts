@@ -8,7 +8,6 @@ import {
   headingProfileId,
   headingProfileName,
 } from "./types";
-import { getStudyDaySQL } from "../utils/date-utils";
 import { HIDDEN_LIVE_SET, SUPPORTED_WEIGHTS_VERSIONS } from "../algorithm/fsrs-weights";
 
 import { CURRENT_SCHEMA_VERSION } from "./schema-version";
@@ -1821,107 +1820,10 @@ export const SQL_QUERIES = {
     LIMIT 1
   `,
 
-  // Daily review counts
-  COUNT_NEW_CARDS_TODAY: `
-    SELECT COUNT(*) as count FROM review_logs rl
-    JOIN flashcards f ON rl.flashcard_id = f.id
-    WHERE f.deck_id = ?
-      AND rl.reviewed_at >= datetime('now', 'start of day')
-      AND rl.reviewed_at < datetime('now', 'start of day', '+1 day')
-      AND (rl.old_interval_minutes = 0 OR f.repetitions = 1)
-  `,
-
-  COUNT_REVIEW_CARDS_TODAY: `
-    SELECT COUNT(*) as count FROM review_logs rl
-    JOIN flashcards f ON rl.flashcard_id = f.id
-    WHERE f.deck_id = ?
-      AND rl.reviewed_at >= datetime('now', 'start of day')
-      AND rl.reviewed_at < datetime('now', 'start of day', '+1 day')
-      AND rl.old_interval_minutes > 0
-  `,
-
-  // Statistics queries. NB: these counts feed quota / queue UIs and so
-  // exclude suspended + actively-buried cards. The "total" / "mature" /
-  // forecast distributions in GET_CARD_STATS and GET_INTERVAL_DISTRIBUTION
-  // intentionally do not filter, mirroring Anki's behavior.
-  COUNT_NEW_CARDS: `
-    SELECT COUNT(*) FROM flashcards
-    WHERE deck_id = ? AND state = 'new' AND due_date <= ?
-      AND suspended_at IS NULL
-      AND (buried_until IS NULL OR buried_until <= ?)
-  `,
-
-  COUNT_DUE_CARDS: `
-    SELECT COUNT(*) FROM flashcards
-    WHERE deck_id = ? AND state = 'review' AND due_date <= ?
-      AND suspended_at IS NULL
-      AND (buried_until IS NULL OR buried_until <= ?)
-  `,
-
-  COUNT_TOTAL_CARDS: `
-    SELECT COUNT(*) FROM flashcards WHERE deck_id = ?
-  `,
-
   // Migration helpers
   CHECK_EXISTING_TABLES: `
     SELECT name FROM sqlite_master
     WHERE type='table' AND name IN ('decks', 'flashcards', 'review_logs')
-  `,
-
-  GET_CARD_STATS: `
-    SELECT
-      CASE
-        WHEN f.state = 'new' THEN 'new'
-        WHEN f.state = 'review' AND f.stability >= 21 THEN 'mature'
-        ELSE 'review'
-      END as card_type,
-      COUNT(*) as count
-    FROM flashcards f
-    GROUP BY card_type
-  `,
-
-  GET_ANSWER_BUTTON_STATS: `
-    SELECT
-      rl.rating_label,
-      COUNT(*) as count
-    FROM review_logs rl
-    WHERE rl.reviewed_at >= ? AND rl.reviewed_at <= ?
-    GROUP BY rl.rating_label
-  `,
-
-  GET_INTERVAL_DISTRIBUTION: `
-    SELECT
-      CASE
-        WHEN f.interval < 1440 THEN '<1d'
-        WHEN f.interval < 10080 THEN '1-7d'
-        WHEN f.interval < 43200 THEN '1-4w'
-        WHEN f.interval < 129600 THEN '1-3m'
-        WHEN f.interval < 525600 THEN '3-12m'
-        ELSE '>1y'
-      END as interval_range,
-      COUNT(*) as count
-    FROM flashcards f
-    WHERE f.state = 'review'
-    GROUP BY interval_range
-    ORDER BY
-      CASE interval_range
-        WHEN '<1d' THEN 1
-        WHEN '1-7d' THEN 2
-        WHEN '1-4w' THEN 3
-        WHEN '1-3m' THEN 4
-        WHEN '3-12m' THEN 5
-        WHEN '>1y' THEN 6
-      END
-  `,
-
-  GET_PACE_STATS: `
-    SELECT
-      AVG(rl.time_elapsed_ms / 1000.0) as avg_pace,
-      SUM(rl.time_elapsed_ms / 1000.0) as total_time
-    FROM review_logs rl
-    WHERE rl.reviewed_at >= ? AND rl.reviewed_at <= ?
-      AND rl.time_elapsed_ms IS NOT NULL
-      AND rl.time_elapsed_ms > 0
   `,
 
   // Review Session operations
@@ -2225,19 +2127,6 @@ export const SQL_QUERIES = {
 };
 
 // Backup table creation SQL - matches main database schema exactly
-/** A deck's review-state cards studied in [?, ?), each counted once a study day: what the review limit counts. */
-export function reviewCardDaysSQL(nextDayStartsAt: number): string {
-  return `
-    SELECT COUNT(DISTINCT rl.flashcard_id || '|' || ${getStudyDaySQL("rl.reviewed_at", nextDayStartsAt)}) AS n
-    FROM review_logs rl
-    JOIN flashcards f ON f.id = rl.flashcard_id
-    WHERE f.deck_id = ?
-      AND rl.old_state = 'review'
-      AND rl.reviewed_at >= ?
-      AND rl.reviewed_at < ?
-  `;
-}
-
 export const BACKUP_TABLES_SQL = `
   CREATE TABLE review_logs (
     id TEXT PRIMARY KEY,
