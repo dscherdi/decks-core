@@ -2398,6 +2398,8 @@ export const it: Translations = {
       showProgress: "Mostra progresso",
       showProgressDesc:
         "Mostra la barra di progresso durante le sessioni di ripasso",
+      showBreadcrumbs: "Mostra percorso",
+      showBreadcrumbsDesc: "Sopra ogni scheda in ripasso e ripasso intensivo: i titoli sotto cui si trova nella sua nota. Gli esami non lo mostrano mai.",
       keyboardShortcuts: "Scorciatoie da tastiera",
       enableShortcuts: "Attiva le scorciatoie da tastiera",
       keyboardShortcutsDesc:

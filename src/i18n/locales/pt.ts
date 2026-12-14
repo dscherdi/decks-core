@@ -2320,6 +2320,8 @@ export const pt: Translations = {
       heading: "Sessões de revisão",
       showProgress: "Mostrar progresso",
       showProgressDesc: "Exibir barra de progresso durante as sessões de revisão",
+      showBreadcrumbs: "Mostrar trilha",
+      showBreadcrumbsDesc: "Acima de cada cartão na revisão e na revisão intensiva: os títulos sob os quais ele está na nota. As provas nunca a mostram.",
       keyboardShortcuts: "Atalhos de teclado",
       enableShortcuts: "Ativar atalhos de teclado",
       keyboardShortcutsDesc: "Ativar atalhos de teclado na janela de revisão (1-4 para a dificuldade)",

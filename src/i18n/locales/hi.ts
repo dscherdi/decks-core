@@ -2404,6 +2404,8 @@ export const hi: Translations = {
       showProgress: "प्रगति दिखाएं",
       showProgressDesc:
         "समीक्षा सत्र के दौरान प्रगति पट्टी (progress bar) प्रदर्शित करें",
+      showBreadcrumbs: "ब्रेडक्रंब दिखाएँ",
+      showBreadcrumbsDesc: "समीक्षा और गहन अभ्यास में हर कार्ड के ऊपर: नोट में जिन शीर्षकों के नीचे वह है। परीक्षाओं में यह कभी नहीं दिखता।",
       keyboardShortcuts: "कीबोर्ड शॉर्टकट",
       enableShortcuts: "कीबोर्ड शॉर्टकट सक्षम करें",
       keyboardShortcutsDesc:

@@ -2415,6 +2415,8 @@ export const es: Translations = {
       showProgress: "Mostrar progreso",
       showProgressDesc:
         "Mostrar barra de progreso durante las sesiones de repaso",
+      showBreadcrumbs: "Mostrar ruta",
+      showBreadcrumbsDesc: "Encima de cada tarjeta en repaso y repaso intensivo: los encabezados bajo los que está en su nota. Los exámenes nunca la muestran.",
       keyboardShortcuts: "Atajos de teclado",
       enableShortcuts: "Activar atajos de teclado",
       keyboardShortcutsDesc:

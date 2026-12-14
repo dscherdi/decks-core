@@ -2375,6 +2375,8 @@ export const ja: Translations = {
       heading: "復習セッション",
       showProgress: "進捗を表示",
       showProgressDesc: "復習セッション中に進捗バーを表示",
+      showBreadcrumbs: "パンくずを表示",
+      showBreadcrumbsDesc: "復習と集中復習で、各カードの上にノート内の見出しの位置を表示します。試験では表示しません。",
       keyboardShortcuts: "キーボードショートカット",
       enableShortcuts: "キーボードショートカットを有効化",
       keyboardShortcutsDesc:

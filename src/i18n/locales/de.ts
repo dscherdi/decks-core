@@ -2423,6 +2423,8 @@ export const de: Translations = {
       showProgress: "Fortschritt anzeigen",
       showProgressDesc:
         "Fortschrittsbalken während Wiederholungssitzungen anzeigen",
+      showBreadcrumbs: "Pfad anzeigen",
+      showBreadcrumbsDesc: "Über jeder Karte beim Lernen und Pauken: die Überschriften, unter denen sie in ihrer Notiz steht. Prüfungen zeigen ihn nie.",
       keyboardShortcuts: "Tastenkürzel",
       enableShortcuts: "Tastenkürzel aktivieren",
       keyboardShortcutsDesc:

@@ -2410,6 +2410,8 @@ export const fr: Translations = {
       showProgress: "Afficher la progression",
       showProgressDesc:
         "Afficher la barre de progression pendant les sessions de révision",
+      showBreadcrumbs: "Afficher le chemin",
+      showBreadcrumbsDesc: "Au-dessus de chaque carte en révision et en bachotage : les titres sous lesquels elle se trouve dans sa note. Les examens ne l’affichent jamais.",
       keyboardShortcuts: "Raccourcis clavier",
       enableShortcuts: "Activer les raccourcis clavier",
       keyboardShortcutsDesc:

@@ -2388,6 +2388,8 @@ export const ru: Translations = {
       heading: "Сессии повторения",
       showProgress: "Показывать прогресс",
       showProgressDesc: "Показывать индикатор прогресса во время сессий",
+      showBreadcrumbs: "Показывать путь",
+      showBreadcrumbsDesc: "Над каждой карточкой при повторении и зубрёжке — заголовки, под которыми она стоит в заметке. На экзаменах путь не показывается.",
       keyboardShortcuts: "Сочетания клавиш",
       enableShortcuts: "Включить горячие клавиши",
       keyboardShortcutsDesc:

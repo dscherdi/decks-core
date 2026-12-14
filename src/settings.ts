@@ -12,6 +12,7 @@ export interface DecksSettings {
   // Review Session Settings
   review: {
     showProgress: boolean;
+    showBreadcrumbs: boolean; // The headings a card sits under, above it in review and cram
     enableKeyboardShortcuts: boolean;
     sessionDuration: number; // Session duration in minutes (1-60, default 25)
     nextDayStartsAt: number; // Hour (0-23) when study day rolls over (default 4 AM)
@@ -109,6 +110,7 @@ export interface DecksSettings {
 export const DEFAULT_SETTINGS: DecksSettings = {
   review: {
     showProgress: true,
+    showBreadcrumbs: true,
     enableKeyboardShortcuts: true,
     sessionDuration: 25,
     nextDayStartsAt: 4,

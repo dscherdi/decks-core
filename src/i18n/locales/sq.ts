@@ -2416,6 +2416,8 @@ export const sq: Translations = {
       showProgress: "Shfaq progresin",
       showProgressDesc:
         "Shfaq shiritin e progresit gjatë sesioneve të rishikimit",
+      showBreadcrumbs: "Shfaq shtegun",
+      showBreadcrumbsDesc: "Mbi çdo kartë në rishikim dhe përsëritje intensive: titujt nën të cilët ndodhet në shënimin e saj. Provimet nuk e shfaqin kurrë.",
       keyboardShortcuts: "Shkurtoret e tastierës",
       enableShortcuts: "Aktivizo shkurtoret e tastierës",
       keyboardShortcutsDesc:

@@ -2405,6 +2405,8 @@ export const tr: Translations = {
       showProgress: "İlerlemeyi göster",
       showProgressDesc:
         "Tekrar oturumları sırasında ilerleme çubuğunu görüntüle",
+      showBreadcrumbs: "Yolu göster",
+      showBreadcrumbsDesc: "Tekrar ve yoğun tekrarda her kartın üstünde: notunda altında durduğu başlıklar. Sınavlarda hiç gösterilmez.",
       keyboardShortcuts: "Klavye kısayolları",
       enableShortcuts: "Klavye kısayollarını etkinleştir",
       keyboardShortcutsDesc:

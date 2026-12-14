@@ -2332,6 +2332,8 @@ export const zh: Translations = {
       heading: "复习会话",
       showProgress: "显示进度",
       showProgressDesc: "在复习会话期间显示进度条",
+      showBreadcrumbs: "显示面包屑",
+      showBreadcrumbsDesc: "在复习和突击复习中，于每张卡片上方显示它在笔记中所属的标题。考试中从不显示。",
       keyboardShortcuts: "键盘快捷键",
       enableShortcuts: "启用键盘快捷键",
       keyboardShortcutsDesc: "在复习窗口启用键盘快捷键（1-4 表示难度）",

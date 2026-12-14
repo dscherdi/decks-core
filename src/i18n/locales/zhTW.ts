@@ -2352,6 +2352,8 @@ export const zhTW: Translations = {
       heading: "複習階段",
       showProgress: "顯示進度",
       showProgressDesc: "在複習階段中顯示進度列",
+      showBreadcrumbs: "顯示路徑",
+      showBreadcrumbsDesc: "在複習和衝刺複習中，於每張卡片上方顯示它在筆記中所屬的標題。考試中從不顯示。",
       keyboardShortcuts: "鍵盤快速鍵",
       enableShortcuts: "啟用鍵盤快捷鍵",
       keyboardShortcutsDesc: "在複習視窗中啟用鍵盤快速鍵 (1-4 用於選擇困難度)",

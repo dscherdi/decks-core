@@ -2321,6 +2321,8 @@ export const en = {
       heading: "Review sessions",
       showProgress: "Show progress",
       showProgressDesc: "Display progress bar during review sessions",
+      showBreadcrumbs: "Show breadcrumb",
+      showBreadcrumbsDesc: "Above each card in review and cram, the headings it sits under in its note. Exams never show it.",
       keyboardShortcuts: "Keyboard shortcuts",
       enableShortcuts: "Enable keyboard shortcuts",
       keyboardShortcutsDesc: "Enable keyboard shortcuts in review modal (1-4 for difficulty)",

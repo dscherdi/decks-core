@@ -2368,6 +2368,8 @@ export const ar: Translations = {
       heading: "جلسات المراجعة",
       showProgress: "إظهار التقدم",
       showProgressDesc: "عرض شريط التقدم أثناء جلسات المراجعة",
+      showBreadcrumbs: "إظهار المسار",
+      showBreadcrumbsDesc: "فوق كل بطاقة في المراجعة والمراجعة المكثفة: العناوين التي تقع تحتها في ملاحظتها. لا يظهر في الامتحانات أبدًا.",
       keyboardShortcuts: "اختصارات لوحة المفاتيح",
       enableShortcuts: "تفعيل اختصارات لوحة المفاتيح",
       keyboardShortcutsDesc: "تفعيل الاختصارات في نافذة المراجعة (1-4 للصعوبة)",
