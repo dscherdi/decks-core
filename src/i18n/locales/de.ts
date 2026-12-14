@@ -151,6 +151,15 @@ export const de: Translations = {
     openFullWidth: "In voller Breite öffnen",
     phoneLink: "Auf dem Handy lernen",
     openTab: "Decks-Tab öffnen",
+    aiTitle: "Karteikarten mit KI erstellen",
+    aiIntro: "Mach aus Notizen, PDFs und Folien Karten und behalte oder verwirf jede einzeln. Wähle, wie Decks ein Modell erreicht.",
+    aiProDesc: "Kein Schlüssel nötig. Melde dich einmal im Browser an.",
+    aiOwnKey: "Eigener API-Schlüssel",
+    aiOwnKeyDesc: "Nutze dein Konto beim Anbieter oder ein lokales Modell.",
+    aiTurnOn: "KI einschalten",
+    aiSettingsHint: "Modelle, PDF-Lesen und dein Konto bleiben in den Einstellungen unter KI-Funktionen.",
+    aiNeedsKey: "Füge zuerst einen Schlüssel ein.",
+    aiNeedsUrl: "Gib zuerst die Server-URL ein.",
   },
 
   ribbon: {

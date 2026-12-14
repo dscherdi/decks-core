@@ -151,6 +151,15 @@ export const sq: Translations = {
     openFullWidth: "Hap në gjerësi të plotë",
     phoneLink: "Studio në telefon",
     openTab: "Hap skedën Decks",
+    aiTitle: "Krijo karta me IA",
+    aiIntro: "Kthe shënimet, PDF-të dhe sllajdet në karta, pastaj mbaj ose hidh secilën. Zgjidh si arrin Decks te një model.",
+    aiProDesc: "Asnjë çelës për të konfiguruar. Hyr një herë në shfletues.",
+    aiOwnKey: "Çelësi yt API",
+    aiOwnKeyDesc: "Përdor llogarinë tënde te ofruesi ose një model lokal.",
+    aiTurnOn: "Aktivizo IA-në",
+    aiSettingsHint: "Modelet, leximi i PDF-ve dhe llogaria jote mbeten te cilësimet, nën Funksionet e IA-së.",
+    aiNeedsKey: "Ngjit fillimisht një çelës.",
+    aiNeedsUrl: "Fut fillimisht URL-në e serverit.",
   },
 
   ribbon: {

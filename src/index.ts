@@ -212,6 +212,7 @@ export {
   loadDeckForecasts,
   loadDeckLevels,
   loadNodeLevels,
+  sumNodeLevels,
   loadNodeNumbers,
   loadRecentDecks,
   masteryPercent,

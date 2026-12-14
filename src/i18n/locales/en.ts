@@ -149,6 +149,15 @@ export const en = {
     openFullWidth: "Open full width",
     phoneLink: "Study on your phone",
     openTab: "Open the Decks tab",
+    aiTitle: "Generate flashcards with AI",
+    aiIntro: "Turn notes, PDFs and slides into cards, then keep or discard each one. Choose how Decks reaches a model.",
+    aiProDesc: "No key to set up. Sign in once in your browser.",
+    aiOwnKey: "Your own API key",
+    aiOwnKeyDesc: "Use your provider account, or a local model.",
+    aiTurnOn: "Turn on AI",
+    aiSettingsHint: "Models, PDF reading and your account stay in the settings, under AI features.",
+    aiNeedsKey: "Paste a key first.",
+    aiNeedsUrl: "Enter the server URL first.",
   },
 
   ribbon: {

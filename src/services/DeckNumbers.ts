@@ -186,6 +186,16 @@ function nodeStudyDeckIds(node: NodeShape, examDeckIds: ReadonlySet<string>): st
   return node.kind === "leaf" ? own : own.filter((id) => !examDeckIds.has(id));
 }
 
+/** A node's levels summed from levels already loaded per deck; null for a custom deck, which isn't per deck. */
+export function sumNodeLevels(
+  all: ReadonlyMap<string, DeckLevels>,
+  node: NodeShape,
+  examDeckIds: ReadonlySet<string> = new Set()
+): DeckLevels | null {
+  if (node.customDeck) return null;
+  return nodeStudyDeckIds(node, examDeckIds).reduce((sum, id) => addLevels(sum, all.get(id)), emptyLevels());
+}
+
 /** One deck list node's levels: its decks summed, or a custom deck's own cards. */
 export async function loadNodeLevels(
   service: NodeService,

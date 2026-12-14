@@ -8,6 +8,7 @@ import {
   loadNodeNumbers,
   masteryPercent,
   summarizeCards,
+  sumNodeLevels,
 } from "../DeckNumbers";
 
 const DAY = 86_400_000;
@@ -91,6 +92,18 @@ describe("deck numbers", () => {
     const numbers = await loadNodeNumbers(service, folder, bounds, new Set(["exam"]));
     expect(numbers.levels.count).toEqual({ new: 1, learning: 0, young: 0, mature: 1, strong: 0, mastered: 1 });
     expect([numbers.forecast[0], numbers.forecast[1]]).toEqual([1, 1]);
+  });
+
+  it("sums a node from levels loaded once for every deck", async () => {
+    deck("a", [{ state: "review", stability: 21, due: NOW }, { state: "new" }]);
+    deck("b", [{ state: "review", stability: 400, due: NOW }]);
+    deck("exam", [{ state: "new" }]);
+    const all = await loadDeckLevels(service);
+    const folder = { kind: "folder", deckIds: ["a", "b", "exam"] } as const;
+    const loaded = await loadNodeNumbers(service, folder, forecastBounds(NOW, 4), new Set(["exam"]));
+    expect(sumNodeLevels(all, folder, new Set(["exam"]))).toEqual(loaded.levels);
+    expect(sumNodeLevels(all, { kind: "leaf", deckIds: ["exam"] }, new Set(["exam"]))?.count.new).toBe(1);
+    expect(sumNodeLevels(all, { kind: "leaf", deckIds: [], customDeck: {} as never })).toBeNull();
   });
 
   it("counts a card list in memory the same way", () => {

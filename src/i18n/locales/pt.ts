@@ -152,6 +152,15 @@ export const pt: Translations = {
     openFullWidth: "Abrir na largura total",
     phoneLink: "Estude no celular",
     openTab: "Abrir a aba Decks",
+    aiTitle: "Gerar cartões com IA",
+    aiIntro: "Transforme notas, PDFs e slides em cartões e depois mantenha ou descarte cada um. Escolha como o Decks chega a um modelo.",
+    aiProDesc: "Nenhuma chave para configurar. Entre uma vez no navegador.",
+    aiOwnKey: "Sua própria chave de API",
+    aiOwnKeyDesc: "Use sua conta do provedor ou um modelo local.",
+    aiTurnOn: "Ativar a IA",
+    aiSettingsHint: "Modelos, leitura de PDF e sua conta continuam nas configurações, em Recursos de IA.",
+    aiNeedsKey: "Cole uma chave primeiro.",
+    aiNeedsUrl: "Informe primeiro a URL do servidor.",
   },
 
   ribbon: {

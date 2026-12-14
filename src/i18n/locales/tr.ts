@@ -151,6 +151,15 @@ export const tr: Translations = {
     openFullWidth: "Tam genişlikte aç",
     phoneLink: "Telefonunda çalış",
     openTab: "Decks sekmesini aç",
+    aiTitle: "Yapay zekâyla kart oluşturun",
+    aiIntro: "Notları, PDF'leri ve slaytları karta dönüştürün, sonra her birini tutun ya da atın. Decks'in bir modele nasıl ulaşacağını seçin.",
+    aiProDesc: "Kurulacak anahtar yok. Tarayıcınızda bir kez oturum açın.",
+    aiOwnKey: "Kendi API anahtarınız",
+    aiOwnKeyDesc: "Sağlayıcı hesabınızı ya da yerel bir modeli kullanın.",
+    aiTurnOn: "Yapay zekâyı aç",
+    aiSettingsHint: "Modeller, PDF okuma ve hesabınız ayarlarda, Yapay zekâ özellikleri altında kalır.",
+    aiNeedsKey: "Önce bir anahtar yapıştırın.",
+    aiNeedsUrl: "Önce sunucu URL'sini girin.",
   },
 
   ribbon: {

@@ -151,6 +151,15 @@ export const zhTW: Translations = {
     openFullWidth: "以全寬開啟",
     phoneLink: "在手機上學習",
     openTab: "開啟 Decks 分頁",
+    aiTitle: "用 AI 產生卡片",
+    aiIntro: "把筆記、PDF 與投影片變成卡片，再逐張保留或捨棄。選擇 Decks 連接模型的方式。",
+    aiProDesc: "無需設定金鑰。只要在瀏覽器中登入一次。",
+    aiOwnKey: "你自己的 API 金鑰",
+    aiOwnKeyDesc: "使用你在服務商的帳戶，或本機模型。",
+    aiTurnOn: "開啟 AI",
+    aiSettingsHint: "模型、PDF 讀取與你的帳戶仍在設定的「AI 功能」中。",
+    aiNeedsKey: "請先貼上金鑰。",
+    aiNeedsUrl: "請先輸入伺服器 URL。",
   },
 
   ribbon: {
