@@ -130,6 +130,28 @@ export const zh: Translations = {
     exam: "考试",
   },
 
+  dashboard: {
+    back: "返回",
+    navCards: "卡片",
+    overline: "接下来",
+    minutes: "今天大约 {minutes} 分钟",
+    minute: "今天大约 1 分钟",
+    nothing: "全部完成",
+    due: "待复习",
+    new: "新卡",
+    acrossDecks: "共 {count} 个牌组",
+    acrossDeck: "共 {count} 个牌组",
+    start: "开始复习",
+    pick: "选择牌组",
+    shortMinutes: "{minutes} 分钟",
+    cardCount: "{count} 张卡片",
+    masteryPercent: "掌握度 {percent}%",
+    next14: "未来 14 天",
+    openFullWidth: "全宽打开",
+    phoneLink: "在手机上学习",
+    openTab: "打开 Decks 标签页",
+  },
+
   ribbon: { decks: "牌组" },
 
   testDeckCanvas: {

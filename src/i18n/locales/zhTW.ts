@@ -130,6 +130,28 @@ export const zhTW: Translations = {
     exam: "考試",
   },
 
+  dashboard: {
+    back: "返回",
+    navCards: "卡片",
+    overline: "接下來",
+    minutes: "今天大約 {minutes} 分鐘",
+    minute: "今天大約 1 分鐘",
+    nothing: "全部完成",
+    due: "待複習",
+    new: "新卡",
+    acrossDecks: "共 {count} 個牌組",
+    acrossDeck: "共 {count} 個牌組",
+    start: "開始複習",
+    pick: "選擇牌組",
+    shortMinutes: "{minutes} 分鐘",
+    cardCount: "{count} 張卡片",
+    masteryPercent: "精通度 {percent}%",
+    next14: "未來 14 天",
+    openFullWidth: "以全寬開啟",
+    phoneLink: "在手機上學習",
+    openTab: "開啟 Decks 分頁",
+  },
+
   ribbon: {
     decks: "牌組",
   },

@@ -130,6 +130,28 @@ export const it: Translations = {
     exam: "Esame",
   },
 
+  dashboard: {
+    back: "Indietro",
+    navCards: "Schede",
+    overline: "Prossimo",
+    minutes: "Circa {minutes} minuti oggi",
+    minute: "Circa un minuto oggi",
+    nothing: "Tutto in pari",
+    due: "da ripassare",
+    new: "nuove",
+    acrossDecks: "in {count} mazzi",
+    acrossDeck: "in {count} mazzo",
+    start: "Ripassa",
+    pick: "Scegli un mazzo",
+    shortMinutes: "{minutes} min",
+    cardCount: "{count, plural, one {# scheda} other {# schede}}",
+    masteryPercent: "{percent}% di padronanza",
+    next14: "Prossimi 14 giorni",
+    openFullWidth: "Apri a larghezza piena",
+    phoneLink: "Studia sul telefono",
+    openTab: "Apri la scheda Decks",
+  },
+
   ribbon: { decks: "Mazzi" },
 
   testDeckCanvas: {

@@ -130,6 +130,28 @@ export const hi: Translations = {
     exam: "परीक्षा",
   },
 
+  dashboard: {
+    back: "वापस",
+    navCards: "कार्ड",
+    overline: "आगे क्या",
+    minutes: "आज लगभग {minutes} मिनट",
+    minute: "आज लगभग एक मिनट",
+    nothing: "सब पूरा हो गया",
+    due: "देय",
+    new: "नए",
+    acrossDecks: "{count} डेक्स में",
+    acrossDeck: "{count} डेक में",
+    start: "समीक्षा शुरू करें",
+    pick: "डेक चुनें",
+    shortMinutes: "{minutes} मि",
+    cardCount: "{count, plural, one {# कार्ड} other {# कार्ड}}",
+    masteryPercent: "{percent}% महारत",
+    next14: "अगले 14 दिन",
+    openFullWidth: "पूरी चौड़ाई में खोलें",
+    phoneLink: "अपने फ़ोन पर पढ़ें",
+    openTab: "Decks टैब खोलें",
+  },
+
   ribbon: {
     decks: "डेक्स",
   },

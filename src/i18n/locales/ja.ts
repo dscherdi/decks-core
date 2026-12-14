@@ -130,6 +130,28 @@ export const ja: Translations = {
     exam: "試験",
   },
 
+  dashboard: {
+    back: "戻る",
+    navCards: "カード",
+    overline: "次の予定",
+    minutes: "今日はおよそ {minutes} 分",
+    minute: "今日はおよそ 1 分",
+    nothing: "すべて完了",
+    due: "期限",
+    new: "新規",
+    acrossDecks: "{count} 個のデッキ",
+    acrossDeck: "{count} 個のデッキ",
+    start: "復習を始める",
+    pick: "デッキを選ぶ",
+    shortMinutes: "{minutes} 分",
+    cardCount: "{count} 枚",
+    masteryPercent: "習得度 {percent}%",
+    next14: "今後 14 日間",
+    openFullWidth: "全幅で開く",
+    phoneLink: "スマートフォンで学習",
+    openTab: "Decks タブを開く",
+  },
+
   ribbon: { decks: "デッキ" },
 
   testDeckCanvas: {

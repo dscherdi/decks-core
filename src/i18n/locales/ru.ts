@@ -130,6 +130,28 @@ export const ru: Translations = {
     exam: "Экзамен",
   },
 
+  dashboard: {
+    back: "Назад",
+    navCards: "Карточки",
+    overline: "Что дальше",
+    minutes: "Около {minutes} минут сегодня",
+    minute: "Около минуты сегодня",
+    nothing: "Всё повторено",
+    due: "к повтору",
+    new: "новых",
+    acrossDecks: "в {count} колодах",
+    acrossDeck: "в {count} колоде",
+    start: "Начать повтор",
+    pick: "Выбрать колоду",
+    shortMinutes: "{minutes} мин",
+    cardCount: "{count, plural, one {# карточка} few {# карточки} many {# карточек} other {# карточки}}",
+    masteryPercent: "освоение: {percent}%",
+    next14: "Следующие 14 дней",
+    openFullWidth: "Открыть на всю ширину",
+    phoneLink: "Учитесь на телефоне",
+    openTab: "Открыть вкладку Decks",
+  },
+
   ribbon: { decks: "Колоды" },
 
   testDeckCanvas: {

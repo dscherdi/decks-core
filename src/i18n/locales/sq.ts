@@ -130,6 +130,28 @@ export const sq: Translations = {
     exam: "Provimi",
   },
 
+  dashboard: {
+    back: "Mbrapa",
+    navCards: "Kartat",
+    overline: "Në vijim",
+    minutes: "Rreth {minutes} minuta sot",
+    minute: "Rreth një minutë sot",
+    nothing: "Gjithçka u krye",
+    due: "për përsëritje",
+    new: "të reja",
+    acrossDecks: "në {count} pako",
+    acrossDeck: "në {count} pako",
+    start: "Fillo përsëritjen",
+    pick: "Zgjidh një pako",
+    shortMinutes: "{minutes} min",
+    cardCount: "{count, plural, one {# kartë} other {# karta}}",
+    masteryPercent: "{percent}% zotërim",
+    next14: "14 ditët e ardhshme",
+    openFullWidth: "Hap në gjerësi të plotë",
+    phoneLink: "Studio në telefon",
+    openTab: "Hap skedën Decks",
+  },
+
   ribbon: {
     decks: "Pakot",
   },

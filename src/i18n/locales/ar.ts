@@ -130,6 +130,28 @@ export const ar: Translations = {
     exam: "الاختبار",
   },
 
+  dashboard: {
+    back: "رجوع",
+    navCards: "البطاقات",
+    overline: "التالي",
+    minutes: "نحو {minutes} دقيقة اليوم",
+    minute: "نحو دقيقة واحدة اليوم",
+    nothing: "لا شيء متبقٍ",
+    due: "مستحقة",
+    new: "جديدة",
+    acrossDecks: "في {count} رزم",
+    acrossDeck: "في رزمة واحدة",
+    start: "ابدأ المراجعة",
+    pick: "اختر رزمة",
+    shortMinutes: "{minutes} د",
+    cardCount: "{count, plural, zero {# بطاقة} one {بطاقة واحدة} two {بطاقتان} few {# بطاقات} many {# بطاقة} other {# بطاقة}}",
+    masteryPercent: "{percent}% إتقان",
+    next14: "الأيام الـ 14 القادمة",
+    openFullWidth: "فتح بالعرض الكامل",
+    phoneLink: "ادرس على هاتفك",
+    openTab: "فتح علامة تبويب Decks",
+  },
+
   ribbon: {
     decks: "الرزم",
   },

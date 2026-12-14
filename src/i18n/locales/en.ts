@@ -128,6 +128,28 @@ export const en = {
     exam: "Exam",
   },
 
+  dashboard: {
+    back: "Back",
+    navCards: "Cards",
+    overline: "What's next",
+    minutes: "About {minutes} minutes today",
+    minute: "About a minute today",
+    nothing: "All caught up",
+    due: "due",
+    new: "new",
+    acrossDecks: "across {count} decks",
+    acrossDeck: "across {count} deck",
+    start: "Start reviewing",
+    pick: "Pick a deck",
+    shortMinutes: "{minutes} min",
+    cardCount: "{count, plural, one {# card} other {# cards}}",
+    masteryPercent: "{percent}% mastery",
+    next14: "Next 14 days",
+    openFullWidth: "Open full width",
+    phoneLink: "Study on your phone",
+    openTab: "Open the Decks tab",
+  },
+
   ribbon: {
     decks: "Decks",
   },

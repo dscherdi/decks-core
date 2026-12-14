@@ -130,6 +130,28 @@ export const tr: Translations = {
     exam: "Sınav",
   },
 
+  dashboard: {
+    back: "Geri",
+    navCards: "Kartlar",
+    overline: "Sırada ne var",
+    minutes: "Bugün yaklaşık {minutes} dakika",
+    minute: "Bugün yaklaşık bir dakika",
+    nothing: "Her şey tamam",
+    due: "tekrar",
+    new: "yeni",
+    acrossDecks: "{count} destede",
+    acrossDeck: "{count} destede",
+    start: "Tekrara başla",
+    pick: "Deste seç",
+    shortMinutes: "{minutes} dk",
+    cardCount: "{count} kart",
+    masteryPercent: "%{percent} ustalık",
+    next14: "Önümüzdeki 14 gün",
+    openFullWidth: "Tam genişlikte aç",
+    phoneLink: "Telefonunda çalış",
+    openTab: "Decks sekmesini aç",
+  },
+
   ribbon: {
     decks: "Desteler",
   },
