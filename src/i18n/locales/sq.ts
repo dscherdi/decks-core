@@ -536,6 +536,10 @@ export const sq: Translations = {
       "Dialogu \"Konfigurimi i provimit\" të lejon të zgjedhësh numrin e pyetjeve, një kufi kohor, pragun e kalimit e më shumë. Rishikimet dhe provimet i ndjekin rezultatet veçmas, kështu që mund t'i përdorësh të dyja mbi të njëjtat karta.",
   },
   exam: {
+    readinessLabel: "{percent}% gati: {secure} saktë dy herë rresht, {correct} saktë herën e fundit, {missed} gabim, {untried} ende pa u pyetur",
+    lastPassed: "Përpjekja e fundit {score}, kaluar · pragu {mark}%",
+    lastFailed: "Përpjekja e fundit {score}, nuk kaloi · pragu {mark}%",
+    noAttempts: "Ende asnjë përpjekje",
     startExam: "Fillo provimin",
     startReview: "Fillo rishikimin",
     setupTitle: "Konfigurimi i provimit",

@@ -530,6 +530,10 @@ export const it: Translations = {
       "La finestra «Configurazione esame» ti permette di scegliere il numero di domande, un limite di tempo, il punteggio minimo per superare e altro ancora. Ripassi ed esami registrano i risultati separatamente, quindi puoi usare entrambi sulle stesse schede.",
   },
   exam: {
+    readinessLabel: "Pronto al {percent}%: {secure} giuste due volte di fila, {correct} giuste l’ultima volta, {missed} sbagliate, {untried} non ancora chieste",
+    lastPassed: "Ultimo tentativo {score}, superato · soglia {mark}%",
+    lastFailed: "Ultimo tentativo {score}, non superato · soglia {mark}%",
+    noAttempts: "Ancora nessun tentativo",
     startExam: "Inizia esame",
     startReview: "Inizia ripasso",
     setupTitle: "Configurazione esame",

@@ -500,6 +500,10 @@ export const en = {
       "The exam setup dialog lets you pick the number of questions, a time limit, the pass score and more. Reviews and exams track results separately, so you can use both over the same cards.",
   },
   exam: {
+    readinessLabel: "{percent}% ready: {secure} right twice in a row, {correct} right last time, {missed} missed, {untried} not asked yet",
+    lastPassed: "Last attempt {score}, passed · pass mark {mark}%",
+    lastFailed: "Last attempt {score}, failed · pass mark {mark}%",
+    noAttempts: "No attempts yet",
     startExam: "Start exam",
     startReview: "Start review",
     setupTitle: "Exam setup",

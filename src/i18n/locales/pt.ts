@@ -502,6 +502,10 @@ export const pt: Translations = {
       "Na janela de configuração da prova você escolhe o número de questões, um limite de tempo, a nota mínima para aprovação e mais. Revisões e provas registram os resultados separadamente, então você pode usar as duas com os mesmos cartões.",
   },
   exam: {
+    readinessLabel: "{percent}% pronto: {secure} certas duas vezes seguidas, {correct} certas na última vez, {missed} erradas, {untried} ainda não perguntadas",
+    lastPassed: "Última tentativa {score}, aprovado · nota para aprovação {mark}%",
+    lastFailed: "Última tentativa {score}, reprovado · nota para aprovação {mark}%",
+    noAttempts: "Nenhuma tentativa ainda",
     startExam: "Iniciar prova",
     startReview: "Iniciar revisão",
     setupTitle: "Configuração da prova",

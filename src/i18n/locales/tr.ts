@@ -532,6 +532,10 @@ export const tr: Translations = {
       "\"Sınav kurulumu\" iletişim kutusu soru sayısını, süre sınırını, geçme puanını ve daha fazlasını seçmenizi sağlar. Tekrarlar ve sınavlar sonuçları ayrı ayrı izler, böylece aynı kartlar üzerinde her ikisini de kullanabilirsiniz.",
   },
   exam: {
+    readinessLabel: "%{percent} hazır: {secure} üst üste iki kez doğru, {correct} son seferde doğru, {missed} yanlış, {untried} henüz sorulmadı",
+    lastPassed: "Son deneme {score}, geçti · geçme notu %{mark}",
+    lastFailed: "Son deneme {score}, kaldı · geçme notu %{mark}",
+    noAttempts: "Henüz deneme yok",
     startExam: "Sınavı başlat",
     startReview: "Tekrarı başlat",
     setupTitle: "Sınav kurulumu",

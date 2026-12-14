@@ -514,6 +514,10 @@ export const zhTW: Translations = {
       "在「考試設定」對話框中，您可以選擇題目數量、時間限制、及格分數等。複習與考試的成績分開記錄，因此同一批卡片可以同時用於兩者。",
   },
   exam: {
+    readinessLabel: "準備度 {percent}%：連續兩次答對 {secure}，上次答對 {correct}，答錯 {missed}，尚未考到 {untried}",
+    lastPassed: "上次 {score}，通過 · 及格線 {mark}%",
+    lastFailed: "上次 {score}，未通過 · 及格線 {mark}%",
+    noAttempts: "尚無考試紀錄",
     startExam: "開始考試",
     startReview: "開始複習",
     setupTitle: "考試設定",

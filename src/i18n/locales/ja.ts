@@ -528,6 +528,10 @@ export const ja: Translations = {
       "「試験のセットアップ」ダイアログでは、問題数、制限時間、合格点などを選べます。復習と試験の結果は別々に記録されるため、同じカードで両方を使えます。",
   },
   exam: {
+    readinessLabel: "準備度 {percent}%：2回連続正解 {secure}、前回正解 {correct}、不正解 {missed}、未出題 {untried}",
+    lastPassed: "前回 {score}、合格 · 合格点 {mark}%",
+    lastFailed: "前回 {score}、不合格 · 合格点 {mark}%",
+    noAttempts: "まだ受験なし",
     startExam: "試験を開始",
     startReview: "復習を開始",
     setupTitle: "試験のセットアップ",

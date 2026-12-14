@@ -541,6 +541,10 @@ export const de: Translations = {
       "Im Dialog „Prüfung einrichten“ kannst du die Anzahl der Fragen, ein Zeitlimit, die Bestehensgrenze und mehr festlegen. Wiederholungen und Prüfungen erfassen ihre Ergebnisse getrennt, du kannst also beides mit denselben Karten nutzen.",
   },
   exam: {
+    readinessLabel: "{percent} % bereit: {secure} zweimal in Folge richtig, {correct} zuletzt richtig, {missed} falsch, {untried} noch nicht gefragt",
+    lastPassed: "Letzter Versuch {score}, bestanden · Bestehensgrenze {mark} %",
+    lastFailed: "Letzter Versuch {score}, nicht bestanden · Bestehensgrenze {mark} %",
+    noAttempts: "Noch keine Versuche",
     startExam: "Prüfung starten",
     startReview: "Wiederholung starten",
     setupTitle: "Prüfung einrichten",

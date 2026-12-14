@@ -535,6 +535,10 @@ export const es: Translations = {
       "El diálogo «Configuración del examen» te permite elegir el número de preguntas, un límite de tiempo, la nota para aprobar y más. Los repasos y los exámenes registran sus resultados por separado, así que puedes usar ambos con las mismas tarjetas.",
   },
   exam: {
+    readinessLabel: "{percent} % listo: {secure} bien dos veces seguidas, {correct} bien la última vez, {missed} fallados, {untried} sin preguntar",
+    lastPassed: "Último intento {score}, aprobado · nota para aprobar {mark} %",
+    lastFailed: "Último intento {score}, suspendido · nota para aprobar {mark} %",
+    noAttempts: "Aún sin intentos",
     startExam: "Iniciar examen",
     startReview: "Iniciar repaso",
     setupTitle: "Configuración del examen",

@@ -177,6 +177,31 @@ export type {
   ExamSetupPool,
   ExamJudgeItem,
 } from "./services/ExamAttempt";
+export {
+  EXAM_ATTEMPTS_SHOWN,
+  EXAM_QUESTION_CARD_TYPES,
+  NO_EXAM_DATA,
+  addReadiness,
+  emptyReadiness,
+  examKeyOf,
+  examNumbersFor,
+  examTargets,
+  loadExamAttempts,
+  loadExamData,
+  loadExamReadiness,
+  nodeOpensExam,
+  readinessLevel,
+  readinessPercent,
+  readinessTotal,
+  studyDeckIds,
+} from "./services/ExamProgress";
+export type {
+  ExamAttemptSummary,
+  ExamData,
+  ExamNumbers,
+  ExamReadiness,
+  ExamReadinessLevel,
+} from "./services/ExamProgress";
 export { judgePending } from "./services/ExamJudging";
 export type { ExamJudge, ExamJudgeVerdict, JudgeOutcome } from "./services/ExamJudging";
 export { FsrsOptimizationService, type TrainedWeights, type WeightModel, type WeightTrainer } from "./services/FsrsOptimizationService";

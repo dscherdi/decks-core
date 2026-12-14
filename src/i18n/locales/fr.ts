@@ -533,6 +533,10 @@ export const fr: Translations = {
       "La boîte de dialogue « Configuration de l'examen » vous permet de choisir le nombre de questions, une limite de temps, le score de réussite et plus encore. Les révisions et les examens suivent leurs résultats séparément, vous pouvez donc utiliser les deux sur les mêmes cartes.",
   },
   exam: {
+    readinessLabel: "Prêt à {percent} % : {secure} justes deux fois de suite, {correct} justes la dernière fois, {missed} manqués, {untried} pas encore posés",
+    lastPassed: "Dernière tentative {score}, réussie · seuil de réussite {mark} %",
+    lastFailed: "Dernière tentative {score}, échouée · seuil de réussite {mark} %",
+    noAttempts: "Aucune tentative",
     startExam: "Démarrer l'examen",
     startReview: "Démarrer la révision",
     setupTitle: "Configuration de l'examen",

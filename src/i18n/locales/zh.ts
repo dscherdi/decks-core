@@ -511,6 +511,10 @@ export const zh: Translations = {
       "在“考试设置”对话框中，您可以选择题目数量、时间限制、及格分数等。复习和考试的成绩分开记录，因此同一批卡片可以同时用于两者。",
   },
   exam: {
+    readinessLabel: "准备度 {percent}%：连续两次答对 {secure}，上次答对 {correct}，答错 {missed}，尚未考到 {untried}",
+    lastPassed: "上次 {score}，通过 · 及格线 {mark}%",
+    lastFailed: "上次 {score}，未通过 · 及格线 {mark}%",
+    noAttempts: "尚无考试记录",
     startExam: "开始考试",
     startReview: "开始复习",
     setupTitle: "考试设置",
