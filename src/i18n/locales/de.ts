@@ -133,6 +133,7 @@ export const de: Translations = {
   dashboard: {
     back: "Zurück",
     navCards: "Karten",
+    navAi: "KI",
     overline: "Als Nächstes",
     minutes: "Etwa {minutes} Minuten heute",
     minute: "Etwa eine Minute heute",
@@ -2535,14 +2536,6 @@ export const de: Translations = {
       hideAnchorTokens: "Karten-ID-Markierungen ausblenden",
       hideAnchorTokensDesc:
         "Blendet die %%dk:…%%-Markierungen, die Decks in deine Notizen schreibt, in der Live-Vorschau aus. In der Zeile mit dem Cursor erscheinen sie wieder; aus der Datei werden sie nie entfernt.",
-      reviewDisplayMode: "Anzeigemodus für Wiederholungen",
-      reviewDisplayModeDesc:
-        "Wo Wiederholungs- und Durchsuchen-Sitzungen geöffnet werden. Tabs können in Seitenleisten, untere Panels oder separate Fenster gezogen werden.",
-      flashcardManagerDisplayMode: "Anzeigemodus für Karteikarten-Manager",
-      flashcardManagerDisplayModeDesc:
-        "Wo der Karteikarten-Manager geöffnet wird. Tabs können in Seitenleisten, untere Panels oder separate Fenster gezogen werden.",
-      displayModeModal: "Modal-Overlay",
-      displayModeTab: "Neuer Tab",
       minDeckCardCount: "Stapel ausblenden mit weniger als",
       minDeckCardCountDesc:
         "Stapel (und Gruppen) mit weniger als dieser Gesamtkartenanzahl werden aus der Liste ausgeblendet. Angeheftete Stapel sind immer sichtbar. 0 deaktiviert.",

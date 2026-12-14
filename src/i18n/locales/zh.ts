@@ -133,6 +133,7 @@ export const zh: Translations = {
   dashboard: {
     back: "返回",
     navCards: "卡片",
+    navAi: "AI",
     overline: "接下来",
     minutes: "今天大约 {minutes} 分钟",
     minute: "今天大约 1 分钟",
@@ -2437,14 +2438,6 @@ export const zh: Translations = {
       enableNoticesDesc: "为已完成的复习会话和同步操作显示通知",
       hideAnchorTokens: "隐藏卡片 ID 标记",
       hideAnchorTokensDesc: "在实时预览中编辑时隐藏 Decks 写入笔记的 %%dk:…%% 标记。光标所在行会重新显示，且永远不会从文件中删除。",
-      reviewDisplayMode: "复习显示模式",
-      reviewDisplayModeDesc:
-        "复习和浏览会话的打开位置。标签页可拖动到侧栏、底部面板或独立窗口。",
-      flashcardManagerDisplayMode: "卡片管理器显示模式",
-      flashcardManagerDisplayModeDesc:
-        "卡片管理器的打开位置。标签页可拖动到侧栏、底部面板或独立窗口。",
-      displayModeModal: "模态窗口",
-      displayModeTab: "新标签页",
       minDeckCardCount: "隐藏少于以下数量的牌组",
       minDeckCardCountDesc:
         "总卡片数少于该值的牌组（和分组）会从列表中隐藏。置顶的牌组始终显示。0 表示禁用。",

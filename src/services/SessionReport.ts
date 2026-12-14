@@ -1,5 +1,6 @@
 import type { RatingLabel } from "../algorithm/fsrs";
 import type { Flashcard } from "../database/types";
+import type { IDatabaseService } from "../database/DatabaseService.interface";
 
 /** One card's rating within a review or cram session. */
 export interface SessionAnswer {
@@ -98,4 +99,40 @@ export function buildSessionReport(
     // A stable sort keeps first-missed order among equal counts.
     missed: [...missed.values()].sort((a, b) => b.again - a.again),
   };
+}
+
+type ReportService = Pick<IDatabaseService, "querySql" | "getFlashcardById">;
+
+interface LoggedAnswer {
+  flashcard_id: string;
+  rating_label: RatingLabel;
+  old_state: string;
+}
+
+/** A finished review session's report and cards, rebuilt from its review logs; null when it rated nothing still on file. */
+export async function loadSessionReport(
+  service: ReportService,
+  sessionId: string
+): Promise<{ report: SessionReport; cards: Flashcard[] } | null> {
+  const rows = await service.querySql<LoggedAnswer>(
+    "SELECT flashcard_id, rating_label, old_state FROM review_logs WHERE session_id = ? ORDER BY reviewed_at, id",
+    [sessionId],
+    { asObject: true }
+  );
+  const cards = new Map<string, Flashcard | null>();
+  const answers: SessionAnswer[] = [];
+  for (const row of rows) {
+    if (!cards.has(row.flashcard_id)) cards.set(row.flashcard_id, await service.getFlashcardById(row.flashcard_id));
+    const card = cards.get(row.flashcard_id);
+    if (card) answers.push({ card, rating: row.rating_label, wasNew: row.old_state === "new" });
+  }
+  if (answers.length === 0) return null;
+  const [session] = await service.querySql<{ started_at: string; ended_at: string | null }>(
+    "SELECT started_at, ended_at FROM review_sessions WHERE id = ?",
+    [sessionId],
+    { asObject: true }
+  );
+  const elapsed = session?.ended_at ? Date.parse(session.ended_at) - Date.parse(session.started_at) : 0;
+  const report = buildSessionReport(answers, "complete", Number.isFinite(elapsed) ? elapsed : 0);
+  return { report, cards: [...cards.values()].filter((card): card is Flashcard => card !== null) };
 }

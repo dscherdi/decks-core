@@ -133,6 +133,7 @@ export const ar: Translations = {
   dashboard: {
     back: "رجوع",
     navCards: "البطاقات",
+    navAi: "الذكاء الاصطناعي",
     overline: "التالي",
     minutes: "نحو {minutes} دقيقة اليوم",
     minute: "نحو دقيقة واحدة اليوم",
@@ -2476,12 +2477,6 @@ export const ar: Translations = {
       enableNoticesDesc: "إظهار رسائل الجلسات المكتملة وعمليات المزامنة",
       hideAnchorTokens: "إخفاء علامات معرّف البطاقة",
       hideAnchorTokensDesc: "إخفاء علامات %%dk:…%% التي يكتبها Decks في ملاحظاتك أثناء التحرير في المعاينة المباشرة. تظهر مجددًا في السطر الذي به المؤشر ولا تُحذف من الملف أبدًا.",
-      reviewDisplayMode: "وضع عرض المراجعة",
-      reviewDisplayModeDesc: "مكان فتح جلسات المراجعة والتصفح.",
-      flashcardManagerDisplayMode: "وضع عرض مدير البطاقات",
-      flashcardManagerDisplayModeDesc: "مكان فتح مدير البطاقات.",
-      displayModeModal: "نافذة منبثقة (Modal)",
-      displayModeTab: "علامة تبويب جديدة (Tab)",
       minDeckCardCount: "إخفاء الرزم التي تحتوي أقل من",
       minDeckCardCountDesc:
         "يتم إخفاء الرزم (والمجموعات) التي تقل بطاقاتها عن هذا الرقم. الرزم المثبتة تظهر دائماً. ضع 0 للتعطيل.",

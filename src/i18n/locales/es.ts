@@ -133,6 +133,7 @@ export const es: Translations = {
   dashboard: {
     back: "Atrás",
     navCards: "Tarjetas",
+    navAi: "IA",
     overline: "Lo siguiente",
     minutes: "Unos {minutes} minutos hoy",
     minute: "Aproximadamente un minuto hoy",
@@ -2527,14 +2528,6 @@ export const es: Translations = {
       hideAnchorTokens: "Ocultar marcadores de ID de tarjeta",
       hideAnchorTokensDesc:
         "Oculta los marcadores %%dk:…%% que Decks escribe en tus notas mientras editas en vista previa en vivo. Reaparecen en la línea donde está el cursor y nunca se eliminan del archivo.",
-      reviewDisplayMode: "Modo de visualización del repaso",
-      reviewDisplayModeDesc:
-        "Dónde se abren las sesiones de repaso y exploración. Las pestañas pueden arrastrarse a barras laterales, paneles inferiores o ventanas separadas.",
-      flashcardManagerDisplayMode: "Modo del gestor de tarjetas",
-      flashcardManagerDisplayModeDesc:
-        "Dónde se abre el gestor de tarjetas. Las pestañas pueden arrastrarse a barras laterales, paneles inferiores o ventanas separadas.",
-      displayModeModal: "Modal superpuesto",
-      displayModeTab: "Pestaña nueva",
       minDeckCardCount: "Ocultar mazos con menos de",
       minDeckCardCountDesc:
         "Los mazos (y grupos) con menos tarjetas en total se ocultan de la lista. Los mazos fijados siempre se muestran. 0 desactiva.",

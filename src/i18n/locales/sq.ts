@@ -133,6 +133,7 @@ export const sq: Translations = {
   dashboard: {
     back: "Mbrapa",
     navCards: "Kartat",
+    navAi: "IA",
     overline: "Në vijim",
     minutes: "Rreth {minutes} minuta sot",
     minute: "Rreth një minutë sot",
@@ -2528,14 +2529,6 @@ export const sq: Translations = {
       hideAnchorTokens: "Fshih shënuesit e ID-së së kartës",
       hideAnchorTokensDesc:
         "Fsheh shënuesit %%dk:…%% që Decks shkruan në shënimet e tua gjatë redaktimit në pamjen paraprake të drejtpërdrejtë. Ata rishfaqen në rreshtin ku ndodhet kursori dhe nuk hiqen kurrë nga skedari.",
-      reviewDisplayMode: "Mënyra e shfaqjes së rishikimit",
-      reviewDisplayModeDesc:
-        "Ku hapen sesionet e rishikimit dhe shfletimit. Skedat mund të tërhiqen në panelet anësore ose dritare të veçanta.",
-      flashcardManagerDisplayMode: "Mënyra e shfaqjes së menaxherit",
-      flashcardManagerDisplayModeDesc:
-        "Ku hapet menaxheri i kartave. Skedat mund të tërhiqen në panelet anësore ose dritare të veçanta.",
-      displayModeModal: "Dritare e mbivendosur (Modal)",
-      displayModeTab: "Skedë e re (Tab)",
       minDeckCardCount: "Fshih pakot me më pak se",
       minDeckCardCountDesc:
         "Pakot me më pak karta fshihen nga lista. Pakot e fiksuara shfaqen gjithmonë. Vendos 0 për ta çaktivizuar.",

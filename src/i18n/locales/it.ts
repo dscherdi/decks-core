@@ -133,6 +133,7 @@ export const it: Translations = {
   dashboard: {
     back: "Indietro",
     navCards: "Schede",
+    navAi: "IA",
     overline: "Prossimo",
     minutes: "Circa {minutes} minuti oggi",
     minute: "Circa un minuto oggi",
@@ -2509,14 +2510,6 @@ export const it: Translations = {
       hideAnchorTokens: "Nascondi i marcatori ID delle carte",
       hideAnchorTokensDesc:
         "Nasconde i marcatori %%dk:…%% che Decks scrive nelle tue note durante la modifica in anteprima live. Riappaiono sulla riga in cui si trova il cursore e non vengono mai rimossi dal file.",
-      reviewDisplayMode: "Modalità di visualizzazione del ripasso",
-      reviewDisplayModeDesc:
-        "Dove si aprono le sessioni di ripasso e navigazione. Le schede possono essere trascinate in barre laterali, pannelli inferiori o finestre separate.",
-      flashcardManagerDisplayMode: "Modalità del gestore schede",
-      flashcardManagerDisplayModeDesc:
-        "Dove si apre il gestore schede. Le schede possono essere trascinate in barre laterali, pannelli inferiori o finestre separate.",
-      displayModeModal: "Modale sovrapposto",
-      displayModeTab: "Nuova scheda",
       minDeckCardCount: "Nascondi mazzi con meno di",
       minDeckCardCountDesc:
         "I mazzi (e i gruppi) con meno schede totali sono nascosti dall'elenco. I mazzi fissati sono sempre visibili. 0 disattiva.",

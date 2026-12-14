@@ -128,7 +128,7 @@ export type {
   ExamHealthContext,
   ExamHealthIssue,
 } from "./services/CardHealth";
-export { SessionLog, buildSessionReport } from "./services/SessionReport";
+export { SessionLog, buildSessionReport, loadSessionReport } from "./services/SessionReport";
 export type { SessionAnswer, SessionReport, SessionReportKind, MissedCard } from "./services/SessionReport";
 export { classifyExamBody, examQuestionCount, exerciseItemQuestionCount } from "./services/ExamClassifier";
 export type {

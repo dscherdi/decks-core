@@ -133,6 +133,7 @@ export const fr: Translations = {
   dashboard: {
     back: "Retour",
     navCards: "Cartes",
+    navAi: "IA",
     overline: "À suivre",
     minutes: "Environ {minutes} minutes aujourd’hui",
     minute: "Environ une minute aujourd’hui",
@@ -2521,14 +2522,6 @@ export const fr: Translations = {
       hideAnchorTokens: "Masquer les marqueurs d'ID de carte",
       hideAnchorTokensDesc:
         "Masque les marqueurs %%dk:…%% que Decks écrit dans vos notes lors de l'édition en aperçu en direct. Ils réapparaissent sur la ligne où se trouve le curseur et ne sont jamais supprimés du fichier.",
-      reviewDisplayMode: "Mode d'affichage de la révision",
-      reviewDisplayModeDesc:
-        "Où les sessions de révision et navigation s'ouvrent. Les onglets peuvent être glissés vers les barres latérales, panneaux inférieurs ou fenêtres séparées.",
-      flashcardManagerDisplayMode: "Mode d'affichage du gestionnaire",
-      flashcardManagerDisplayModeDesc:
-        "Où le gestionnaire s'ouvre. Les onglets peuvent être glissés vers les barres latérales, panneaux inférieurs ou fenêtres séparées.",
-      displayModeModal: "Fenêtre modale",
-      displayModeTab: "Nouvel onglet",
       minDeckCardCount: "Masquer les paquets avec moins de",
       minDeckCardCountDesc:
         "Les paquets (et groupes) avec moins de cartes au total sont masqués de la liste. Les paquets épinglés sont toujours affichés. 0 désactive.",

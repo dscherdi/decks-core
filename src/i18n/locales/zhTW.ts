@@ -133,6 +133,7 @@ export const zhTW: Translations = {
   dashboard: {
     back: "返回",
     navCards: "卡片",
+    navAi: "AI",
     overline: "接下來",
     minutes: "今天大約 {minutes} 分鐘",
     minute: "今天大約 1 分鐘",
@@ -2459,14 +2460,6 @@ export const zhTW: Translations = {
       enableNoticesDesc: "顯示已完成複習階段與同步操作的通知訊息",
       hideAnchorTokens: "隱藏卡片 ID 標記",
       hideAnchorTokensDesc: "在即時預覽中編輯時隱藏 Decks 寫入筆記的 %%dk:…%% 標記。游標所在行會重新顯示，且永遠不會從檔案中刪除。",
-      reviewDisplayMode: "複習顯示模式",
-      reviewDisplayModeDesc:
-        "複習與瀏覽視窗開啟的位置。分頁可以拖曳至側邊欄、底部面板或獨立視窗中。",
-      flashcardManagerDisplayMode: "閃卡管理器顯示模式",
-      flashcardManagerDisplayModeDesc:
-        "閃卡管理器開啟的位置。分頁可以拖曳至側邊欄、底部面板或獨立視窗中。",
-      displayModeModal: "彈出視窗 (Modal)",
-      displayModeTab: "新分頁 (Tab)",
       minDeckCardCount: "隱藏卡片少於此數量的牌組",
       minDeckCardCountDesc:
         "總卡片數少於此數量的牌組 (和群組) 將從清單中隱藏。已釘選的牌組將始終顯示。設為 0 以停用此功能。",

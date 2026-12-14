@@ -133,6 +133,7 @@ export const ja: Translations = {
   dashboard: {
     back: "戻る",
     navCards: "カード",
+    navAi: "AI",
     overline: "次の予定",
     minutes: "今日はおよそ {minutes} 分",
     minute: "今日はおよそ 1 分",
@@ -2481,14 +2482,6 @@ export const ja: Translations = {
       enableNoticesDesc: "完了したセッションと同期操作に関する通知を表示",
       hideAnchorTokens: "カード ID マーカーを非表示",
       hideAnchorTokensDesc: "ライブプレビューでの編集中、Decks がノートに書き込む %%dk:…%% マーカーを非表示にします。カーソルのある行では再表示され、ファイルから削除されることはありません。",
-      reviewDisplayMode: "復習の表示モード",
-      reviewDisplayModeDesc:
-        "復習・閲覧セッションを開く場所。タブはサイドバー、下部パネル、別ウィンドウにドラッグできます。",
-      flashcardManagerDisplayMode: "カード管理の表示モード",
-      flashcardManagerDisplayModeDesc:
-        "カード管理を開く場所。タブはサイドバー、下部パネル、別ウィンドウにドラッグできます。",
-      displayModeModal: "モーダル",
-      displayModeTab: "新規タブ",
       minDeckCardCount: "次より少ないデッキを非表示",
       minDeckCardCountDesc:
         "総カード数がこの数未満のデッキ（およびグループ）は一覧から隠されます。固定されたデッキは常に表示されます。0 で無効。",

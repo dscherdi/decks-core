@@ -133,6 +133,7 @@ export const tr: Translations = {
   dashboard: {
     back: "Geri",
     navCards: "Kartlar",
+    navAi: "Yapay zekâ",
     overline: "Sırada ne var",
     minutes: "Bugün yaklaşık {minutes} dakika",
     minute: "Bugün yaklaşık bir dakika",
@@ -2517,14 +2518,6 @@ export const tr: Translations = {
       hideAnchorTokens: "Kart kimliği işaretlerini gizle",
       hideAnchorTokensDesc:
         "Canlı önizlemede düzenleme yaparken Decks'in notlarınıza yazdığı %%dk:…%% işaretlerini gizler. İmlecin bulunduğu satırda yeniden görünür ve dosyadan asla kaldırılmaz.",
-      reviewDisplayMode: "Tekrar görünüm modu",
-      reviewDisplayModeDesc:
-        "Tekrar ve göz atma oturumlarının nerede açılacağı. Sekmeler yan çubuklara, alt panellere veya ayrı pencerelere sürüklenebilir.",
-      flashcardManagerDisplayMode: "Bilgi kartı yöneticisi görünüm modu",
-      flashcardManagerDisplayModeDesc:
-        "Bilgi kartı yöneticisinin nerede açılacağı. Sekmeler yan çubuklara, alt panellere veya ayrı pencerelere sürüklenebilir.",
-      displayModeModal: "Üst üste binen pencere (Modal)",
-      displayModeTab: "Yeni sekme",
       minDeckCardCount: "Şundan daha az kartı olan desteleri gizle:",
       minDeckCardCountDesc:
         "Toplam kart sayısı bundan az olan desteler (ve gruplar) listeden gizlenir. Tutturulmuş desteler her zaman gösterilir. Devre dışı bırakmak için 0'a ayarlayın.",

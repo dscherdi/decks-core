@@ -133,6 +133,7 @@ export const hi: Translations = {
   dashboard: {
     back: "वापस",
     navCards: "कार्ड",
+    navAi: "एआई",
     overline: "आगे क्या",
     minutes: "आज लगभग {minutes} मिनट",
     minute: "आज लगभग एक मिनट",
@@ -2516,14 +2517,6 @@ export const hi: Translations = {
       hideAnchorTokens: "कार्ड आईडी चिह्न छिपाएँ",
       hideAnchorTokensDesc:
         "लाइव प्रीव्यू में संपादन करते समय Decks द्वारा आपके नोट्स में लिखे गए %%dk:…%% चिह्न छिपाएँ। कर्सर वाली पंक्ति में ये फिर दिखते हैं और फ़ाइल से कभी नहीं हटाए जाते।",
-      reviewDisplayMode: "समीक्षा प्रदर्शन मोड",
-      reviewDisplayModeDesc:
-        "समीक्षा और ब्राउज़ सत्र कहां खुलते हैं। टैब को साइडबार, निचले पैनल या अलग विंडो में खींचा जा सकता है।",
-      flashcardManagerDisplayMode: "फ़्लैशकार्ड प्रबंधक प्रदर्शन मोड",
-      flashcardManagerDisplayModeDesc:
-        "फ़्लैशकार्ड प्रबंधक कहां खुलता है। टैब को साइडबार, निचले पैनल या अलग विंडो में खींचा जा सकता है।",
-      displayModeModal: "मोडल ओवरले (Modal)",
-      displayModeTab: "नया टैब (Tab)",
       minDeckCardCount: "इससे कम कार्ड वाले डेक छिपाएं",
       minDeckCardCountDesc:
         "डेक (और समूह) जिनमें कुल कार्ड की संख्या इससे कम है, सूची से छिपा दिए जाते हैं। पिन किए गए डेक हमेशा दिखाए जाते हैं। अक्षम करने के लिए 0 पर सेट करें।",
