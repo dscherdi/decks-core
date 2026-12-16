@@ -197,6 +197,7 @@ function windowPart(segment: WindowSegment, sums: number[]): WindowPart {
   return {
     ...segment.flags,
     day: segment.day,
+    studyDay: segment.studyDay,
     reviews, timeMs, paced, pacedMs, newCards, learningCards, reviewCards,
     ratings: [r1, r2, r3, r4],
     labels: { again, hard, good, easy },
@@ -225,6 +226,20 @@ const DAY_KEY_MARGIN_MS = 2 * 24 * 60 * 60 * 1000;
 /** The local-day key over reviewed_at for reviews since `from`. */
 function reviewDayKey(column: string, from: Date, now: Date): string {
   return localDayKeySQL(column, from, new Date(now.getTime() + DAY_KEY_MARGIN_MS));
+}
+
+const HOUR_MS = 3_600_000;
+
+/** The day-start hour as a whole hour, 0–23. */
+function dayStartHours(nextDayStartsAt: number): number {
+  return Math.min(23, Math.max(0, Math.floor(nextDayStartsAt) || 0));
+}
+
+/** `column` moved back by the day-start hours, so its local day is the review's study day. */
+function studyShiftedSQL(column: string, hours: number): string {
+  return hours === 0
+    ? column
+    : `(CASE WHEN substr(${column}, -1) = 'Z' THEN strftime('%Y-%m-%dT%H:%M:%fZ', ${column}, '-${hours} hours') ELSE datetime(${column}, '-${hours} hours') END)`;
 }
 
 /** Rows summed into their local days, in day order (no day first, as SQL sorts NULL). */
@@ -531,9 +546,10 @@ interface WindowFlags {
   activity: boolean;
 }
 
-/** Part of one local day inside the same windows, as ISO bounds [lo, hi). */
+/** Part of one local day and one study day inside the same windows, as ISO bounds [lo, hi). */
 interface WindowSegment {
   day: string;
+  studyDay: string;
   lo: string;
   hi: string;
   flags: WindowFlags;
@@ -542,6 +558,8 @@ interface WindowSegment {
 /** What one stretch of reviews adds to each part of the screen. */
 interface WindowPart extends WindowFlags {
   day: string | null;
+  /** The study day, as getReviewCountsByDate keys it; activity is counted by it. */
+  studyDay: string | null;
   reviews: number;
   timeMs: number;
   paced: number;
@@ -553,9 +571,19 @@ interface WindowPart extends WindowFlags {
   labels: RatingCounts;
 }
 
-/** Local days from `from` to `until`, cut wherever a window starts and just after the period ends. */
-function windowSegments(starts: WindowStarts, from: number, until: number): WindowSegment[] {
+/** Local days from `from` to `until`, cut wherever a window or a study day starts and just after the period ends. */
+function windowSegments(starts: WindowStarts, from: number, until: number, hours: number): WindowSegment[] {
   const cuts = new Set<number>([from, until]);
+  const shift = hours * HOUR_MS;
+  if (shift > 0) {
+    const day = new Date(from - shift);
+    day.setHours(0, 0, 0, 0);
+    while (day.getTime() + shift < until) {
+      if (day.getTime() + shift > from) cuts.add(day.getTime() + shift);
+      day.setDate(day.getDate() + 1);
+      day.setHours(0, 0, 0, 0);
+    }
+  }
   for (const cut of [starts.daily, starts.periodStart, starts.periodEnd + 1, starts.rating, starts.activity]) {
     if (cut > from && cut < until) cuts.add(cut);
   }
@@ -570,6 +598,7 @@ function windowSegments(starts: WindowStarts, from: number, until: number): Wind
   const sorted = [...cuts].sort((a, b) => a - b);
   return sorted.slice(0, -1).map((lo, i) => ({
     day: toLocalDateString(new Date(lo)),
+    studyDay: toLocalDateString(new Date(lo - shift)),
     lo: new Date(lo).toISOString(),
     hi: new Date(sorted[i + 1]).toISOString(),
     flags: {
@@ -621,7 +650,7 @@ function screenWindows(parts: WindowPart[]): { year: ReviewYear; byRating: Map<s
   );
   const activity = foldDays(
     parts.filter((part) => part.activity),
-    (part) => part.day,
+    (part) => part.studyDay,
     (count: number | undefined, part) => (count ?? 0) + part.reviews
   );
   const pace = { averagePace: paced > 0 ? pacedMs / 1000 / paced : 0, totalTime: pacedMs / 1000 };
@@ -630,6 +659,7 @@ function screenWindows(parts: WindowPart[]): { year: ReviewYear; byRating: Map<s
 
 interface ReviewWindowRow {
   day_key: string | null;
+  study_key: string | null;
   rating: number;
   rating_label: string;
   in_daily: number;
@@ -894,7 +924,7 @@ export class StatisticsService {
     const parts: WindowPart[] = [];
     const kept = await this.quarterHourScope(scoped, false);
     if (kept) {
-      const segments = windowSegments(starts, earliest, until);
+      const segments = windowSegments(starts, earliest, until, dayStartHours(this.settings.review.nextDayStartsAt));
       const spans = segments.map((segment) => ({ lo: segment.lo, loIn: true, hi: segment.hi, hiIn: false }));
       const sums = await this.sumSpans(spans, SCREEN_COLUMNS, kept);
       parts.push(...segments.map((segment, i) => windowPart(segment, sums[i])));
@@ -906,7 +936,7 @@ export class StatisticsService {
     const logs = scoped.all ? null : await this.logsOf(scoped);
     let grouped = `rl.reviewed_at >= '${new Date(earliest).toISOString()}'`;
     if (!logs?.byCard) {
-      parts.push(...(await this.readWindowSegments(windowSegments(starts, earliest, until), logs, scoped.params)));
+      parts.push(...(await this.readWindowSegments(windowSegments(starts, earliest, until, dayStartHours(this.settings.review.nextDayStartsAt)), logs, scoped.params)));
       grouped += ` AND (rl.reviewed_at >= '${new Date(until).toISOString()}' OR substr(rl.reviewed_at, -1) <> 'Z')`;
     }
     parts.push(...(await this.readGroupedWindows(starts, new Date(earliest), now, logs, scoped.params, grouped)));
@@ -1033,9 +1063,11 @@ export class StatisticsService {
     where: string
   ): Promise<WindowPart[]> {
     const day = reviewDayKey("rl.reviewed_at", from, now);
+    const hours = dayStartHours(this.settings.review.nextDayStartsAt);
+    const studyDay = hours === 0 ? "NULL" : reviewDayKey(studyShiftedSQL("rl.reviewed_at", hours), new Date(from.getTime() - hours * HOUR_MS), now);
     const iso = (at: number) => new Date(at).toISOString();
     const sql = `
-      SELECT ${day} AS day_key, rl.rating, rl.rating_label,
+      SELECT ${day} AS day_key, ${studyDay} AS study_key, rl.rating, rl.rating_label,
         rl.reviewed_at >= ? AS in_daily,
         (rl.reviewed_at >= ? AND rl.reviewed_at <= ?) AS in_period,
         rl.reviewed_at >= ? AS in_rating,
@@ -1049,7 +1081,7 @@ export class StatisticsService {
         SUM(CASE WHEN rl.old_repetitions >= 3 THEN 1 ELSE 0 END) AS review_cards
       FROM ${logs ? logs.from : "review_logs rl"}
       WHERE ${logs ? `${logs.inDecks} AND ` : ""}${where}
-      GROUP BY day_key, rl.rating, rl.rating_label, in_daily, in_period, in_rating, in_activity`;
+      GROUP BY day_key, study_key, rl.rating, rl.rating_label, in_daily, in_period, in_rating, in_activity`;
     const params = [iso(starts.daily), iso(starts.periodStart), iso(starts.periodEnd), iso(starts.rating), iso(starts.activity), ...scopeParams];
     const rows = await this.db.querySql<ReviewWindowRow>(sql, params, { asObject: true });
     return rows.map((row) => {
@@ -1059,6 +1091,7 @@ export class StatisticsService {
       if (row.rating_label in labels) labels[row.rating_label as keyof RatingCounts] = row.reviews;
       return {
         day: localDayOfKey(row.day_key),
+        studyDay: hours === 0 ? localDayOfKey(row.day_key) : localDayOfKey(row.study_key),
         daily: !!row.in_daily,
         period: !!row.in_period,
         rating: !!row.in_rating,
@@ -1375,13 +1408,10 @@ export class StatisticsService {
     let params: SqlJsValue[];
 
     // Keyed by study day: each review moved back by the day-start hour, then its local day.
-    const hours = Math.min(23, Math.max(0, Math.floor(this.settings.review.nextDayStartsAt) || 0));
-    const reviewed = hours === 0
-      ? "rl.reviewed_at"
-      : `(CASE WHEN substr(rl.reviewed_at, -1) = 'Z' THEN strftime('%Y-%m-%dT%H:%M:%fZ', rl.reviewed_at, '-${hours} hours') ELSE datetime(rl.reviewed_at, '-${hours} hours') END)`;
+    const hours = dayStartHours(this.settings.review.nextDayStartsAt);
     // All time reaches back further than the key's offsets need to; older reviews go through 'localtime'.
     const from = allTime ? new Date(now.getTime() - ALL_TIME_DAY_KEYS_MS) : startDate;
-    const day = reviewDayKey(reviewed, new Date(from.getTime() - hours * 3_600_000), now);
+    const day = reviewDayKey(studyShiftedSQL("rl.reviewed_at", hours), new Date(from.getTime() - hours * HOUR_MS), now);
 
     if (scoped.all) {
       sql = `
@@ -2483,7 +2513,6 @@ export class StatisticsService {
 
     const r =
       (await this.readStudyTimeFromTotals(oneMonthAgo, oneWeekAgo)) ?? (await this.sumStudyTime(oneMonthAgo, oneWeekAgo));
-    const HOUR_MS = 1000 * 60 * 60;
     return {
       totalHours: (r.total_ms || 0) / HOUR_MS,
       pastMonthHours: (r.month_ms || 0) / HOUR_MS,
