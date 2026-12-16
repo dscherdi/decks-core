@@ -2699,4 +2699,16 @@ export const hi: Translations = {
     splitUnsupported: "इस तरह का कार्ड यहाँ बाँटा नहीं जा सकता।",
     splitTypeChanged: "बाँटने पर कार्ड का प्रकार वही रहना चाहिए।",
   },
+
+  lightbox: {
+    dialogLabel: "बड़ी की गई तस्वीर",
+    close: "बंद करें",
+    zoomIn: "ज़ूम इन",
+    zoomOut: "ज़ूम आउट",
+    fit: "फ़िट",
+    fitToScreen: "स्क्रीन में फ़िट करें",
+    actualSize: "असली आकार",
+    hintPointer: "ज़ूम के लिए स्क्रॉल करें · हिलाने के लिए खींचें · बंद करने के लिए Esc",
+    hintTouch: "ज़ूम के लिए पिंच करें · दो बार टैप करें · बंद करने के लिए नीचे खींचें",
+  },
 };

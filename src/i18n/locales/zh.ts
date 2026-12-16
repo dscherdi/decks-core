@@ -2611,4 +2611,16 @@ export const zh: Translations = {
     splitUnsupported: "这种卡片不能在这里拆分。",
     splitTypeChanged: "拆分必须保持卡片类型不变。",
   },
+
+  lightbox: {
+    dialogLabel: "放大的图片",
+    close: "关闭",
+    zoomIn: "放大",
+    zoomOut: "缩小",
+    fit: "适应",
+    fitToScreen: "适应屏幕",
+    actualSize: "实际大小",
+    hintPointer: "滚动以缩放 · 拖动以移动 · 按 Esc 关闭",
+    hintTouch: "双指缩放 · 双击 · 向下拖动以关闭",
+  },
 };

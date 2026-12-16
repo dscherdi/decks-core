@@ -2687,4 +2687,16 @@ export const it: Translations = {
     splitUnsupported: "Questo tipo di scheda non si può dividere qui.",
     splitTypeChanged: "Una divisione deve mantenere il tipo della scheda.",
   },
+
+  lightbox: {
+    dialogLabel: "Immagine ingrandita",
+    close: "Chiudi",
+    zoomIn: "Ingrandisci",
+    zoomOut: "Riduci",
+    fit: "Adatta",
+    fitToScreen: "Adatta allo schermo",
+    actualSize: "Dimensioni reali",
+    hintPointer: "Scorri per lo zoom · trascina per spostare · Esc per chiudere",
+    hintTouch: "Pizzica per lo zoom · tocca due volte · trascina in basso per chiudere",
+  },
 };

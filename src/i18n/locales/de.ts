@@ -2720,4 +2720,16 @@ export const de: Translations = {
     splitUnsupported: "Diese Kartenart lässt sich hier nicht aufteilen.",
     splitTypeChanged: "Beim Aufteilen muss die Kartenart gleich bleiben.",
   },
+
+  lightbox: {
+    dialogLabel: "Vergrößertes Bild",
+    close: "Schließen",
+    zoomIn: "Vergrößern",
+    zoomOut: "Verkleinern",
+    fit: "Einpassen",
+    fitToScreen: "An Bildschirm anpassen",
+    actualSize: "Originalgröße",
+    hintPointer: "Scrollen zum Zoomen · Ziehen zum Verschieben · Esc zum Schließen",
+    hintTouch: "Mit zwei Fingern zoomen · doppeltippen · nach unten ziehen zum Schließen",
+  },
 };

@@ -2592,4 +2592,16 @@ export const pt: Translations = {
     splitUnsupported: "Este tipo de cartão não pode ser dividido aqui.",
     splitTypeChanged: "Uma divisão precisa manter o tipo do cartão.",
   },
+
+  lightbox: {
+    dialogLabel: "Imagem ampliada",
+    close: "Fechar",
+    zoomIn: "Ampliar",
+    zoomOut: "Reduzir",
+    fit: "Ajustar",
+    fitToScreen: "Ajustar à tela",
+    actualSize: "Tamanho real",
+    hintPointer: "Role para dar zoom · arraste para mover · Esc para fechar",
+    hintTouch: "Faça pinça para dar zoom · toque duas vezes · arraste para baixo para fechar",
+  },
 };

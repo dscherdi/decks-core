@@ -899,6 +899,39 @@ export type { PreparedClozeMath } from "./utils/clozeMath";
 export { toSpeechText } from "./utils/toSpeechText";
 export type { ToSpeechOptions } from "./utils/toSpeechText";
 export {
+  DEFAULT_FIT_UPSCALE,
+  actualSizeScale,
+  canPan,
+  clampView,
+  dismissOpacity,
+  doubleTapScale,
+  dragDismisses,
+  fitView,
+  isAtFit,
+  lightboxKey,
+  onContent,
+  panBy,
+  pinchView,
+  toggleZoom,
+  viewportCentre,
+  wheelGesture,
+  zoomAt,
+  zoomBox,
+  zoomBy,
+  zoomLimits,
+} from "./utils/zoom-view";
+export { ZoomGestures, type GesturePoint, type GestureResult } from "./utils/zoom-gestures";
+export type {
+  LightboxKey,
+  PinchStart,
+  WheelGesture,
+  ZoomBox,
+  ZoomLimits,
+  ZoomPoint,
+  ZoomSize,
+  ZoomView,
+} from "./utils/zoom-view";
+export {
   SPLITTABLE,
   isSplittable,
   effectiveSplit,

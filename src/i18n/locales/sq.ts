@@ -2712,4 +2712,16 @@ export const sq: Translations = {
     splitUnsupported: "Ky lloj karte nuk mund të ndahet këtu.",
     splitTypeChanged: "Ndarja duhet ta ruajë llojin e kartës.",
   },
+
+  lightbox: {
+    dialogLabel: "Figurë e zmadhuar",
+    close: "Mbyll",
+    zoomIn: "Zmadho",
+    zoomOut: "Zvogëlo",
+    fit: "Përshtat",
+    fitToScreen: "Përshtat me ekranin",
+    actualSize: "Madhësia reale",
+    hintPointer: "Rrotullo për zmadhim · tërhiq për ta lëvizur · Esc për ta mbyllur",
+    hintTouch: "Afro ose largo gishtat për zmadhim · prek dy herë · tërhiq poshtë për ta mbyllur",
+  },
 };

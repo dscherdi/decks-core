@@ -2638,4 +2638,16 @@ export const zhTW: Translations = {
     splitUnsupported: "這種卡片不能在這裡拆分。",
     splitTypeChanged: "拆分必須保持卡片類型不變。",
   },
+
+  lightbox: {
+    dialogLabel: "放大的圖片",
+    close: "關閉",
+    zoomIn: "放大",
+    zoomOut: "縮小",
+    fit: "符合",
+    fitToScreen: "符合螢幕",
+    actualSize: "實際大小",
+    hintPointer: "捲動以縮放 · 拖曳以移動 · 按 Esc 關閉",
+    hintTouch: "雙指縮放 · 點兩下 · 向下拖曳以關閉",
+  },
 };

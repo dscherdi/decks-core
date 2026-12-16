@@ -2702,4 +2702,16 @@ export const tr: Translations = {
     splitUnsupported: "Bu tür kart burada bölünemez.",
     splitTypeChanged: "Bölme işlemi kartın türünü korumalıdır.",
   },
+
+  lightbox: {
+    dialogLabel: "Büyütülmüş resim",
+    close: "Kapat",
+    zoomIn: "Yakınlaştır",
+    zoomOut: "Uzaklaştır",
+    fit: "Sığdır",
+    fitToScreen: "Ekrana sığdır",
+    actualSize: "Gerçek boyut",
+    hintPointer: "Yakınlaştırmak için kaydırın · taşımak için sürükleyin · kapatmak için Esc",
+    hintTouch: "Yakınlaştırmak için iki parmakla sıkıştırın · çift dokunun · kapatmak için aşağı sürükleyin",
+  },
 };

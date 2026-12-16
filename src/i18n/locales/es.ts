@@ -2712,4 +2712,16 @@ export const es: Translations = {
     splitUnsupported: "Este tipo de tarjeta no se puede dividir aquí.",
     splitTypeChanged: "Al dividir, la tarjeta debe conservar su tipo.",
   },
+
+  lightbox: {
+    dialogLabel: "Imagen ampliada",
+    close: "Cerrar",
+    zoomIn: "Acercar",
+    zoomOut: "Alejar",
+    fit: "Ajustar",
+    fitToScreen: "Ajustar a la pantalla",
+    actualSize: "Tamaño real",
+    hintPointer: "Desplaza para hacer zoom · arrastra para mover · Esc para cerrar",
+    hintTouch: "Pellizca para hacer zoom · toca dos veces · arrastra hacia abajo para cerrar",
+  },
 };

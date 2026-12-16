@@ -2702,4 +2702,16 @@ export const fr: Translations = {
     splitUnsupported: "Ce type de carte ne peut pas être divisé ici.",
     splitTypeChanged: "Une division doit garder le type de la carte.",
   },
+
+  lightbox: {
+    dialogLabel: "Image agrandie",
+    close: "Fermer",
+    zoomIn: "Zoom avant",
+    zoomOut: "Zoom arrière",
+    fit: "Ajuster",
+    fitToScreen: "Ajuster à l’écran",
+    actualSize: "Taille réelle",
+    hintPointer: "Faites défiler pour zoomer · glissez pour déplacer · Échap pour fermer",
+    hintTouch: "Pincez pour zoomer · touchez deux fois · glissez vers le bas pour fermer",
+  },
 };

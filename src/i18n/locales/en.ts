@@ -2593,6 +2593,18 @@ export const en = {
     splitUnsupported: "This kind of card cannot be split here.",
     splitTypeChanged: "A split must keep the card's type.",
   },
+
+  lightbox: {
+    dialogLabel: "Enlarged image",
+    close: "Close",
+    zoomIn: "Zoom in",
+    zoomOut: "Zoom out",
+    fit: "Fit",
+    fitToScreen: "Fit to screen",
+    actualSize: "Actual size",
+    hintPointer: "Scroll to zoom · drag to move · Esc to close",
+    hintTouch: "Pinch to zoom · double-tap · drag down to close",
+  },
 } as const;
 
 // Widen string literal types from `en`'s `as const` shape so other locales

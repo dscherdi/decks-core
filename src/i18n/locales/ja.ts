@@ -2658,4 +2658,16 @@ export const ja: Translations = {
     splitUnsupported: "この種類のカードはここでは分割できません。",
     splitTypeChanged: "分割してもカードの種類は変えられません。",
   },
+
+  lightbox: {
+    dialogLabel: "拡大した画像",
+    close: "閉じる",
+    zoomIn: "拡大",
+    zoomOut: "縮小",
+    fit: "全体",
+    fitToScreen: "画面に合わせる",
+    actualSize: "実寸",
+    hintPointer: "スクロールで拡大縮小 · ドラッグで移動 · Esc で閉じる",
+    hintTouch: "ピンチで拡大縮小 · ダブルタップ · 下にドラッグして閉じる",
+  },
 };

@@ -2658,4 +2658,16 @@ export const ar: Translations = {
     splitUnsupported: "لا يمكن تقسيم هذا النوع من البطاقات هنا.",
     splitTypeChanged: "يجب أن يحافظ التقسيم على نوع البطاقة.",
   },
+
+  lightbox: {
+    dialogLabel: "صورة مكبّرة",
+    close: "إغلاق",
+    zoomIn: "تكبير",
+    zoomOut: "تصغير",
+    fit: "ملاءمة",
+    fitToScreen: "ملاءمة الشاشة",
+    actualSize: "الحجم الفعلي",
+    hintPointer: "مرّر للتكبير · اسحب للتحريك · Esc للإغلاق",
+    hintTouch: "قرّب إصبعيك أو باعدهما للتكبير · انقر مرتين · اسحب لأسفل للإغلاق",
+  },
 };
