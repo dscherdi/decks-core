@@ -1374,8 +1374,14 @@ export class StatisticsService {
     let sql: string;
     let params: SqlJsValue[];
 
+    // Keyed by study day: each review moved back by the day-start hour, then its local day.
+    const hours = Math.min(23, Math.max(0, Math.floor(this.settings.review.nextDayStartsAt) || 0));
+    const reviewed = hours === 0
+      ? "rl.reviewed_at"
+      : `(CASE WHEN substr(rl.reviewed_at, -1) = 'Z' THEN strftime('%Y-%m-%dT%H:%M:%fZ', rl.reviewed_at, '-${hours} hours') ELSE datetime(rl.reviewed_at, '-${hours} hours') END)`;
     // All time reaches back further than the key's offsets need to; older reviews go through 'localtime'.
-    const day = reviewDayKey("rl.reviewed_at", allTime ? new Date(now.getTime() - ALL_TIME_DAY_KEYS_MS) : startDate, now);
+    const from = allTime ? new Date(now.getTime() - ALL_TIME_DAY_KEYS_MS) : startDate;
+    const day = reviewDayKey(reviewed, new Date(from.getTime() - hours * 3_600_000), now);
 
     if (scoped.all) {
       sql = `

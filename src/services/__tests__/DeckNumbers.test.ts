@@ -5,6 +5,7 @@ import {
   forecastBounds,
   loadDeckForecasts,
   loadDeckLevels,
+  loadDeckOpenCountsAt,
   loadNodeNumbers,
   masteryPercent,
   summarizeCards,
@@ -81,6 +82,23 @@ describe("deck numbers", () => {
     expect(days).toHaveLength(14);
     expect([days[0], days[1], days[13]]).toEqual([2, 1, 1]);
     expect(days.reduce((a, b) => a + b, 0)).toBe(4);
+  });
+
+  it("counts due and new cards at later instants, after buries lift", async () => {
+    const HOUR = 3_600_000;
+    deck("geo", [
+      { state: "review", due: new Date(NOW.getTime() - DAY) },
+      { state: "review", due: new Date(NOW.getTime() + 2 * HOUR) },
+      { state: "review", due: new Date(NOW.getTime() + 5 * HOUR), suspended: true },
+      { state: "new" },
+      { state: "new" },
+    ]);
+    db.run(`UPDATE flashcards SET buried_until = ? WHERE id = 'geo-0'`, [new Date(NOW.getTime() + 3 * HOUR).toISOString()]);
+    db.run(`UPDATE flashcards SET buried_until = ? WHERE id = 'geo-4'`, [new Date(NOW.getTime() + 6 * HOUR).toISOString()]);
+    const bounds = [0, 2, 3, 6].map((h) => new Date(NOW.getTime() + h * HOUR).toISOString());
+    const counts = (await loadDeckOpenCountsAt(service, bounds)).get("geo");
+    expect(counts?.due).toEqual([0, 1, 2, 2]);
+    expect(counts?.fresh).toEqual([1, 1, 1, 2]);
   });
 
   it("sums a folder's decks and leaves its exam decks out", async () => {

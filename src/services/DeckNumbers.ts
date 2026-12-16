@@ -142,6 +142,49 @@ export async function loadDeckForecasts(
   return byDeck;
 }
 
+/** A deck's due and new cards at each of several instants, before daily limits. */
+export interface OpenCountsAt {
+  due: number[];
+  fresh: number[];
+}
+
+/** Due and new cards per deck as the deck list counts them at each bound: not suspended, and any bury lifted by then. */
+export async function loadDeckOpenCountsAt(
+  service: QueryService,
+  bounds: readonly string[]
+): Promise<Map<string, OpenCountsAt>> {
+  if (bounds.length === 0) return new Map();
+  const ladder = bounds.map((_, step) => `WHEN opens <= ? THEN ${step}`).join(" ");
+  const rows = await service.querySql<{ deck_id: string; state: string; step: number; n: number }>(
+    `SELECT deck_id, state, CASE ${ladder} END AS step, COUNT(*) AS n
+    FROM (
+      SELECT deck_id, state,
+        CASE WHEN state = 'review' THEN MAX(due_date, COALESCE(buried_until, '')) ELSE COALESCE(buried_until, '') END AS opens
+      FROM flashcards
+      WHERE suspended_at IS NULL AND state IN ('new', 'review')
+    )
+    WHERE opens <= ?
+    GROUP BY deck_id, state, step`,
+    [...bounds, bounds[bounds.length - 1]],
+    { asObject: true }
+  );
+  const byDeck = new Map<string, OpenCountsAt>();
+  for (const row of rows) {
+    const counts = byDeck.get(row.deck_id) ?? {
+      due: new Array<number>(bounds.length).fill(0),
+      fresh: new Array<number>(bounds.length).fill(0),
+    };
+    (row.state === "review" ? counts.due : counts.fresh)[row.step] += row.n;
+    byDeck.set(row.deck_id, counts);
+  }
+  for (const counts of byDeck.values())
+    for (let step = 1; step < bounds.length; step++) {
+      counts.due[step] += counts.due[step - 1];
+      counts.fresh[step] += counts.fresh[step - 1];
+    }
+  return byDeck;
+}
+
 /** Levels and forecast of a card list, for custom decks, whose cards come from many decks. */
 export function summarizeCards(
   cards: readonly Pick<Flashcard, "state" | "stability" | "dueDate" | "suspendedAt">[],

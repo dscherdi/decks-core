@@ -211,6 +211,7 @@ export {
   levelTotal,
   loadDeckForecasts,
   loadDeckLevels,
+  loadDeckOpenCountsAt,
   loadNodeLevels,
   sumNodeLevels,
   loadNodeNumbers,
@@ -220,7 +221,8 @@ export {
   matureOrBetter,
   summarizeCards,
 } from "./services/DeckNumbers";
-export type { DeckLevels, LevelCounts, RecentDeck } from "./services/DeckNumbers";
+export type { DeckLevels, LevelCounts, OpenCountsAt, RecentDeck } from "./services/DeckNumbers";
+export { studyStreak, type StudyStreak } from "./utils/streak";
 export { judgePending } from "./services/ExamJudging";
 export type { ExamJudge, ExamJudgeVerdict, JudgeOutcome } from "./services/ExamJudging";
 export { FsrsOptimizationService, type TrainedWeights, type WeightModel, type WeightTrainer } from "./services/FsrsOptimizationService";
