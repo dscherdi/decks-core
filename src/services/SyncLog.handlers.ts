@@ -1091,8 +1091,8 @@ async function handleAiSessionUpsert(
     `INSERT INTO ai_sessions (
        id, source_kind, source_ref, source_hash, selected_ids,
        deck_id, profile_id, model, spend_cents, turns,
-       archived, touched_at, created, modified
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       archived, touched_at, created, modified, notebook
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        source_kind = excluded.source_kind,
        source_ref = excluded.source_ref,
@@ -1105,7 +1105,8 @@ async function handleAiSessionUpsert(
        turns = excluded.turns,
        archived = excluded.archived,
        touched_at = excluded.touched_at,
-       modified = excluded.modified
+       modified = excluded.modified,
+       notebook = COALESCE(excluded.notebook, ai_sessions.notebook)
      WHERE excluded.modified > ai_sessions.modified`,
     aiSessionValues(entry.p)
   );
@@ -1126,8 +1127,8 @@ async function handleAiStagedCardsUpsert(
          options, correct, explanation, valid,
          source_page, section_idx, concept_id, status,
          rubric_verdict, rubric_codes, fix_proposal,
-         parent_id, origin, dedup_hash, created, modified
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         parent_id, origin, dedup_hash, created, modified, source_key
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          session_id = excluded.session_id,
          front = excluded.front,
@@ -1148,7 +1149,8 @@ async function handleAiStagedCardsUpsert(
          parent_id = excluded.parent_id,
          origin = excluded.origin,
          dedup_hash = excluded.dedup_hash,
-         modified = excluded.modified
+         modified = excluded.modified,
+         source_key = COALESCE(excluded.source_key, ai_staged_cards.source_key)
        WHERE excluded.modified > ai_staged_cards.modified
          AND NOT (ai_staged_cards.status = 'saved' AND excluded.status <> 'saved')`,
       aiStagedCardValues(row)

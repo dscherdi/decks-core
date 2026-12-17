@@ -32,6 +32,7 @@ export {
   aiConceptId,
   aiSessionValues,
   aiStagedCardValues,
+  parseNotebook,
   applyRowPatch,
 } from "./database/ai-rows";
 export type {
@@ -594,8 +595,29 @@ export {
   roundsByTurn,
   roundSummary,
   threadFromTurns,
+  turnsFromThread,
+  isTurnBlock,
 } from "./services/ai/thread";
 export type { ThreadBlock, RoundSummary, SummaryRow } from "./services/ai/thread";
+export {
+  sourceKeyFor,
+  notebookSources,
+  primarySourceColumns,
+  tickedSources,
+  cardSourceKey,
+  sourceTitle,
+  actionLabel,
+  actionInstruction,
+  actionCardType,
+  OVERVIEW_QUESTION,
+  studioSets,
+  chatItems,
+  latestOverview,
+  setLabel,
+  newTurnId,
+  CHAT_SET_ID,
+} from "./services/ai/notebook";
+export type { StudioSet, StudioSetKind, ChatItem } from "./services/ai/notebook";
 export {
   flagTally,
   hubTotals,

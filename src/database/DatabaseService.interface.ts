@@ -305,6 +305,7 @@ export interface IDatabaseService {
         | "spendCents"
         | "turns"
         | "archived"
+        | "notebook"
       >
     >,
     options?: { touch?: boolean }

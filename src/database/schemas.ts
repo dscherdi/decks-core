@@ -468,7 +468,10 @@ export const CREATE_TABLES_SQL = `
     archived INTEGER NOT NULL DEFAULT 0,
     touched_at TEXT NOT NULL,
     created TEXT NOT NULL,
-    modified TEXT NOT NULL
+    modified TEXT NOT NULL,
+    -- JSON notebook: its name and sources; NULL on sessions from before notebooks.
+    -- Last, so rows read by position keep the columns before it where they were.
+    notebook TEXT
   );
 
   -- Proposals, not cards. These never reach the vault until they are saved, so
@@ -512,7 +515,9 @@ export const CREATE_TABLES_SQL = `
     -- destination deck before it is staged.
     dedup_hash TEXT,
     created TEXT NOT NULL,
-    modified TEXT NOT NULL
+    modified TEXT NOT NULL,
+    -- The notebook source the card came from (a PDF hash, note:<path>, photos:<id>).
+    source_key TEXT
   );
   CREATE INDEX IF NOT EXISTS idx_ai_staged_session ON ai_staged_cards(session_id, status);
   CREATE INDEX IF NOT EXISTS idx_ai_staged_dedup ON ai_staged_cards(dedup_hash);
@@ -1315,7 +1320,8 @@ export function buildMigrationSQL(db: Database): string {
       archived INTEGER NOT NULL DEFAULT 0,
       touched_at TEXT NOT NULL,
       created TEXT NOT NULL,
-      modified TEXT NOT NULL
+      modified TEXT NOT NULL,
+      notebook TEXT
     );
 
     -- Proposals, not cards. These never reach the vault until they are saved, so
@@ -1359,7 +1365,8 @@ export function buildMigrationSQL(db: Database): string {
       -- destination deck before it is staged.
       dedup_hash TEXT,
       created TEXT NOT NULL,
-      modified TEXT NOT NULL
+      modified TEXT NOT NULL,
+      source_key TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_ai_staged_session ON ai_staged_cards(session_id, status);
     CREATE INDEX IF NOT EXISTS idx_ai_staged_dedup ON ai_staged_cards(dedup_hash);
@@ -1407,8 +1414,8 @@ export const SQL_QUERIES = {
     INSERT INTO ai_sessions (
       id, source_kind, source_ref, source_hash, selected_ids,
       deck_id, profile_id, model, spend_cents, turns,
-      archived, touched_at, created, modified
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      archived, touched_at, created, modified, notebook
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
   // An upsert rather than REPLACE: the pile is rewritten whole on every save, and
   // REPLACE reset `created` and `modified` on every card, re-counting old cards as new.
@@ -1418,8 +1425,8 @@ export const SQL_QUERIES = {
       options, correct, explanation, valid,
       source_page, section_idx, concept_id, status,
       rubric_verdict, rubric_codes, fix_proposal,
-      parent_id, origin, dedup_hash, created, modified
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      parent_id, origin, dedup_hash, created, modified, source_key
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       session_id = excluded.session_id,
       front = excluded.front,
@@ -1440,6 +1447,8 @@ export const SQL_QUERIES = {
       parent_id = excluded.parent_id,
       origin = excluded.origin,
       dedup_hash = excluded.dedup_hash,
+      -- A writer that does not know the column sends NULL; that keeps what is there.
+      source_key = COALESCE(excluded.source_key, ai_staged_cards.source_key),
       modified = CASE WHEN
         ai_staged_cards.session_id IS NOT excluded.session_id
         OR ai_staged_cards.front IS NOT excluded.front
@@ -1460,6 +1469,7 @@ export const SQL_QUERIES = {
         OR ai_staged_cards.parent_id IS NOT excluded.parent_id
         OR ai_staged_cards.origin IS NOT excluded.origin
         OR ai_staged_cards.dedup_hash IS NOT excluded.dedup_hash
+        OR (excluded.source_key IS NOT NULL AND ai_staged_cards.source_key IS NOT excluded.source_key)
         THEN excluded.modified ELSE ai_staged_cards.modified END
   `,
   // Deck operations

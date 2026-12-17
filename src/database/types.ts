@@ -763,7 +763,57 @@ export function isCardAvailable(
 
 /* --- AI workbench -------------------------------------------------------- */
 
-export type AiSourceKind = "pdf" | "note" | "selection";
+export type AiSourceKind = "pdf" | "note" | "selection" | "photos";
+
+/** One source in a notebook. `key` is what its cards and concepts are filed
+ *  under: a PDF's hash, `note:<path>`, or `photos:<id>`. */
+export interface AiNotebookSource {
+  key: string;
+  kind: AiSourceKind;
+  /** Vault path for a note, the file name for a PDF, a label for photos. */
+  ref: string;
+  hash: string | null;
+  /** PDF chapter ids in use; empty means the whole document. */
+  selectedIds: string[];
+  /** Unticked sources stay in the notebook but are not read. */
+  ticked: boolean;
+  added: string;
+}
+
+/** What a session keeps as a notebook, beside the columns older builds read. */
+export interface AiNotebook {
+  /** Set when the notebook was renamed; otherwise it is named after its sources. */
+  name?: string;
+  sources: AiNotebookSource[];
+}
+
+export type AiNotebookAmount = "fewer" | "standard" | "more";
+
+export interface AiQuestionSection {
+  id: string;
+  title: string;
+  startPage: number;
+  endPage: number;
+  count: number;
+}
+
+/** A Studio action as the turn log stores it. The model's instruction is built
+ *  from it when it runs and never stored; the turn's `text` is its label. */
+export type AiTurnAction =
+  | { id: "flashcards"; amount: AiNotebookAmount; sources: string[]; focus?: string; scope?: string }
+  | { id: "questions"; sourceKey: string | null; sections: AiQuestionSection[]; typeIn?: boolean }
+  | {
+      id: "fill_gaps";
+      sourceKey: string | null;
+      ideas: Array<{ term: string; page: number | null; conceptId?: string }>;
+      pages: number[];
+    }
+  | { id: "more"; of: string }
+  | { id: "passage"; sourceKey: string | null; page: number | null; text: string }
+  | { id: "misses"; sourceKey: string | null; pages: number[]; terms: string[] }
+  | { id: "overview" };
+
+export type AiActionId = AiTurnAction["id"];
 
 /** proposed → kept → saved, or discarded. `saved` is terminal. */
 /** `superseded`: in a round a later refinement replaced. Not a decision, so it
@@ -794,6 +844,9 @@ export interface AiSession {
   spendCents: number;
   /** Append-only prompt/answer log: refinement adds a turn, never rewrites one. */
   turns: AiSessionTurn[];
+  /** A notebook's name and every source. Absent on sessions from before
+   *  notebooks, which have only the source in the columns above. */
+  notebook?: AiNotebook | null;
   archived: boolean;
   touchedAt: string;
   created: string;
@@ -804,6 +857,10 @@ export interface AiSessionTurn {
   role: "user" | "assistant";
   text: string;
   at: string;
+  /** Set on action turns, so a later action can name the set it adds to. */
+  id?: string;
+  /** A Studio action; `text` then holds its label, which older builds show. */
+  action?: AiTurnAction;
   /** Answers only: the pages cited, and what the answer said had no card. The
    *  turn log is a JSON blob, so these cost no migration. */
   pages?: number[];
@@ -846,6 +903,8 @@ export interface AiStagedCard {
   parentId: string | null;
   origin: CardOrigin;
   dedupHash: string | null;
+  /** The notebook source the card came from; null on cards from before notebooks. */
+  sourceKey?: string | null;
   created: string;
   modified: string;
 }

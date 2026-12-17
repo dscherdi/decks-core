@@ -4,7 +4,9 @@ import { columnsOf, noteOrderColumnStatements } from "./note-order";
 /** Every column added by idempotent ALTER instead of a schema bump that a database lacks; a missing table gets none. */
 export function addedColumnStatements(
   flashcardColumns: readonly string[],
-  profileColumns: readonly string[]
+  profileColumns: readonly string[],
+  aiSessionColumns: readonly string[] = [],
+  aiStagedColumns: readonly string[] = []
 ): string[] {
   const statements = noteOrderColumnStatements(flashcardColumns, profileColumns);
   if (profileColumns.length > 0 && !profileColumns.includes("cloze_group_by_line")) {
@@ -13,12 +15,24 @@ export function addedColumnStatements(
   if (profileColumns.length > 0 && !profileColumns.includes("inline_cards")) {
     statements.push("ALTER TABLE deckprofiles ADD COLUMN inline_cards INTEGER NOT NULL DEFAULT 0");
   }
+  if (aiSessionColumns.length > 0 && !aiSessionColumns.includes("notebook")) {
+    statements.push("ALTER TABLE ai_sessions ADD COLUMN notebook TEXT");
+  }
+  if (aiStagedColumns.length > 0 && !aiStagedColumns.includes("source_key")) {
+    statements.push("ALTER TABLE ai_staged_cards ADD COLUMN source_key TEXT");
+  }
   return statements;
 }
 
 /** Idempotent; for databases created before these columns existed. */
 export function ensureAddedColumns(db: RawDatabase): void {
-  for (const sql of addedColumnStatements(columnsOf(db, "flashcards"), columnsOf(db, "deckprofiles"))) {
+  const statements = addedColumnStatements(
+    columnsOf(db, "flashcards"),
+    columnsOf(db, "deckprofiles"),
+    columnsOf(db, "ai_sessions"),
+    columnsOf(db, "ai_staged_cards")
+  );
+  for (const sql of statements) {
     db.run(sql);
   }
 }

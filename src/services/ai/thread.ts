@@ -1,12 +1,15 @@
 /** The session thread's shape rules, testable without rendering anything. */
 
-import type { AiSessionTurn, AiTurnRound } from "../../database/types";
+import type { AiSessionTurn, AiTurnAction, AiTurnRound } from "../../database/types";
 import type { GeneratedCard } from "./generation-prompt";
 import { checkCardFormat, type FormatIssue } from "./format-check";
 
 export type ThreadBlock =
   | { kind: "prompt"; id: string; text: string }
-  | { kind: "result"; id: string; rowIds: string[]; replacesId?: string }
+  /** A Studio action: `label` is what older builds show, `turnId` what later actions name it by. */
+  | { kind: "action"; id: string; turnId: string; action: AiTurnAction; label: string }
+  /** `ownerId` names the action or prompt a round belongs to when other turns came between. */
+  | { kind: "result"; id: string; rowIds: string[]; replacesId?: string; ownerId?: string }
   | {
       kind: "answer";
       id: string;
@@ -15,7 +18,16 @@ export type ThreadBlock =
       gaps: Array<{ term: string; page: number | null }>;
       /** The row this answer was turned into, once it has been. */
       cardRowId?: string;
+      /** Set on an answer an action asked for, such as the overview. */
+      action?: AiTurnAction;
     };
+
+/** The blocks that are turns of the log, in the order `roundsByTurn` counts them. */
+export function isTurnBlock(
+  b: ThreadBlock,
+): b is Extract<ThreadBlock, { kind: "prompt" | "action" | "answer" }> {
+  return b.kind !== "result";
+}
 
 /** The most recent round with cards, which a refinement would supersede. With
  *  `refinable`, only a round holding at least one row it accepts qualifies. */
@@ -92,10 +104,15 @@ export function nextRowCounter(ids: readonly string[]): number {
   return next;
 }
 
-/** For each prompt or answer in the thread, the rounds that followed it. */
+/** For each turn in the thread, the rounds that followed it or that it owns. */
 export function roundsByTurn(blocks: readonly ThreadBlock[]): AiTurnRound[][] {
   const order = new Map<string, number>();
-  for (const b of blocks) if (b.kind === "result") order.set(b.id, order.size);
+  const turnAt = new Map<string, number>();
+  let turns = 0;
+  for (const b of blocks) {
+    if (b.kind === "result") order.set(b.id, order.size);
+    else turnAt.set(b.id, turns++);
+  }
   const out: AiTurnRound[][] = [];
   for (const b of blocks) {
     if (b.kind !== "result") {
@@ -105,8 +122,10 @@ export function roundsByTurn(blocks: readonly ThreadBlock[]): AiTurnRound[][] {
     const replaces = b.replacesId === undefined ? undefined : order.get(b.replacesId);
     const round: AiTurnRound = { rows: [...b.rowIds] };
     if (replaces !== undefined) round.replaces = replaces;
+    const owner = b.ownerId === undefined ? undefined : turnAt.get(b.ownerId);
     // A round before any turn has nowhere to live; the restore puts it back as the last one.
-    out[out.length - 1]?.push(round);
+    if (owner !== undefined && owner < out.length) out[owner].push(round);
+    else out[out.length - 1]?.push(round);
   }
   return out;
 }
@@ -129,17 +148,8 @@ export function threadFromTurns(
   const roundIds: string[] = [];
   const recorded = turns.some((t) => t.rounds !== undefined);
   for (const turn of turns) {
-    blocks.push(
-      turn.role === "user"
-        ? { kind: "prompt", id: newId(), text: turn.text }
-        : {
-            kind: "answer",
-            id: newId(),
-            text: turn.text,
-            pages: turn.pages ?? [],
-            gaps: turn.gaps ?? [],
-          },
-    );
+    const turnBlock = blockForTurn(turn, newId());
+    blocks.push(turnBlock);
     for (const round of turn.rounds ?? []) {
       const id = newId();
       const replacesId = round.replaces === undefined ? undefined : roundIds[round.replaces];
@@ -149,6 +159,7 @@ export function threadFromTurns(
         id,
         rowIds: round.rows.filter((row) => live.has(row)),
         ...(replacesId ? { replacesId } : {}),
+        ...(turnBlock.kind === "action" ? { ownerId: turnBlock.id } : {}),
       });
     }
   }
@@ -160,6 +171,47 @@ export function threadFromTurns(
     if (unplaced.length > 0) blocks.push({ kind: "result", id: newId(), rowIds: unplaced });
   }
   return pruneBlocks(blocks, live);
+}
+
+function blockForTurn(turn: AiSessionTurn, id: string): ThreadBlock {
+  if (turn.role === "user") {
+    return turn.action
+      ? { kind: "action", id, turnId: turn.id ?? id, action: turn.action, label: turn.text }
+      : { kind: "prompt", id, text: turn.text };
+  }
+  return {
+    kind: "answer",
+    id,
+    text: turn.text,
+    pages: turn.pages ?? [],
+    gaps: turn.gaps ?? [],
+    ...(turn.action ? { action: turn.action } : {}),
+  };
+}
+
+/** The turn log for a thread: each turn with the rounds it owns, `at` from `saidAt` or now. */
+export function turnsFromThread(
+  blocks: readonly ThreadBlock[],
+  saidAt: (blockId: string) => string | undefined,
+  now: string,
+): AiSessionTurn[] {
+  const rounds = roundsByTurn(blocks);
+  return blocks.filter(isTurnBlock).map((b, i) => {
+    const at = saidAt(b.id) ?? now;
+    if (b.kind === "action") {
+      return { role: "user", text: b.label, at, id: b.turnId, action: b.action, rounds: rounds[i] };
+    }
+    if (b.kind === "prompt") return { role: "user", text: b.text, at, rounds: rounds[i] };
+    return {
+      role: "assistant",
+      text: b.text,
+      at,
+      pages: b.pages,
+      gaps: b.gaps,
+      ...(b.action ? { action: b.action } : {}),
+      rounds: rounds[i],
+    };
+  });
 }
 
 /** The cards a round is shown so it continues rather than repeats; a refinement is shown its own round instead. */

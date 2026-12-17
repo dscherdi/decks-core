@@ -1,4 +1,4 @@
-import type { AiSession, AiStagedCard } from "./types";
+import type { AiNotebook, AiSession, AiStagedCard } from "./types";
 import type { SqlJsValue } from "./sql-types";
 import { generateFlashcardId } from "../utils/hash";
 
@@ -19,7 +19,23 @@ export function aiSessionValues(s: AiSession): SqlJsValue[] {
     s.touchedAt,
     s.created,
     s.modified,
+    s.notebook ? JSON.stringify(s.notebook) : null,
   ];
+}
+
+/** A stored notebook, or null when the column is empty or holds something else. */
+export function parseNotebook(value: unknown): AiNotebook | null {
+  if (typeof value !== "string" || value.trim() === "") return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return isNotebook(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function isNotebook(value: unknown): value is AiNotebook {
+  return typeof value === "object" && value !== null && Array.isArray((value as { sources?: unknown }).sources);
 }
 
 /** Values for INSERT_AI_STAGED_CARD, in column order. */
@@ -47,6 +63,7 @@ export function aiStagedCardValues(c: AiStagedCard): SqlJsValue[] {
     c.dedupHash,
     c.created,
     c.modified,
+    c.sourceKey ?? null,
   ];
 }
 
