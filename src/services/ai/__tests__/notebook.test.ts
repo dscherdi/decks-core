@@ -3,6 +3,7 @@ import { parseNotebook } from "../../../database/ai-rows";
 import { addedColumnStatements } from "../../../database/added-columns";
 import type { CardOrigin } from "../fixes";
 import {
+  readLabel,
   actionInstruction,
   actionLabel,
   cardSourceKey,
@@ -224,5 +225,12 @@ describe("sets and chat", () => {
       { kind: "result", id: "r-a", rowIds: ["r1"], ownerId: "a1" },
     ];
     expect(roundsByTurn(blocks)).toEqual([[{ rows: ["r1"] }], [], []]);
+  });
+});
+
+describe("readLabel", () => {
+  it("names the pages and sections an answer read", () => {
+    expect(readLabel({ pages: [61, 62, 63, 70], sections: [] })).toBe("Read pp. 61–63, 70");
+    expect(readLabel({ pages: [], sections: ["§3 · Methods"] })).toBe("Read §3 · Methods");
   });
 });

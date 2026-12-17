@@ -1,4 +1,5 @@
 import { DIRECTORY_TABLES_SQL } from "../../database/schemas";
+import { I18n } from "../../i18n/I18n";
 import type { SqlJsValue } from "../../database/sql-types";
 import { DEFAULT_PROFILE_ID, type DeckGroup, type DeckTemplate, type DeckWithProfile } from "../../database/types";
 import { isJsonObject, isStringList, parseJson } from "../../utils/json";
@@ -110,10 +111,21 @@ export function directoryRecordRef(record: Pick<DirectoryDeckRecord, "publisher"
   return directoryPackageRef(record.publisher, record.slug);
 }
 
-/** An installed package's name in lists: its title, and its publisher's name unless it is the directory's own. */
+/** An installed package's name in lists: its title, and its publisher's name unless it is the directory's or the user's own. */
 export function directoryPackageLabel(record: Pick<DirectoryDeckRecord, "title" | "publisher" | "manifestJson">): string {
-  if (record.publisher === DIRECTORY_PUBLISHER_ID) return record.title;
+  if (record.publisher === DIRECTORY_PUBLISHER_ID || isOwnDirectoryPackage(record)) return record.title;
   return `${record.title} · ${manifestOf(record)?.publisher.name || record.publisher}`;
+}
+
+/** A package the user's own import built here; it exists nowhere else, so removing it deletes its cards. */
+export function isOwnDirectoryPackage(record: Pick<DirectoryDeckRecord, "manifestJson">): boolean {
+  return manifestOf(record)?.origin !== undefined;
+}
+
+/** Where an installed package came from, as its row caption says; empty for a file from another publisher. */
+export function directoryPackageSource(record: Pick<DirectoryDeckRecord, "publisher" | "manifestJson">): string {
+  if (record.publisher === DIRECTORY_PUBLISHER_ID) return I18n.t.directory.fromDirectory;
+  return manifestOf(record)?.origin === "anki" ? I18n.t.directory.fromAnki : "";
 }
 
 /** Idempotent; for databases created before the directory tables, or a column of them, existed. */

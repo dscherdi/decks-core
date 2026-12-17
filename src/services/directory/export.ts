@@ -165,8 +165,15 @@ export interface DirectoryExportResult {
   unresolved: string[];
 }
 
+/** The fields a package carries of a card; `id` is the owner's id the package id derives from. */
+export type PackableCard = Pick<
+  Flashcard,
+  "id" | "type" | "front" | "back" | "notes" | "breadcrumb" | "tags" | "hint" | "clozeText" | "clozeOrder"
+> &
+  Pick<Partial<Flashcard>, "edgeId" | "templateRow">;
+
 /** Card types a package can carry; multiple-choice only from an exam deck. */
-function isPackable(card: Flashcard, exam: boolean): boolean {
+function isPackable(card: PackableCard, exam: boolean): boolean {
   if (card.type === "spatial" || card.edgeId) return false;
   return card.type !== "multiple-choice" || exam;
 }
@@ -177,9 +184,9 @@ function isPackable(card: Flashcard, exam: boolean): boolean {
  */
 export function buildDirectoryCards(
   ref: string,
-  cards: Flashcard[],
+  cards: readonly PackableCard[],
   resolve: (linkpath: string) => DirectoryMediaRef | null,
-  options: { exam?: boolean } = {}
+  options: { exam?: boolean; templateCells?: boolean } = {}
 ): DirectoryExportResult {
   const out: DirectoryExportResult = { cards: [], skipped: [], unresolved: [] };
   const unresolved = new Set<string>();
@@ -205,6 +212,9 @@ export function buildDirectoryCards(
     }
     const front = rewrite(card.front);
     const notes = rewrite(card.notes ?? "");
+    // A bound template renders from the cells, so their embeds must point at the package too.
+    const row = card.templateRow ?? null;
+    const templateRow = row && options.templateCells ? { ...row, cells: row.cells.map(rewrite) } : row;
     out.cards.push({
       id: deriveDirectoryCardId(ref, card.id),
       position: out.cards.length,
@@ -217,9 +227,9 @@ export function buildDirectoryCards(
       clozeOrder: card.clozeOrder ?? null,
       hint: card.hint ?? "",
       tags: card.tags ?? [],
-      templateRow: card.templateRow ?? null,
+      templateRow,
       contentHash: generateContentHash(
-        JSON.stringify([front, back, notes, card.clozeText ?? null, card.templateRow?.cells ?? null])
+        JSON.stringify([front, back, notes, card.clozeText ?? null, templateRow?.cells ?? null])
       ),
     });
   }

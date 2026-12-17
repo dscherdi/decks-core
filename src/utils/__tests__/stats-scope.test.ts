@@ -124,7 +124,7 @@ describe("scope lookups", () => {
     const root = build();
     expect(scopeDisplayName(findScope(root, "tag:#decks/math/calculus")!)).toBe("#decks/math/calculus");
     expect(scopeLocation(root, "deck:stetig")).toBe("Files › Inbox");
-    expect(scopeLocation(root, "deck:vocab-a1")).toBe("Deck directory › German A1");
+    expect(scopeLocation(root, "deck:vocab-a1")).toBe("Decks library › German A1");
     expect(scopeLocation(root, "tag:#decks/math/calculus")).toBe("Tags");
     expect(scopeLocation(root, "folder:Flashcards/German")).toBe("Files › Flashcards");
     expect(scopeLocation(root, "section:tags")).toBe("");
@@ -189,7 +189,7 @@ describe("scopePickerGroups", () => {
   it("lists matches with their place while searching", () => {
     const groups = scopePickerGroups(build(), { path: ["section:tags"], query: "vocab", recent: [] });
     expect(groups).toHaveLength(1);
-    expect(groups[0].rows.map((r) => r.location)).toEqual(["Deck directory › German A1", "Deck directory › German A2"]);
+    expect(groups[0].rows.map((r) => r.location)).toEqual(["Decks library › German A1", "Decks library › German A2"]);
   });
 
   it("opens beside the current pick", () => {
@@ -203,7 +203,7 @@ describe("scopePickerGroups", () => {
 describe("custom decks in the scope tree", () => {
   const withCustom = () => build({ customDecks: [{ id: "c1", name: "Weak verbs", cards: 12 }] });
 
-  it("lists them in their own section, before Deck directory", () => {
+  it("lists them in their own section, before Decks library", () => {
     const root = withCustom();
     expect(root.children.map((c) => c.scope)).toEqual(["section:files", "section:tags", "section:custom", "section:directory"]);
     expect(findScope(root, "custom:c1")).toMatchObject({ kind: "custom", name: "Weak verbs", cards: 12, deckIds: [] });

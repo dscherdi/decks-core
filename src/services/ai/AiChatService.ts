@@ -8,6 +8,7 @@ import {
   type ChatAnswer,
   type ChatRequest,
   deckForChat,
+  CHAT_MAX_IMAGES,
 } from "./chat";
 import type { AiProviderConfig } from "./types";
 import { AiError } from "./types";
@@ -45,9 +46,11 @@ export class AiChatService {
 
     this.logger?.debug("AI chat question");
 
+    const images = req.images?.length ? req.images.slice(0, CHAT_MAX_IMAGES) : undefined;
     const raw = await provider.complete({
       system,
       user,
+      images,
       rawChat: serverSide
         ? {
             question: req.question,

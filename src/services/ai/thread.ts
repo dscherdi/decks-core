@@ -20,6 +20,8 @@ export type ThreadBlock =
       cardRowId?: string;
       /** Set on an answer an action asked for, such as the overview. */
       action?: AiTurnAction;
+      /** Over long sources: the pages and sections read in full. */
+      read?: { pages: number[]; sections: string[] };
     };
 
 /** The blocks that are turns of the log, in the order `roundsByTurn` counts them. */
@@ -186,6 +188,7 @@ function blockForTurn(turn: AiSessionTurn, id: string): ThreadBlock {
     pages: turn.pages ?? [],
     gaps: turn.gaps ?? [],
     ...(turn.action ? { action: turn.action } : {}),
+    ...(turn.read ? { read: turn.read } : {}),
   };
 }
 
@@ -209,6 +212,7 @@ export function turnsFromThread(
       pages: b.pages,
       gaps: b.gaps,
       ...(b.action ? { action: b.action } : {}),
+      ...(b.read ? { read: b.read } : {}),
       rounds: rounds[i],
     };
   });

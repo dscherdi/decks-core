@@ -10,3 +10,5 @@ export * from "./catalog";
 export * from "./export";
 export * from "./profiles";
 export * from "./media-prune";
+export * from "./own-package";
+export * from "./copy-to-notes";

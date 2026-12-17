@@ -67,7 +67,11 @@ export class DecksProProvider extends OpenAiProvider {
     }
     // Chat: send the question and its grounding; the server builds the rubric.
     if (req.rawChat) {
-      return { model: this.config.model, chat: req.rawChat };
+      return {
+        model: this.config.model,
+        chat: req.rawChat,
+        images: req.images?.map((im) => ({ mimeType: im.mimeType, dataBase64: im.dataBase64 })),
+      };
     }
     // Critique: send the cards to be judged; the server builds the rubric.
     if (req.rawCritique) {

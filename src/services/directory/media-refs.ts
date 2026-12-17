@@ -109,6 +109,19 @@ export function rewriteDirectoryMediaRefs(text: string, urlFor: (ref: DirectoryM
     });
 }
 
+/** Point a card's packaged media at vault files, keeping each embed an embed. */
+export function relocateDirectoryMedia(text: string, pathFor: (ref: DirectoryMediaRef) => string): string {
+  return text
+    .replace(MEDIA_EMBED, (_whole, sha256: string, ext: string, hint: string | undefined) => {
+      const path = pathFor({ sha256, ext });
+      return `![[${path}${hint !== undefined ? `|${hint}` : ""}]]`;
+    })
+    .replace(MEDIA_LINK, (_whole, _alt: string, sha256: string, ext: string) => `![[${pathFor({ sha256, ext })}]]`)
+    .replace(MEDIA_SRC, (_whole, open: string, sha256: string, ext: string, close: string) => {
+      return `${open}${attr(pathFor({ sha256, ext }))}${close}`;
+    });
+}
+
 // No lookbehind: older iOS WebKit rejects it when the bundle is parsed.
 const INTERNAL_LINK = /(!?)\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/g;
 

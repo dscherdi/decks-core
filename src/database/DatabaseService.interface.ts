@@ -30,6 +30,8 @@ import type { FilterCompileOptions } from "../services/FilterEngine";
 import type { SyncOpV1 } from "../services/SyncLog.types";
 import type { DirectoryDeckRecord, MaterialiseAllResult } from "../services/directory/DirectoryStore";
 import type { DpkgImportResult } from "../services/directory/import";
+import type { OwnPackageInput } from "../services/directory/own-package";
+import type { HistoryLink } from "../services/ReviewHistoryRecovery";
 
 export interface QueryConfig {
   asObject?: boolean;
@@ -113,6 +115,13 @@ export interface IDatabaseService {
   getDirectoryTemplates(deckId: string): Promise<DeckTemplate[]>;
   /** Tombstone the deck, drop its rows and tell other devices; saves straight away. */
   removeDirectoryDeck(deckId: string): Promise<void>;
+  /** Store a package the user's own import built, replacing an earlier one of the same name; saves straight away. */
+  storeOwnPackage(input: OwnPackageInput): Promise<DpkgImportResult>;
+  /**
+   * After its notes synced: move a library package's history onto the note cards, remove the
+   * package and tell other devices; saves straight away. Returns the reviews moved.
+   */
+  finishLibraryCopy(packageId: string, links: HistoryLink[]): Promise<number>;
   /** Set the learner's own study settings on a package's profile; null goes back to the package's. */
   setDirectoryProfileSettings(
     profileId: string,

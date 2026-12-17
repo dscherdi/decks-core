@@ -1,4 +1,5 @@
 import { CHAT_FORMAT, CHAT_RUBRIC } from "./prompts";
+import type { RefactorImage } from "./types";
 
 /** Something the source covers that nothing has a card for yet. */
 export interface AnswerGap {
@@ -31,8 +32,13 @@ export interface ChatRequest {
   /** Fronts of the cards already in the destination deck, capped by `deckForChat`. */
   deck?: readonly string[];
   history?: readonly ChatTurn[];
+  /** Photos among the sources, sent with the question. */
+  images?: readonly RefactorImage[];
   debug?: boolean;
 }
+
+/** The most photos one question carries; the backend refuses more. */
+export const CHAT_MAX_IMAGES = 10;
 
 /** A deck's fronts are a comparison list, not reading matter; past this many they only cost context. */
 export const CHAT_DECK_CARDS = 150;
@@ -56,7 +62,11 @@ export function buildChatMessages(req: ChatRequest): {
   system: string;
   user: string;
 } {
-  const parts: string[] = [`Here is the source:\n\n${req.source}`];
+  const parts: string[] = [
+    req.source.trim()
+      ? `Here is the source:\n\n${req.source}`
+      : "Here is the source: the attached photos.",
+  ];
   if (req.staged?.length) {
     parts.push(
       `Cards already made from it:\n${req.staged.map((f) => `- ${f}`).join("\n")}`,

@@ -1,4 +1,5 @@
 import type { DirectoryDeckRecord } from "./DirectoryStore";
+import { DIRECTORY_PUBLISHER_ID } from "./ids";
 import { dpkgMediaPath, parseDpkgManifest } from "./manifest";
 
 /** The stored file names (`<sha256>.<ext>`) of the media a package lists. */
@@ -30,4 +31,14 @@ export function directoryMediaToPrune(records: readonly DirectoryDeckRecord[]): 
     }
   }
   return prune;
+}
+
+/** Media a decksmd.app package lists: only these are fetched again from the site, so no private file is asked for. */
+export function hostedDirectoryMedia(records: readonly DirectoryDeckRecord[]): Set<string> {
+  const hosted = new Set<string>();
+  for (const record of records) {
+    if (record.removedAt !== null || record.publisher !== DIRECTORY_PUBLISHER_ID) continue;
+    for (const name of directoryDeckMediaNames(record.manifestJson)) hosted.add(name);
+  }
+  return hosted;
 }

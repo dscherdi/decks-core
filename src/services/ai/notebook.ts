@@ -292,3 +292,14 @@ export function setLabel(set: StudioSet): string {
 export function newTurnId(now: Date = new Date()): string {
   return `t${now.getTime().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
+
+/** The line under an answer over long sources: "Read pp. 61–64 · §3 · Methods". */
+export function readLabel(read: { pages: readonly number[]; sections: readonly string[] }): string {
+  const t = I18n.t.modals.aiGenerator;
+  const parts: string[] = [];
+  if (read.pages.length === 1) parts.push(I18n.format(t.pageChip, { page: read.pages[0] }));
+  else if (read.pages.length > 1) parts.push(I18n.format(t.hub.pages, { range: formatPageList(read.pages) }));
+  parts.push(...read.sections.slice(0, 3));
+  if (read.sections.length > 3) parts.push("…");
+  return I18n.format(t.notebook.read, { pages: parts.join(" · ") });
+}

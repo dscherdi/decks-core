@@ -1,6 +1,6 @@
 import { unpackDpkg } from "../archive";
 import type { DirectoryDeckRecord } from "../DirectoryStore";
-import { directoryDeckMediaNames, directoryMediaToPrune } from "../media-prune";
+import { directoryDeckMediaNames, directoryMediaToPrune, hostedDirectoryMedia } from "../media-prune";
 import { buildPackage, card, singleDeck } from "./helpers";
 
 const png = (byte: number) => ({ bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, byte]), ext: "png", mime: "image/png" });
@@ -58,5 +58,19 @@ describe("directory media pruning", () => {
       record("b", manifest, "2026-10-08T00:00:00.000Z"),
     ]);
     expect([...prune.values()]).toEqual(["2026-10-08T00:00:00.000Z"]);
+  });
+});
+
+describe("media fetched again from decksmd.app", () => {
+  it("is only what a live decksmd.app package lists, never an own package's files", async () => {
+    const hosted = await manifestWith("decksmd/bio", [png(1)]);
+    const own = await manifestWith("u-me/anki", [png(2)]);
+    const gone = await manifestWith("decksmd/old", [png(3)]);
+    const names = hostedDirectoryMedia([
+      record("bio", hosted, null),
+      { ...record("anki", own, null), publisher: "u-me" },
+      record("old", gone, "2026-11-01T00:00:00.000Z"),
+    ]);
+    expect([...names]).toEqual(directoryDeckMediaNames(hosted));
   });
 });

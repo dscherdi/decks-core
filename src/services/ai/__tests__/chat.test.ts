@@ -4,7 +4,10 @@ import {
   recentTurns,
   CHAT_HISTORY_TURNS,
   CHAT_DECK_CARDS,
+  CHAT_MAX_IMAGES,
 } from "../chat";
+import { AiChatService } from "../AiChatService";
+import type { HttpClient, HttpRequest, HttpResponse } from "../HttpClient";
 
 describe("parseChatAnswer", () => {
   it("reads the answer, its pages and its gaps", () => {
@@ -128,5 +131,41 @@ describe("buildChatMessages", () => {
     expect(user.lastIndexOf("what is the median?")).toBeGreaterThan(
       user.indexOf("[p. 61] text"),
     );
+  });
+});
+
+describe("photos in a question", () => {
+  class RecordingHttp implements HttpClient {
+    public bodies: Record<string, unknown>[] = [];
+    async request(req: HttpRequest): Promise<HttpResponse> {
+      this.bodies.push(JSON.parse(req.body ?? "{}"));
+      return { status: 200, text: JSON.stringify({ choices: [{ message: { content: "ANSWER: A leaf." } }] }) };
+    }
+  }
+  const image = { mimeType: "image/jpeg", dataBase64: "QUJD" };
+
+  it("go to the backend beside the question, with no source text needed", async () => {
+    const http = new RecordingHttp();
+    const result = await new AiChatService(http).ask(
+      { provider: "decks-pro", model: "decks-chat", apiKey: "DECKS-abc" },
+      { question: "What is shown?", source: "", images: [image] },
+    );
+    expect(result.answer.text).toBe("A leaf.");
+    expect(http.bodies[0].images).toEqual([image]);
+    expect((http.bodies[0].chat as { question: string }).question).toBe("What is shown?");
+  });
+
+  it("are capped per question", async () => {
+    const http = new RecordingHttp();
+    await new AiChatService(http).ask(
+      { provider: "decks-pro", model: "decks-chat", apiKey: "DECKS-abc" },
+      { question: "q", source: "", images: Array.from({ length: CHAT_MAX_IMAGES + 3 }, () => image) },
+    );
+    expect(http.bodies[0].images).toHaveLength(CHAT_MAX_IMAGES);
+  });
+
+  it("stand in for the source text in an own-key request", () => {
+    const { user } = buildChatMessages({ question: "q", source: "", images: [image] });
+    expect(user).toContain("the attached photos");
   });
 });

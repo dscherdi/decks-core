@@ -58,6 +58,8 @@ export interface AnkiDeckItem {
   deckId: string;
   profileFsrs: MigrationProfileFsrs;
   cards: AnkiParsedCard[];
+  /** Where the cards landed under other ids: the id for the one a note import gives. */
+  cardIdOf?: (ownerId: string) => string;
 }
 
 export interface AnkiImportHistoryOptions {
@@ -187,17 +189,18 @@ export class AnkiHistoryImporter {
 
     for (const item of items) {
       const updates: Array<{ id: string; updates: Partial<Flashcard> }> = [];
-      const rows = await AnkiHistoryImporter.readRows(
-        db,
-        item.cards.map((card) => AnkiHistoryImporter.decksCardId(card))
-      );
+      const idOf = (card: AnkiParsedCard): string => {
+        const id = AnkiHistoryImporter.decksCardId(card);
+        return item.cardIdOf ? item.cardIdOf(id) : id;
+      };
+      const rows = await AnkiHistoryImporter.readRows(db, item.cards.map(idOf));
 
       for (const card of item.cards) {
         if (++done % 200 === 0) options.onProgress?.(done, total);
         const fsrs = AnkiHistoryImporter.buildFsrsState(card.scheduling, options.collectionCreatedMs, now);
         if (!fsrs) continue;
 
-        const cardId = AnkiHistoryImporter.decksCardId(card);
+        const cardId = idOf(card);
         const contentHash = generateContentHash(card.back);
 
         const logId = `log_migrate_anki_${cardId}`;

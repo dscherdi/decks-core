@@ -102,6 +102,15 @@ export interface DpkgManifest {
   decks: DpkgDeckEntry[];
   /** The profiles the decks study with; empty on packages written before profiles travelled. */
   profiles: DpkgProfile[];
+  /** Set on a package the user's own import built on this device, never on a published one. */
+  origin?: DpkgOrigin;
+}
+
+/** Where a package built on the device came from. */
+export type DpkgOrigin = "anki";
+
+function originOf(value: JsonObject[string] | undefined): DpkgOrigin | undefined {
+  return value === "anki" ? value : undefined;
 }
 
 export type DpkgErrorCode =
@@ -215,6 +224,7 @@ export function parseDpkgManifest(json: string): DpkgManifest {
   const title = text(parsed, "title").trim();
   if (title === "") fail("manifest.title is empty");
   const cardCount = count(parsed, "cardCount");
+  const origin = originOf(parsed.origin);
 
   return {
     formatVersion,
@@ -237,6 +247,7 @@ export function parseDpkgManifest(json: string): DpkgManifest {
     createdAt: text(parsed, "createdAt"),
     generator: text(parsed, "generator", false),
     ...decksAndProfiles(parsed, title, cardCount),
+    ...(origin ? { origin } : {}),
   };
 }
 

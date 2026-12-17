@@ -865,6 +865,8 @@ export interface AiSessionTurn {
    *  turn log is a JSON blob, so these cost no migration. */
   pages?: number[];
   gaps?: Array<{ term: string; page: number | null }>;
+  /** Answers over long sources: the pages and sections read in full. */
+  read?: { pages: number[]; sections: string[] };
   /** The rounds that followed this turn, so a reopened thread keeps its shape. */
   rounds?: AiTurnRound[];
 }

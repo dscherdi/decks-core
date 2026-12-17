@@ -19,6 +19,25 @@ import { identityOf, wideContentId, type IdentityFields } from "../utils/content
 import { isDirectoryDeckPath } from "./directory/ids";
 import { SQL_QUERIES } from "../database/schemas";
 
+/** A parsed card's id from its content alone, before any token or fixed id applies. All are deck-independent. */
+export function contentCardId(parsed: ParsedFlashcard): string {
+  // Occlusion-v2 keys on the heading and the stable mask id, so moving a box keeps its history.
+  if (parsed.type === "image-occlusion-v2") {
+    return generateOcclusionV2FlashcardId(parsed.breadcrumb, occlusionImageName(parsed.imagePath!), parsed.maskId!);
+  }
+  const isClozeType = parsed.type === "cloze" || parsed.type === "image-occlusion";
+  if (parsed.type === "spatial" && parsed.edgeId) return generateSpatialFlashcardId(parsed.front, parsed.edgeId);
+  if (isClozeType && parsed.edgeId) {
+    return generateSpatialClozeFlashcardId(parsed.front, parsed.edgeId, parsed.clozeText!, parsed.clozeOrder!);
+  }
+  if (isClozeType) {
+    return generateClozeFlashcardId(parsed.front, parsed.clozeText!, parsed.clozeOrder!, parsed.sourceNodeId);
+  }
+  // A canvas text node is mixed in, so identical fronts in different nodes stay apart.
+  if (parsed.isReverse) return generateReverseFlashcardId(parsed.back, parsed.sourceNodeId);
+  return generateFlashcardId(parsed.front, parsed.sourceNodeId);
+}
+
 export interface FlashcardUpdates {
   front: string;
   back: string;
@@ -803,46 +822,7 @@ export class FlashcardSynchronizer {
       for (let cardIndex = 0; cardIndex < cardLimit; cardIndex++) {
         let parsed = expandedCards[cardIndex];
 
-        // ID generation varies by card type (all IDs are deck-independent):
-        //   - spatial (non-cloze) -> generateSpatialFlashcardId(front, edgeId)
-        //   - cloze-with-edgeId (spatial cloze) -> generateSpatialClozeFlashcardId
-        //   - occlusion-v2 -> generateOcclusionV2FlashcardId(heading, imageName, maskId)
-        //   - cloze / image-occlusion -> generateClozeFlashcardId
-        //   - reverse -> generateReverseFlashcardId
-        //   - default markdown -> generateFlashcardId
-        // For canvas cards, sourceNodeId is mixed into the (non-spatial) hash
-        // so identical fronts in different nodes produce distinct IDs.
-        const isOcclusionV2 = parsed.type === "image-occlusion-v2";
-        const isClozeType = parsed.type === "cloze" || parsed.type === "image-occlusion";
-        const isSpatial = parsed.type === "spatial";
-        const hasEdge = !!parsed.edgeId;
-        let flashcardId: string;
-        if (parsed.fixedId) {
-          flashcardId = parsed.fixedId;
-        } else if (isOcclusionV2) {
-          // Identity keyed on the heading + stable mask id, so moving/editing a
-          // box (or relocating the image) keeps the card's FSRS history.
-          flashcardId = generateOcclusionV2FlashcardId(
-            parsed.breadcrumb,
-            occlusionImageName(parsed.imagePath!),
-            parsed.maskId!,
-          );
-        } else if (isSpatial && hasEdge) {
-          flashcardId = generateSpatialFlashcardId(parsed.front, parsed.edgeId!);
-        } else if (isClozeType && hasEdge) {
-          flashcardId = generateSpatialClozeFlashcardId(
-            parsed.front,
-            parsed.edgeId!,
-            parsed.clozeText!,
-            parsed.clozeOrder!,
-          );
-        } else if (isClozeType) {
-          flashcardId = generateClozeFlashcardId(parsed.front, parsed.clozeText!, parsed.clozeOrder!, parsed.sourceNodeId);
-        } else if (parsed.isReverse) {
-          flashcardId = generateReverseFlashcardId(parsed.back, parsed.sourceNodeId);
-        } else {
-          flashcardId = generateFlashcardId(parsed.front, parsed.sourceNodeId);
-        }
+        let flashcardId = parsed.fixedId ?? contentCardId(parsed);
         // Anchor-first matching: the token's id (or a minted token's binding)
         // overrides content-derived identity, so an edit keeps the card's id.
         // A fixed id counts as anchored; tokens and bindings never override it.

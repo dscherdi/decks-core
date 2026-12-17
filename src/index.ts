@@ -239,7 +239,7 @@ export {
   type ModelTrainingOptions,
   type TrainedModel,
 } from "./services/model-training";
-export { FlashcardSynchronizer } from "./services/FlashcardSynchronizer";
+export { FlashcardSynchronizer, contentCardId } from "./services/FlashcardSynchronizer";
 export type {
   SyncData,
   SyncResult,
@@ -312,6 +312,8 @@ export type {
   AnkiRenderedDeck,
 } from "./services/migration/anki/AnkiDeckRenderer";
 export { AnkiHistoryImporter } from "./services/migration/anki/AnkiHistoryImporter";
+export { ankiLibraryTitle, planAnkiLibraryPackages } from "./services/migration/anki/AnkiLibraryPackager";
+export type { AnkiLibraryOptions, AnkiLibraryPackage } from "./services/migration/anki/AnkiLibraryPackager";
 export { parseMediaManifest, isZstd } from "./services/migration/anki/AnkiMediaManifest";
 export type {
   AnkiRevlogRow,
@@ -484,10 +486,18 @@ export type {
   RubricCode,
   RubricVerdict,
 } from "./services/ai/critique-prompt";
+export {
+  CHAT_SOURCE_CHARS,
+  mapReading,
+  rankUnits,
+  readingTerms,
+} from "./services/ai/chat-reading";
+export type { ChatRead, ChatReading, ReadingUnit } from "./services/ai/chat-reading";
 export { AiChatService } from "./services/ai/AiChatService";
 export type { ChatResult } from "./services/ai/AiChatService";
 export {
   CHAT_HISTORY_TURNS,
+  CHAT_MAX_IMAGES,
   buildChatMessages,
   deckForChat,
   parseChatAnswer,
@@ -613,6 +623,7 @@ export {
   studioSets,
   chatItems,
   latestOverview,
+  readLabel,
   setLabel,
   newTurnId,
   CHAT_SET_ID,
