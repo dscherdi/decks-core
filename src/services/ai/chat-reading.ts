@@ -1,4 +1,5 @@
 import { pageMarker } from "../pdf/pdf";
+import { fuseReadingOrder, vectorOrder } from "./reading-vectors";
 
 /** A part of a ticked source that chat can read: a PDF page or a note section. */
 export interface ReadingUnit {
@@ -23,6 +24,8 @@ export interface ChatRead {
 export interface ChatReading {
   source: string;
   read: ChatRead;
+  /** True when embeddings ordered the parts. */
+  byVectors?: boolean;
 }
 
 /** Sources longer than this are sent as a map plus the parts a question needs. */
@@ -161,7 +164,13 @@ function buildMap(units: readonly ReadingUnit[], budget: number): string {
 export function mapReading(
   question: string,
   units: readonly ReadingUnit[],
-  options: { budget?: number; cited?: ReadonlyArray<{ sourceKey: string; n: number }>; whole?: boolean } = {},
+  options: {
+    budget?: number;
+    cited?: ReadonlyArray<{ sourceKey: string; n: number }>;
+    whole?: boolean;
+    /** The question's vector and the units' vectors, in one space. */
+    vectors?: { query: Int8Array; units: ReadonlyMap<string, Int8Array> };
+  } = {},
 ): ChatReading {
   const budget = options.budget ?? CHAT_SOURCE_CHARS;
   const map = buildMap(units, Math.floor(budget * (options.whole ? 1 : MAP_SHARE)));
@@ -174,10 +183,20 @@ export function mapReading(
     room -= size;
     return true;
   };
+  let byVectors = false;
   if (!options.whole) {
-    const ranked = rankUnits(question, units, options.cited);
-    const scored = ranked.filter((r) => r.score > 0);
-    const order = (scored.length > 0 ? scored : ranked).map((r) => r.index);
+    const vectorRank = options.vectors ? vectorOrder(options.vectors.query, units, options.vectors.units) : null;
+    let order: number[];
+    if (vectorRank) {
+      const citedSet = new Set((options.cited ?? []).map((c) => `${c.sourceKey}#${c.n}`));
+      const cited = units.flatMap((u, i) => (citedSet.has(`${u.sourceKey}#${u.n}`) ? [i] : []));
+      order = fuseReadingOrder(vectorRank, rankUnits(question, units), cited);
+      byVectors = true;
+    } else {
+      const ranked = rankUnits(question, units, options.cited);
+      const scored = ranked.filter((r) => r.score > 0);
+      order = (scored.length > 0 ? scored : ranked).map((r) => r.index);
+    }
     for (const index of order.slice(0, 12)) if (room > 0) take(index);
     // An explanation often runs across a page break: the best parts' neighbours come next.
     for (const index of order.slice(0, 4)) {
@@ -213,5 +232,5 @@ export function mapReading(
       ? `These parts are given in full; answer from them, and if they do not hold the answer, say which parts of the map to read.\n\n${full.join("\n\n")}`
       : "Answer from the map and the cards listed; say which parts of the map to read for more.",
   ].join("\n\n");
-  return { source, read };
+  return { source, read, byVectors };
 }

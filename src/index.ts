@@ -407,6 +407,7 @@ export {
   DECKS_GRADE,
   DECKS_CONCEPT_MAP,
   DECKS_OVERLAP,
+  DECKS_EMBED,
   DECKS_CONCEPTS,
 } from "./services/ai/models";
 export type { AiModelOption } from "./services/ai/models";
@@ -493,6 +494,21 @@ export {
   readingTerms,
 } from "./services/ai/chat-reading";
 export type { ChatRead, ChatReading, ReadingUnit } from "./services/ai/chat-reading";
+export {
+  VECTORS_SUFFIX,
+  decodeVector,
+  fuseReadingOrder,
+  parseVectorFile,
+  textKey,
+  vectorCosine,
+  vectorFileId,
+  vectorFileIdOf,
+  vectorFileName,
+  vectorOrder,
+} from "./services/ai/reading-vectors";
+export type { ReadingVectorFile, ReadingVectorStore, ReadingVectors } from "./services/ai/reading-vectors";
+export { EMBED_BATCH, QUERY_EMBED_TIMEOUT_MS, ReadingIndex, parseEmbedReply } from "./services/ai/ReadingIndex";
+export type { EmbedReply, IndexedSource } from "./services/ai/ReadingIndex";
 export { AiChatService } from "./services/ai/AiChatService";
 export type { ChatResult } from "./services/ai/AiChatService";
 export {

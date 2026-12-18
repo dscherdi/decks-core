@@ -59,6 +59,10 @@ export class DecksProProvider extends OpenAiProvider {
     if (req.rawGrade) {
       return { model: this.config.model, grade: { items: req.rawGrade } };
     }
+    // Embeddings: send the texts; the backend returns one vector per text.
+    if (req.rawEmbed) {
+      return { model: this.config.model, embed: req.rawEmbed };
+    }
     if (req.rawConceptMap) {
       return { model: this.config.model, conceptMap: req.rawConceptMap };
     }
