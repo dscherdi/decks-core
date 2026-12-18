@@ -2617,7 +2617,7 @@ export const pt: Translations = {
       signOut: "Sair",
       signOutDone: "Você saiu do DecksMD Pro.",
       subscribe: "Assinar",
-      subscribeDesc: "€ 9,99 por mês — cerca de 20.000 cartões ou 5.000 páginas de PDF.",
+      subscribeDesc: "€ 9,99 por mês — cerca de 16.000 cartões ou 3.000 páginas de PDF.",
       manageSubscription: "Gerenciar assinatura",
       openAccount: "Abrir página da conta",
       subscriptionStatus: "Assinatura",

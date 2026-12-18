@@ -2665,7 +2665,7 @@ export const ar: Translations = {
       signOut: "تسجيل الخروج",
       signOutDone: "تم تسجيل الخروج من DecksMD Pro.",
       subscribe: "اشترك",
-      subscribeDesc: "\u200f9.99 \u064a\u0648\u0631\u0648 \u0634\u0647\u0631\u064a\u064b\u0627 \u2014 \u0646\u062d\u0648 20,000 \u0628\u0637\u0627\u0642\u0629 \u0623\u0648 5,000 \u0635\u0641\u062d\u0629 PDF.",
+      subscribeDesc: "\u200f9.99 \u064a\u0648\u0631\u0648 \u0634\u0647\u0631\u064a\u064b\u0627 \u2014 \u0646\u062d\u0648 16,000 \u0628\u0637\u0627\u0642\u0629 \u0623\u0648 3,000 \u0635\u0641\u062d\u0629 PDF.",
       manageSubscription: "إدارة الاشتراك",
       openAccount: "فتح صفحة الحساب",
       subscriptionStatus: "الاشتراك",

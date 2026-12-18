@@ -2701,7 +2701,7 @@ export const tr: Translations = {
       signOut: "Oturumu kapat",
       signOutDone: "DecksMD Pro oturumu kapatıldı.",
       subscribe: "Abone ol",
-      subscribeDesc: "Ayda 9,99 \u20ac \u2014 yakla\u015f\u0131k 20.000 kart veya 5.000 PDF sayfas\u0131.",
+      subscribeDesc: "Ayda 9,99 \u20ac \u2014 yakla\u015f\u0131k 16.000 kart veya 3.000 PDF sayfas\u0131.",
       manageSubscription: "Aboneliği yönet",
       openAccount: "Hesap sayfasını aç",
       subscriptionStatus: "Abonelik",

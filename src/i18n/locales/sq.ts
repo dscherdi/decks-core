@@ -2712,7 +2712,7 @@ export const sq: Translations = {
       signOut: "Dil",
       signOutDone: "Dole nga DecksMD Pro.",
       subscribe: "Abonohu",
-      subscribeDesc: "9,99 \u20ac n\u00eb muaj \u2014 rreth 20.000 kartela ose 5.000 faqe PDF.",
+      subscribeDesc: "9,99 \u20ac n\u00eb muaj \u2014 rreth 16.000 kartela ose 3.000 faqe PDF.",
       manageSubscription: "Menaxho abonimin",
       openAccount: "Hap faqen e llogarisë",
       subscriptionStatus: "Abonimi",

@@ -2673,7 +2673,7 @@ export const ja: Translations = {
       signOut: "サインアウト",
       signOutDone: "DecksMD Pro からサインアウトしました。",
       subscribe: "登録する",
-      subscribeDesc: "\u6708\u984d 9.99 \u30e6\u30fc\u30ed \u2014 \u7d04 20,000 \u679a\u306e\u30ab\u30fc\u30c9\u3001\u307e\u305f\u306f 5,000 \u30da\u30fc\u30b8\u306e PDF\u3002",
+      subscribeDesc: "\u6708\u984d 9.99 \u30e6\u30fc\u30ed \u2014 \u7d04 16,000 \u679a\u306e\u30ab\u30fc\u30c9\u3001\u307e\u305f\u306f 3,000 \u30da\u30fc\u30b8\u306e PDF\u3002",
       manageSubscription: "サブスクリプションを管理",
       openAccount: "アカウントページを開く",
       subscriptionStatus: "サブスクリプション",

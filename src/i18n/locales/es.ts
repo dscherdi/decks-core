@@ -2711,7 +2711,7 @@ export const es: Translations = {
       signOut: "Cerrar sesión",
       signOutDone: "Sesión cerrada en DecksMD Pro.",
       subscribe: "Suscribirse",
-      subscribeDesc: "9,99 \u20ac al mes: unas 20.000 tarjetas o 5.000 p\u00e1ginas de PDF.",
+      subscribeDesc: "9,99 \u20ac al mes: unas 16.000 tarjetas o 3.000 p\u00e1ginas de PDF.",
       manageSubscription: "Gestionar suscripción",
       openAccount: "Abrir página de la cuenta",
       subscriptionStatus: "Suscripción",

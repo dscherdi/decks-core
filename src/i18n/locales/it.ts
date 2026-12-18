@@ -2695,7 +2695,7 @@ export const it: Translations = {
       signOut: "Esci",
       signOutDone: "Disconnesso da DecksMD Pro.",
       subscribe: "Abbonati",
-      subscribeDesc: "9,99 \u20ac al mese: circa 20.000 flashcard o 5.000 pagine PDF.",
+      subscribeDesc: "9,99 \u20ac al mese: circa 16.000 flashcard o 3.000 pagine PDF.",
       manageSubscription: "Gestisci abbonamento",
       openAccount: "Apri pagina account",
       subscriptionStatus: "Abbonamento",

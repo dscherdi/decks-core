@@ -2630,7 +2630,7 @@ export const zh: Translations = {
       signOut: "退出登录",
       signOutDone: "已退出 DecksMD Pro。",
       subscribe: "订阅",
-      subscribeDesc: "\u6bcf\u6708 9.99 \u6b27\u5143 \u2014 \u7ea6 20,000 \u5f20\u5361\u7247\u6216 5,000 \u9875 PDF\u3002",
+      subscribeDesc: "\u6bcf\u6708 9.99 \u6b27\u5143 \u2014 \u7ea6 16,000 \u5f20\u5361\u7247\u6216 3,000 \u9875 PDF\u3002",
       manageSubscription: "管理订阅",
       openAccount: "打开账户页面",
       subscriptionStatus: "订阅",

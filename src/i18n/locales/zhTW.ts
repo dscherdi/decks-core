@@ -2649,7 +2649,7 @@ export const zhTW: Translations = {
       signOut: "登出",
       signOutDone: "已登出 DecksMD Pro。",
       subscribe: "訂閱",
-      subscribeDesc: "\u6bcf\u6708 9.99 \u6b50\u5143 \u2014 \u7d04 20,000 \u5f35\u5361\u7247\u6216 5,000 \u9801 PDF\u3002",
+      subscribeDesc: "\u6bcf\u6708 9.99 \u6b50\u5143 \u2014 \u7d04 16,000 \u5f35\u5361\u7247\u6216 3,000 \u9801 PDF\u3002",
       manageSubscription: "管理訂閱",
       openAccount: "開啟帳戶頁面",
       subscriptionStatus: "訂閱",

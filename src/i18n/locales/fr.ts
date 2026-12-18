@@ -2707,7 +2707,7 @@ export const fr: Translations = {
       signOut: "Se déconnecter",
       signOutDone: "Déconnecté de DecksMD Pro.",
       subscribe: "S'abonner",
-      subscribeDesc: "9,99 \u20ac par mois \u2014 environ 20 000 cartes ou 5 000 pages de PDF.",
+      subscribeDesc: "9,99 \u20ac par mois \u2014 environ 16 000 cartes ou 3 000 pages de PDF.",
       manageSubscription: "Gérer l'abonnement",
       openAccount: "Ouvrir la page du compte",
       subscriptionStatus: "Abonnement",

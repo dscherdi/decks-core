@@ -2618,7 +2618,7 @@ export const en = {
       signOut: "Sign out",
       signOutDone: "Signed out of DecksMD Pro.",
       subscribe: "Subscribe",
-      subscribeDesc: "\u20ac9.99 per month \u2014 around 20,000 flashcards or 5,000 PDF pages.",
+      subscribeDesc: "\u20ac9.99 per month \u2014 around 16,000 flashcards or 3,000 PDF pages.",
       manageSubscription: "Manage subscription",
       openAccount: "Open account page",
       subscriptionStatus: "Subscription",

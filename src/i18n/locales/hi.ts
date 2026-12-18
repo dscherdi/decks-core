@@ -2700,7 +2700,7 @@ export const hi: Translations = {
       signOut: "साइन आउट",
       signOutDone: "DecksMD Pro से साइन आउट हो गया।",
       subscribe: "सदस्यता लें",
-      subscribeDesc: "\u20ac9.99 \u092a\u094d\u0930\u0924\u093f \u092e\u093e\u0939 \u2014 \u0932\u0917\u092d\u0917 20,000 \u092b\u093c\u094d\u0932\u0948\u0936\u0915\u093e\u0930\u094d\u0921 \u092f\u093e 5,000 PDF \u092a\u0943\u0937\u094d\u0920\u0964",
+      subscribeDesc: "\u20ac9.99 \u092a\u094d\u0930\u0924\u093f \u092e\u093e\u0939 \u2014 \u0932\u0917\u092d\u0917 16,000 \u092b\u093c\u094d\u0932\u0948\u0936\u0915\u093e\u0930\u094d\u0921 \u092f\u093e 3,000 PDF \u092a\u0943\u0937\u094d\u0920\u0964",
       manageSubscription: "सदस्यता प्रबंधित करें",
       openAccount: "खाता पृष्ठ खोलें",
       subscriptionStatus: "सदस्यता",
