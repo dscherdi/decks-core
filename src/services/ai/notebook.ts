@@ -161,6 +161,10 @@ export function actionInstruction(action: AiTurnAction, section?: AiQuestionSect
 export const OVERVIEW_QUESTION =
   "Give a short overview of the source in two or three sentences: what it covers, and which parts the cards already made cover and which have none yet. No lists.";
 
+/** The overview's question before any card exists, so the answer doesn't remark on missing cards. */
+export const OVERVIEW_QUESTION_NO_CARDS =
+  "Give a short overview of the source in two or three sentences: what it covers. No lists.";
+
 /** Questions actions make exam questions; every other action makes flashcards. */
 export function actionCardType(action: AiTurnAction | null): "basic" | "mcq" {
   return action?.id === "questions" ? "mcq" : "basic";
