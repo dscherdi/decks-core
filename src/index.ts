@@ -66,6 +66,11 @@ export {
 } from "./services/occlusion/OcclusionV2";
 export { OcclusionV2Parser } from "./services/occlusion/OcclusionV2Parser";
 export {
+  occlusionFromEmbed,
+  type OcclusionFromEmbed,
+  type OcclusionFromEmbedOptions,
+} from "./services/occlusion/OcclusionFromEmbed";
+export {
   OCCLUSION_V2_VERSION,
   type OcclusionMask,
   type OcclusionDoc,
@@ -409,6 +414,7 @@ export {
   DECKS_OVERLAP,
   DECKS_EMBED,
   DECKS_CONCEPTS,
+  DECKS_OCCLUSION,
 } from "./services/ai/models";
 export type { AiModelOption } from "./services/ai/models";
 // AI generation
@@ -567,6 +573,23 @@ export {
 } from "./services/ai/source-units";
 export { AiCritiqueService } from "./services/ai/AiCritiqueService";
 export { AiGradingService, GRADE_CHUNK_SIZE } from "./services/ai/AiGradingService";
+export {
+  AiOcclusionService,
+  OCCLUSION_IMAGE_EDGE,
+  OCCLUSION_MASK_PAD,
+  buildOcclusionPrompt,
+  finishFoundMasks,
+  parseOcclusionReply,
+  parseOcclusionTerms,
+} from "./services/ai/occlusion";
+export type {
+  BoxConvention,
+  FinishMasksOptions,
+  FoundMask,
+  OcclusionFindMode,
+  OcclusionFindRequest,
+  OcclusionFindResult,
+} from "./services/ai/occlusion";
 export { parseGradeVerdicts } from "./services/ai/grading";
 export type {
   CritiqueDebugInfo,

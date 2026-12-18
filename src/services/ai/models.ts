@@ -60,6 +60,9 @@ export function ocrSentinelForTier(_tier: string): string {
   return DECKS_OCR;
 }
 
+/** Sent by the client to find image-occlusion masks; the backend resolves it. */
+export const DECKS_OCCLUSION = "decks-occlusion";
+
 /** Sent by the client for the second-pass critique; the backend resolves it. */
 export const DECKS_CRITIQUE_FAST = "decks-critique-fast";
 export const DECKS_CRITIQUE_QUALITY = "decks-critique-quality";

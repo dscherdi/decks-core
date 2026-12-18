@@ -51,6 +51,14 @@ export class DecksProProvider extends OpenAiProvider {
         })),
       };
     }
+    // Occlusion: send the image and the options; the server builds the request.
+    if (req.rawOcclusion) {
+      return {
+        model: this.config.model,
+        images: req.images?.map((im) => ({ mimeType: im.mimeType, dataBase64: im.dataBase64 })),
+        occlusion: req.rawOcclusion,
+      };
+    }
     // Concepts: send the labelled source; the server builds the rubric.
     if (req.rawConceptSource !== undefined) {
       return { model: this.config.model, concepts: { source: req.rawConceptSource } };
