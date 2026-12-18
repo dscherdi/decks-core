@@ -332,6 +332,33 @@ export const pt: Translations = {
     saveFailed: "Falha ao salvar a oclusão.",
   },
 
+  occlusionAi: {
+    findLabels: "Encontrar rótulos",
+    findParts: "Encontrar partes",
+    options: "Opções",
+    findingLabels: "Procurando rótulos…",
+    findingParts: "Procurando partes…",
+    whatToFind: "O que encontrar",
+    labels: "Rótulos",
+    parts: "Partes",
+    labelsHelp: "Cada rótulo impresso, com o texto como resposta.",
+    partsHelp: "Para uma imagem sem rótulos: cada parte, com o nome.",
+    onlyThese: "Apenas estes (opcional)",
+    onlyThesePlaceholder: "Nomes separados por vírgulas",
+    onlyTheseHelp: "Deixe vazio para encontrar tudo. Os nomes também ajudam a situar as partes numa imagem sem rótulos.",
+    nothingFound: "Nada encontrado. Tente Partes ou liste os nomes em Apenas estes.",
+    nothingNew: "Nada de novo: suas máscaras já cobrem tudo o que foi encontrado.",
+    failed: "Não foi possível encontrar os rótulos: {error}",
+    needsAi: "Ative a IA nas configurações para encontrar rótulos.",
+    undo: "Desfazer",
+    toCheck: "{count} para conferir",
+    boxesFound: "{count, plural, one {# caixa encontrada} other {# caixas encontradas}}. Confira cada resposta com a imagem.",
+    keepBoxes: "Manter minhas caixas",
+    keepBoxesHelp: "Só adiciona caixas onde você não tem nenhuma.",
+    makeOcclusion: "Criar oclusão de imagem",
+    makeOcclusionFind: "Criar oclusão de imagem e encontrar rótulos",
+  },
+
   srMigration: {
     title: "Migrar do Spaced Repetition",
     description:

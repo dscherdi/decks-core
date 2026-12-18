@@ -65,6 +65,8 @@ export interface ProviderCompleteRequest {
   };
   /** Card pairs for the backend to check for the same fact. */
   rawOverlap?: Array<{ id: string; a: { front: string; back: string }; b: { front: string; back: string } }>;
+  /** An image's mask request for the backend; the image travels in `images`. */
+  rawOcclusion?: { mode: "labels" | "parts"; terms: string[]; width: number; height: number };
   /** Optional routing-category hint passed through with the request. */
   category?: string;
 }

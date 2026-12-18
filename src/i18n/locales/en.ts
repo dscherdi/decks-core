@@ -329,6 +329,33 @@ export const en = {
     saveFailed: "Failed to save the occlusion.",
   },
 
+  occlusionAi: {
+    findLabels: "Find labels",
+    findParts: "Find parts",
+    options: "Options",
+    findingLabels: "Finding labels…",
+    findingParts: "Finding parts…",
+    whatToFind: "What to find",
+    labels: "Labels",
+    parts: "Parts",
+    labelsHelp: "Each printed label, with its text as the answer.",
+    partsHelp: "For an image without labels: each part, named.",
+    onlyThese: "Only these (optional)",
+    onlyThesePlaceholder: "Names, separated by commas",
+    onlyTheseHelp: "Leave empty to find everything. Names also help place parts on an image without labels.",
+    nothingFound: "Nothing found. Try Parts, or list the names under Only these.",
+    nothingNew: "Nothing new: your masks already cover everything found.",
+    failed: "Could not find labels: {error}",
+    needsAi: "Turn on AI in Settings to find labels.",
+    undo: "Undo",
+    toCheck: "{count} to check",
+    boxesFound: "{count, plural, one {# box found} other {# boxes found}}. Check each answer against the image.",
+    keepBoxes: "Keep my boxes",
+    keepBoxesHelp: "Only adds boxes where you have none.",
+    makeOcclusion: "Make image occlusion",
+    makeOcclusionFind: "Make image occlusion and find labels",
+  },
+
   srMigration: {
     title: "Migrate from Spaced Repetition",
     description:
