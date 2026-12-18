@@ -61,6 +61,8 @@ export class ReadingIndex {
   private readonly indexing = new Map<string, Promise<ReadingVectors | null>>();
   /** Decoded vectors by file id, so a question does not read the files again. */
   private readonly memory = new Map<string, ReadingVectors>();
+  /** The last question's vector, so ranking sources and earlier exchanges embeds it once. */
+  private lastQuery: { question: string; space: string; vector: Int8Array } | null = null;
 
   constructor(
     private readonly http: HttpClient,
@@ -227,11 +229,15 @@ export class ReadingIndex {
     timeoutMs = QUERY_EMBED_TIMEOUT_MS,
   ): Promise<{ space: string; vector: Int8Array } | null> {
     if (!ReadingIndex.supports(config)) return null;
+    const last = this.lastQuery;
+    if (last && last.question === question && last.space === this.space) return { space: last.space, vector: last.vector };
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const reply = await this.embed(config, "query", [question.slice(0, MAX_EMBED_CHARS)], controller.signal);
-      return { space: reply.space, vector: decodeVector(reply.vectors[0]) };
+      const vector = decodeVector(reply.vectors[0]);
+      this.lastQuery = { question, space: reply.space, vector };
+      return { space: reply.space, vector };
     } catch {
       return null;
     } finally {

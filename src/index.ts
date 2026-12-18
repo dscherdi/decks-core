@@ -509,6 +509,7 @@ export {
 export type { ReadingVectorFile, ReadingVectorStore, ReadingVectors } from "./services/ai/reading-vectors";
 export { EMBED_BATCH, QUERY_EMBED_TIMEOUT_MS, ReadingIndex, parseEmbedReply } from "./services/ai/ReadingIndex";
 export type { EmbedReply, IndexedSource } from "./services/ai/ReadingIndex";
+export { chatSource, chatVectorsId, embeddingTurnRanker, indexChatTurns } from "./services/ai/chat-memory";
 export { AiChatService } from "./services/ai/AiChatService";
 export type { ChatResult } from "./services/ai/AiChatService";
 export {
