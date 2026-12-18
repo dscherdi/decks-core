@@ -3,8 +3,10 @@ import type { HttpClient } from "./HttpClient";
 import type { ReadingUnit } from "./chat-reading";
 import { DECKS_EMBED } from "./models";
 import { createProvider } from "./providers";
+import { MAX_PAGE_IMAGES, wantsPageImage, type PageImager } from "./page-images";
 import {
   decodeVector,
+  pageKey,
   parseVectorFile,
   textKey,
   vectorFileIdOf,
@@ -13,7 +15,7 @@ import {
   type ReadingVectorStore,
   type ReadingVectors,
 } from "./reading-vectors";
-import type { AiProviderConfig } from "./types";
+import type { AiProviderConfig, RefactorImage } from "./types";
 
 /** Parts per embedding request, and requests in flight while indexing. */
 export const EMBED_BATCH = 32;
@@ -22,6 +24,10 @@ const EMBED_CONCURRENCY = 3;
 export const QUERY_EMBED_TIMEOUT_MS = 3_000;
 /** The backend's limit per text. */
 const MAX_EMBED_CHARS = 8_000;
+/** Pages per page-embedding request (the backend's limit is 8). */
+const PAGE_BATCH = 4;
+/** After a failed page request, pages wait this long before the next try. */
+const PAGE_RETRY_MS = 10 * 60_000;
 
 export interface EmbedReply {
   space: string;
@@ -44,7 +50,9 @@ export function parseEmbedReply(raw: string, count: number): EmbedReply | null {
 function decodeFile(file: ReadingVectorFile): ReadingVectors {
   const units = new Map<string, Int8Array>();
   for (const [key, b64] of Object.entries(file.units)) units.set(key, decodeVector(b64));
-  return { space: file.space, units };
+  const pages = new Map<string, Int8Array>();
+  for (const [key, b64] of Object.entries(file.pages ?? {})) if (b64) pages.set(key, decodeVector(b64));
+  return { space: file.space, units, ...(pages.size > 0 ? { pages } : {}) };
 }
 
 /** One source to index: its file id and the parts chat reads. */
@@ -53,6 +61,8 @@ export interface IndexedSource {
   units: readonly ReadingUnit[];
   /** Keep vectors of parts no longer listed (a PDF's other pages); a note keeps only its current sections. */
   keepOthers: boolean;
+  /** A PDF's pages, to embed the ones with figures or little text together with their image. */
+  pageImages?: PageImager;
 }
 
 /** Embeddings for chat over long sources, made by the backend and kept per source as files. */
@@ -61,6 +71,7 @@ export class ReadingIndex {
   private readonly indexing = new Map<string, Promise<ReadingVectors | null>>();
   /** Decoded vectors by file id, so a question does not read the files again. */
   private readonly memory = new Map<string, ReadingVectors>();
+  private pagesPausedUntil = 0;
 
   constructor(
     private readonly http: HttpClient,
@@ -87,6 +98,18 @@ export class ReadingIndex {
     return reply;
   }
 
+  private async embedPages(
+    config: AiProviderConfig,
+    pages: Array<{ text: string; image: RefactorImage }>,
+    signal?: AbortSignal,
+  ): Promise<EmbedReply> {
+    const provider = createProvider({ ...config, model: DECKS_EMBED }, this.http);
+    const raw = await provider.complete({ system: "", user: "", rawEmbed: { kind: "page", pages }, json: false, signal });
+    const reply = parseEmbedReply(raw, pages.length);
+    if (!reply) throw new Error("unreadable embedding reply");
+    return reply;
+  }
+
   /** A source's stored file: the one in the newest known space, else any readable one. */
   private async load(id: string): Promise<{ name: string; file: ReadingVectorFile } | null> {
     const names = (await this.store.list(`${id}.`).catch(() => [])).filter((n) => vectorFileIdOf(n) === id);
@@ -103,6 +126,7 @@ export class ReadingIndex {
   /** The stored vectors of these sources, when every one has a file in one space. */
   async stored(ids: readonly string[]): Promise<ReadingVectors | null> {
     const units = new Map<string, Int8Array>();
+    const pages = new Map<string, Int8Array>();
     let space: string | null = null;
     for (const id of ids) {
       let vectors = this.memory.get(id);
@@ -115,8 +139,9 @@ export class ReadingIndex {
       if (space !== null && vectors.space !== space) return null;
       space = vectors.space;
       for (const [key, v] of vectors.units) units.set(key, v);
+      for (const [key, v] of vectors.pages ?? []) pages.set(key, v);
     }
-    return space === null ? null : { space, units };
+    return space === null ? null : { space, units, ...(pages.size > 0 ? { pages } : {}) };
   }
 
   /** Embed the parts that have no vector yet, saving the file as batches finish. Null when nothing could be stored. */
@@ -207,6 +232,9 @@ export class ReadingIndex {
 
     const finished: ReadingVectorFile | null = file;
     if (!finished) return null;
+    if (source.pageImages && !failed && !signal?.aborted && Date.now() >= this.pagesPausedUntil) {
+      await this.indexPages(config, source.units, source.pageImages, finished, save, signal);
+    }
     if (!source.keepOthers) {
       const kept = Object.fromEntries(Object.entries(finished.units).filter(([key]) => wanted.has(key)));
       if (Object.keys(kept).length !== Object.keys(finished.units).length) {
@@ -218,6 +246,66 @@ export class ReadingIndex {
     const vectors = decodeFile(finished);
     this.memory.set(source.id, vectors);
     return vectors;
+  }
+
+  /** Embed with their image the PDF pages that hold images, a drawing or little text; mark the others checked. */
+  private async indexPages(
+    config: AiProviderConfig,
+    units: readonly ReadingUnit[],
+    imager: PageImager,
+    file: ReadingVectorFile,
+    save: () => Promise<void>,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const pages = (file.pages ??= {});
+    let imaged = Object.values(pages).filter((v) => v !== "").length;
+    let stopped = false;
+    let marked = false;
+    const send = async (batch: Array<{ key: string; text: string; image: RefactorImage }>): Promise<void> => {
+      try {
+        const reply = await this.embedPages(config, batch.map(({ text, image }) => ({ text: text.slice(0, MAX_EMBED_CHARS), image })), signal);
+        if (reply.space !== file.space) {
+          stopped = true;
+          return;
+        }
+        batch.forEach(({ key }, i) => {
+          if (reply.vectors[i]) pages[key] = reply.vectors[i];
+        });
+        await save();
+      } catch (e) {
+        stopped = true;
+        this.pagesPausedUntil = Date.now() + PAGE_RETRY_MS;
+        this.logger?.debug(`Page images stopped: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    };
+    // One batch is sent while the next renders.
+    let sending: Promise<void> = Promise.resolve();
+    let batch: Array<{ key: string; text: string; image: RefactorImage }> = [];
+    for (const u of units) {
+      if (stopped || signal?.aborted || imaged >= MAX_PAGE_IMAGES) break;
+      if (!u.pdf) continue;
+      const key = pageKey(u);
+      if (pages[key] !== undefined) continue;
+      const drawing = await imager.drawing(u.n);
+      if (!drawing) continue;
+      if (!wantsPageImage(drawing, u.text)) {
+        pages[key] = "";
+        marked = true;
+        continue;
+      }
+      const image = await imager.render(u.n);
+      if (!image) continue;
+      batch.push({ key, text: u.text, image });
+      imaged++;
+      if (batch.length >= PAGE_BATCH) {
+        await sending;
+        sending = send(batch);
+        batch = [];
+      }
+    }
+    await sending;
+    if (batch.length > 0 && !stopped && !signal?.aborted) await send(batch);
+    if (marked) await save();
   }
 
   /** The question's vector, or null on any failure or after `timeoutMs`. */

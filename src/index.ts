@@ -497,7 +497,10 @@ export type { ChatRead, ChatReading, ReadingUnit } from "./services/ai/chat-read
 export {
   VECTORS_SUFFIX,
   decodeVector,
+  fuseOrders,
   fuseReadingOrder,
+  pageKey,
+  pageOrder,
   parseVectorFile,
   textKey,
   vectorCosine,
@@ -505,8 +508,18 @@ export {
   vectorFileIdOf,
   vectorFileName,
   vectorOrder,
+  vectorRanking,
 } from "./services/ai/reading-vectors";
-export type { ReadingVectorFile, ReadingVectorStore, ReadingVectors } from "./services/ai/reading-vectors";
+export type { ReadingVectorFile, ReadingVectorSet, ReadingVectorStore, ReadingVectors } from "./services/ai/reading-vectors";
+export {
+  MAX_PAGE_IMAGES,
+  PAGE_IMAGE_MAX_CHARS,
+  PAGE_IMAGE_MIN_PATHS,
+  pageDrawing,
+  pdfPageImager,
+  wantsPageImage,
+} from "./services/ai/page-images";
+export type { PageDrawing, PageImager, PdfDrawingOps } from "./services/ai/page-images";
 export { EMBED_BATCH, QUERY_EMBED_TIMEOUT_MS, ReadingIndex, parseEmbedReply } from "./services/ai/ReadingIndex";
 export type { EmbedReply, IndexedSource } from "./services/ai/ReadingIndex";
 export { AiChatService } from "./services/ai/AiChatService";

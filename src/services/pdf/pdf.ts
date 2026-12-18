@@ -31,6 +31,8 @@ export interface PdfPage {
   getViewport(params: { scale: number }): Viewport;
   getTextContent(): Promise<TextContent>;
   render(params: { canvasContext: unknown; viewport: Viewport }): RenderTask;
+  /** pdf.js's drawing operations, without rendering. */
+  getOperatorList?(): Promise<{ fnArray: number[]; argsArray: unknown[] }>;
 }
 interface OutlineItem {
   title: string;

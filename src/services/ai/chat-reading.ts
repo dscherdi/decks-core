@@ -1,5 +1,5 @@
 import { pageMarker } from "../pdf/pdf";
-import { fuseReadingOrder, vectorOrder } from "./reading-vectors";
+import { fuseReadingOrder, vectorRanking, type ReadingVectorSet } from "./reading-vectors";
 
 /** A part of a ticked source that chat can read: a PDF page or a note section. */
 export interface ReadingUnit {
@@ -169,7 +169,7 @@ export function mapReading(
     cited?: ReadonlyArray<{ sourceKey: string; n: number }>;
     whole?: boolean;
     /** The question's vector and the units' vectors, in one space. */
-    vectors?: { query: Int8Array; units: ReadonlyMap<string, Int8Array> };
+    vectors?: ReadingVectorSet;
   } = {},
 ): ChatReading {
   const budget = options.budget ?? CHAT_SOURCE_CHARS;
@@ -185,7 +185,7 @@ export function mapReading(
   };
   let byVectors = false;
   if (!options.whole) {
-    const vectorRank = options.vectors ? vectorOrder(options.vectors.query, units, options.vectors.units) : null;
+    const vectorRank = options.vectors ? vectorRanking(options.vectors, units) : null;
     let order: number[];
     if (vectorRank) {
       const citedSet = new Set((options.cited ?? []).map((c) => `${c.sourceKey}#${c.n}`));

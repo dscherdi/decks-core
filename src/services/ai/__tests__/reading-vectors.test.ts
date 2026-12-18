@@ -2,7 +2,10 @@ import { mapReading, type ReadingUnit } from "../chat-reading";
 import {
   VECTORS_SUFFIX,
   decodeVector,
+  fuseOrders,
   fuseReadingOrder,
+  pageKey,
+  pageOrder,
   parseVectorFile,
   textKey,
   vectorCosine,
@@ -10,6 +13,7 @@ import {
   vectorFileIdOf,
   vectorFileName,
   vectorOrder,
+  vectorRanking,
 } from "../reading-vectors";
 
 const b64 = (values: number[]): string => Buffer.from(Int8Array.from(values).buffer).toString("base64");
@@ -116,5 +120,71 @@ describe("mapReading with vectors", () => {
     expect(reading.byVectors).toBe(false);
     expect(reading.read.pages).toContain(8);
     expect(reading.read.pages).not.toContain(21);
+  });
+});
+
+describe("page vectors", () => {
+  const v = (...xs: number[]) => Int8Array.from(xs);
+
+  it("keys a page by its number and text", () => {
+    expect(pageKey({ n: 1, text: "a" })).not.toBe(pageKey({ n: 2, text: "a" }));
+    expect(pageKey({ n: 1, text: "a" })).not.toBe(pageKey({ n: 1, text: "a b" }));
+    expect(pageKey({ n: 3, text: "" })).toBe(pageKey({ n: 3, text: "" }));
+  });
+
+  it("keeps a file's page vectors and its checked pages", () => {
+    const file = parseVectorFile(JSON.stringify({ space: "s", dim: 2, units: {}, pages: { a: b64([1, 2]), b: "" } }));
+    expect(file?.pages).toEqual({ a: b64([1, 2]), b: "" });
+    expect(parseVectorFile(JSON.stringify({ space: "s", dim: 2, units: {} }))?.pages).toBeUndefined();
+  });
+
+  it("ranks pages without a page vector by their text, shifted by the mean gap", () => {
+    // Page vectors score lower than text vectors for the same page; the shift keeps the two comparable.
+    const units = [page(1, "one"), page(2, "two"), page(3, "three")];
+    const query = v(100, 0);
+    const text = new Map([
+      [textKey("one"), v(100, 10)],
+      [textKey("two"), v(100, 60)],
+      [textKey("three"), v(100, 30)],
+    ]);
+    const pages = new Map([[pageKey(units[1]), v(100, 45)]]);
+    // Page 2: text 0.857, page 0.912 (gap +0.055); page 1 stands in at 0.995 + gap, page 3 at 0.958 + gap.
+    expect(pageOrder(query, units, text, pages)).toEqual([0, 2, 1]);
+    expect(pageOrder(query, units, text, new Map())).toBeNull();
+  });
+
+  it("fuses orders by reciprocal rank", () => {
+    expect(fuseOrders([[0, 1, 2], [2, 1, 0]])).toEqual([0, 2, 1]);
+    expect(fuseOrders([[1, 0], [1, 0]])).toEqual([1, 0]);
+  });
+
+  it("fuses the text order with the page order only when a page has a vector", () => {
+    const units = [page(1, "one"), page(2, "two")];
+    const text = new Map([
+      [textKey("one"), v(127, 0)],
+      [textKey("two"), v(0, 127)],
+    ]);
+    const query = v(127, 0);
+    expect(vectorRanking({ query, units: text }, units)).toEqual([0, 1]);
+    const pages = new Map([[pageKey(units[1]), v(127, 1)]]);
+    expect(vectorRanking({ query, units: text, pages }, units)).toEqual(vectorRanking({ query, units: text, pages }, units));
+    expect(vectorRanking({ query, units: new Map() }, units)).toBeNull();
+  });
+
+  it("moves a figure page up when its page vector matches the question", () => {
+    const units = Array.from({ length: 30 }, (_, i) => page(i + 1, `page ${i + 1}`));
+    const query = v(127, 0);
+    // Text similarity falls slowly with the page number; pages 5, 15 and 25 also have page vectors.
+    const text = new Map(units.map((u, i) => [textKey(u.text), v(100, 10 + 3 * i)]));
+    const pages = new Map([
+      [pageKey(units[4]), v(100, 22)],
+      [pageKey(units[14]), v(100, 52)],
+      [pageKey(units[24]), v(127, 0)],
+    ]);
+    const before = vectorRanking({ query, units: text }, units)!.indexOf(24);
+    const after = vectorRanking({ query, units: text, pages }, units)!.indexOf(24);
+    expect(before).toBe(24);
+    expect(after).toBeLessThan(before - 4);
+    expect(mapReading("what does the diagram show", units, { vectors: { query, units: text, pages } }).byVectors).toBe(true);
   });
 });

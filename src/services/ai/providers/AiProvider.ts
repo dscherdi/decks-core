@@ -58,8 +58,10 @@ export interface ProviderCompleteRequest {
   };
   /** Typed exam answers for the backend to judge by meaning. */
   rawGrade?: ExamJudgeItem[];
-  /** Texts for the backend to embed: a source's parts, or one question. */
-  rawEmbed?: { kind: "passage" | "query"; texts: string[] };
+  /** For the backend to embed: a source's parts, one question, or PDF pages as text and image. */
+  rawEmbed?:
+    | { kind: "passage" | "query"; texts: string[] }
+    | { kind: "page"; pages: Array<{ text: string; image: RefactorImage }> };
   /** Concepts and cards for the backend to map. */
   rawConceptMap?: {
     concepts: Array<{ id: string; term: string; page: number; blurb?: string }>;

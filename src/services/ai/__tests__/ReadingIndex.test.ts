@@ -1,7 +1,8 @@
 import type { HttpClient, HttpRequest } from "../HttpClient";
 import type { ReadingUnit } from "../chat-reading";
 import { EMBED_BATCH, ReadingIndex, parseEmbedReply } from "../ReadingIndex";
-import { parseVectorFile, textKey, vectorFileName, type ReadingVectorStore } from "../reading-vectors";
+import { MAX_PAGE_IMAGES, type PageDrawing, type PageImager } from "../page-images";
+import { pageKey, parseVectorFile, textKey, vectorFileName, type ReadingVectorStore } from "../reading-vectors";
 import type { AiProviderConfig } from "../types";
 
 const PRO: AiProviderConfig = { provider: "decks-pro", model: "decks-tier-fast", apiKey: "dk_x" };
@@ -150,5 +151,122 @@ describe("ReadingIndex", () => {
     expect(await index.index(openai, { id: "a", units: pages(3), keepOthers: true })).toBeNull();
     expect(await index.query(openai, "why?")).toBeNull();
     expect(sent).toHaveLength(0);
+  });
+});
+
+describe("page images", () => {
+  type Embed = { kind: string; texts?: string[]; pages?: Array<{ text: string; image: { mimeType: string; dataBase64: string } }> };
+
+  function pageBackend(opts: { failPages?: boolean; empty?: (text: string) => boolean } = {}) {
+    const sent: Embed[] = [];
+    const http: HttpClient = {
+      request: async (req: HttpRequest) => {
+        const embed = (JSON.parse(String(req.body)) as { embed: Embed }).embed;
+        sent.push(embed);
+        if (embed.kind === "page" && opts.failPages) return { status: 500, text: "{}", headers: {} };
+        const vectors =
+          embed.kind === "page"
+            ? embed.pages!.map((p) => (opts.empty?.(p.text) ? "" : b64([9, p.text.length % 100])))
+            : embed.texts!.map(fakeVector);
+        const content = JSON.stringify({ space: "s1", dim: 2, vectors });
+        return { status: 200, text: JSON.stringify({ choices: [{ message: { content } }] }), headers: {} };
+      },
+    } as HttpClient;
+    return { http, sent, pageRequests: () => sent.filter((e) => e.kind === "page") };
+  }
+
+  function imagerFor(drawn: (n: number) => PageDrawing | null) {
+    const checked: number[] = [];
+    const rendered: number[] = [];
+    const imager: PageImager = {
+      drawing: async (n) => {
+        checked.push(n);
+        return drawn(n);
+      },
+      render: async (n) => {
+        rendered.push(n);
+        return { mimeType: "image/jpeg", dataBase64: `img${n}` };
+      },
+    };
+    return { imager, checked, rendered };
+  }
+
+  // Long enough that no page is imaged for having little text.
+  const textPages = (count: number, pdf = true): ReadingUnit[] =>
+    Array.from({ length: count }, (_, i) => ({ sourceKey: "book", sourceTitle: "Book", n: i + 1, pdf, text: `${"word".repeat(60)} ${i + 1}` }));
+  const plain: PageDrawing = { images: 0, paths: 10 };
+  const figure: PageDrawing = { images: 0, paths: 150 };
+
+  it("embeds pages with a drawing or an image together with it and marks the rest checked", async () => {
+    const { http, pageRequests } = pageBackend();
+    const store = new MemoryStore();
+    const index = new ReadingIndex(http, store);
+    const units = textPages(10);
+    const { imager, rendered } = imagerFor((n) => (n === 3 || n === 7 ? figure : n === 9 ? { images: 1, paths: 0 } : plain));
+    await index.index(PRO, { id: "book", units, keepOthers: true, pageImages: imager });
+
+    expect(rendered).toEqual([3, 7, 9]);
+    expect(pageRequests()).toHaveLength(1);
+    expect(pageRequests()[0].pages!.map((p) => p.image.dataBase64)).toEqual(["img3", "img7", "img9"]);
+    expect(pageRequests()[0].pages![0].text).toBe(units[2].text);
+    const file = parseVectorFile(store.files.get(vectorFileName("book", "s1"))!)!;
+    expect(Object.keys(file.pages!)).toHaveLength(10);
+    expect(Object.values(file.pages!).filter((v) => v === "")).toHaveLength(7);
+    const stored = await new ReadingIndex(http, store).stored(["book"]);
+    expect([...stored!.pages!.keys()].sort()).toEqual([units[2], units[6], units[8]].map(pageKey).sort());
+  });
+
+  it("checks each page once: a second run renders and sends nothing", async () => {
+    const { http, pageRequests } = pageBackend();
+    const index = new ReadingIndex(http, new MemoryStore());
+    const units = textPages(6);
+    const first = imagerFor((n) => (n % 2 ? figure : plain));
+    await index.index(PRO, { id: "book", units, keepOthers: true, pageImages: first.imager });
+    const second = imagerFor(() => figure);
+    await index.index(PRO, { id: "book", units, keepOthers: true, pageImages: second.imager });
+    expect(second.checked).toEqual([]);
+    expect(second.rendered).toEqual([]);
+    expect(pageRequests()).toHaveLength(1);
+  });
+
+  it("sends four pages a request", async () => {
+    const { http, pageRequests } = pageBackend();
+    const index = new ReadingIndex(http, new MemoryStore());
+    await index.index(PRO, { id: "book", units: textPages(10), keepOthers: true, pageImages: imagerFor(() => figure).imager });
+    expect(pageRequests().map((e) => e.pages!.length)).toEqual([4, 4, 2]);
+  });
+
+  it("leaves a page the backend could not embed for the next run", async () => {
+    const units = textPages(4);
+    const { http } = pageBackend({ empty: (text) => text === units[1].text });
+    const index = new ReadingIndex(http, new MemoryStore());
+    await index.index(PRO, { id: "book", units, keepOthers: true, pageImages: imagerFor(() => figure).imager });
+    const again = imagerFor(() => figure);
+    await index.index(PRO, { id: "book", units, keepOthers: true, pageImages: again.imager });
+    expect(again.rendered).toEqual([2]);
+  });
+
+  it("pauses pages after a failed request but keeps the text vectors", async () => {
+    const { http, pageRequests } = pageBackend({ failPages: true });
+    const index = new ReadingIndex(http, new MemoryStore());
+    const units = textPages(3);
+    const vectors = await index.index(PRO, { id: "book", units, keepOthers: true, pageImages: imagerFor(() => figure).imager });
+    expect(vectors?.units.size).toBe(3);
+    expect(vectors?.pages).toBeUndefined();
+    const again = imagerFor(() => figure);
+    await index.index(PRO, { id: "book", units, keepOthers: true, pageImages: again.imager });
+    expect(again.checked).toEqual([]);
+    expect(pageRequests()).toHaveLength(1);
+  });
+
+  it(`images at most ${MAX_PAGE_IMAGES} pages of a source and never a note's sections`, async () => {
+    const { http, pageRequests } = pageBackend();
+    const index = new ReadingIndex(http, new MemoryStore());
+    await index.index(PRO, { id: "book", units: textPages(MAX_PAGE_IMAGES + 5), keepOthers: true, pageImages: imagerFor(() => figure).imager });
+    expect(pageRequests().reduce((n, e) => n + e.pages!.length, 0)).toBe(MAX_PAGE_IMAGES);
+
+    const note = imagerFor(() => figure);
+    await index.index(PRO, { id: "note", units: textPages(3, false), keepOthers: false, pageImages: note.imager });
+    expect(note.checked).toEqual([]);
   });
 });
