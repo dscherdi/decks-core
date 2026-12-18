@@ -2,6 +2,7 @@ import type { AiProviderId, RefactorImage, RefactorRequest } from "../types";
 import type { CritiqueCard } from "../critique-prompt";
 import type { GeneratedCard } from "../generation-prompt";
 import type { ExamJudgeItem } from "../../ExamAttempt";
+import type { ChatAnswerOptions } from "../chat";
 
 /** Transport-level request: the built messages plus optional image attachments. */
 export interface ProviderCompleteRequest {
@@ -55,6 +56,9 @@ export interface ProviderCompleteRequest {
     uncovered: string[];
     deck: string[];
     history: Array<{ question: string; answer: string }>;
+    recalled?: Array<{ question: string; answer: string }>;
+    earlier?: string[];
+    answers?: ChatAnswerOptions;
   };
   /** Typed exam answers for the backend to judge by meaning. */
   rawGrade?: ExamJudgeItem[];

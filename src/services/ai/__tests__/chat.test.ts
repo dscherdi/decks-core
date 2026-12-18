@@ -5,6 +5,13 @@ import {
   CHAT_HISTORY_TURNS,
   CHAT_DECK_CARDS,
   CHAT_MAX_IMAGES,
+  CHAT_CUSTOM_MAX,
+  DEFAULT_CHAT_ANSWERS,
+  chatAnswerOptions,
+  isDefaultChatAnswers,
+  turnAnswerText,
+  chatHistoryChars,
+  selectChatHistory,
 } from "../chat";
 import { AiChatService } from "../AiChatService";
 import type { HttpClient, HttpRequest, HttpResponse } from "../HttpClient";
@@ -116,14 +123,15 @@ describe("buildChatMessages", () => {
     expect(user).toContain("Perzentilband");
   });
 
-  it("includes only the recent turns of a long history", () => {
-    const history = Array.from({ length: 9 }, (_, i) => ({
-      question: `ZZ_Q${i}_ZZ`,
-      answer: "a",
-    }));
-    const { user } = buildChatMessages({ ...base, history });
-    expect(user).not.toContain("ZZ_Q0_ZZ");
-    expect(user).toContain("ZZ_Q8_ZZ");
+  it("lists earlier questions and recalled exchanges before the recent ones", () => {
+    const { user } = buildChatMessages({
+      ...base,
+      earlier: ["When is my exam?"],
+      recalled: [{ question: "An analogy?", answer: "Gears." }],
+      history: [{ question: "Latest?", answer: "Yes." }],
+    });
+    expect(user.indexOf("When is my exam?")).toBeLessThan(user.indexOf("An analogy?"));
+    expect(user.indexOf("An analogy?")).toBeLessThan(user.indexOf("Latest?"));
   });
 
   it("asks the question last, after everything it is grounded in", () => {
@@ -167,5 +175,185 @@ describe("photos in a question", () => {
   it("stand in for the source text in an own-key request", () => {
     const { user } = buildChatMessages({ question: "q", source: "", images: [image] });
     expect(user).toContain("the attached photos");
+  });
+});
+
+describe("answers that explain", () => {
+  it("keep help from outside the sources and a question back apart from the answer", () => {
+    const parsed = parseChatAnswer(
+      [
+        "ANSWER: Rates multiply [p. 12].",
+        "The proof splits the quotient.",
+        "BEYOND: Think of gears.",
+        "Three turns, then two.",
+        "CHECK: What is the derivative of e^(3x)?",
+        "PAGES: 12, 13",
+      ].join("\n"),
+    );
+    expect(parsed.text).toBe("Rates multiply [p. 12].\nThe proof splits the quotient.");
+    expect(parsed.beyond).toBe("Think of gears.\nThree turns, then two.");
+    expect(parsed.check).toBe("What is the derivative of e^(3x)?");
+    expect(parsed.pages).toEqual([12, 13]);
+  });
+
+  it("keep a line that only looks like a label inside the part it belongs to", () => {
+    const parsed = parseChatAnswer(
+      ["ANSWER: Two steps.", "Check: is g differentiable at x?", "Gap: none here.", "CHECK: Try e^(3x).", "PAGES: 12"].join("\n"),
+    );
+    expect(parsed.text).toBe("Two steps.\nCheck: is g differentiable at x?\nGap: none here.");
+    expect(parsed.check).toBe("Try e^(3x).");
+    expect(parsed.gaps).toEqual([]);
+  });
+
+  it("still read a reply whose labels are not in capitals", () => {
+    const parsed = parseChatAnswer("Answer: From the source.\nPages: 4");
+    expect(parsed.text).toBe("From the source.");
+    expect(parsed.pages).toEqual([4]);
+  });
+
+  it("drop an empty outside part however the model writes it", () => {
+    for (const empty of ["", "none", "(none)", "N/A", "—", "Nothing."]) {
+      const parsed = parseChatAnswer(`ANSWER: From the source.\nBEYOND: ${empty}\nPAGES: 3`);
+      expect(parsed.beyond).toBeUndefined();
+      expect(parsed.text).toBe("From the source.");
+    }
+  });
+
+  it("carry both parts into a follow-up's history", () => {
+    expect(turnAnswerText({ text: "A.", beyond: "B.", check: "C?" })).toBe(
+      "A.\n\nNot from the source: B.\n\nYour question back: C?",
+    );
+    expect(turnAnswerText({ text: "A." })).toBe("A.");
+  });
+
+  it("ask for the outside part only when it is allowed, and a question back only from the tutor", () => {
+    const strict = buildChatMessages({ question: "q", source: "[p. 1] x" });
+    expect(strict.system).not.toContain("BEYOND");
+    expect(strict.system).toContain("Answer questions about the attached source only.");
+
+    const helped = buildChatMessages({ question: "q", source: "[p. 1] x", answers: DEFAULT_CHAT_ANSWERS });
+    expect(helped.system).toContain("BEYOND:");
+    expect(helped.system).not.toContain("CHECK:");
+
+    const tutor = buildChatMessages({
+      question: "q",
+      source: "[p. 1] x",
+      answers: { style: "tutor", length: "longer", beyond: false },
+    });
+    expect(tutor.system).toContain("CHECK:");
+    expect(tutor.system).not.toContain("BEYOND:");
+    expect(tutor.system).toContain("at least three paragraphs");
+  });
+
+  it("send a custom instruction only with the custom style", () => {
+    const custom = buildChatMessages({
+      question: "q",
+      source: "x",
+      answers: { style: "custom", length: "default", custom: "Answer in German.", beyond: true },
+    });
+    expect(custom.system).toContain("Answer in German.");
+    const other = buildChatMessages({
+      question: "q",
+      source: "x",
+      answers: { style: "tutor", length: "default", custom: "Answer in German.", beyond: true },
+    });
+    expect(other.system).not.toContain("Answer in German.");
+  });
+});
+
+describe("chatAnswerOptions", () => {
+  it("fills what a stored notebook lacks with the defaults", () => {
+    expect(chatAnswerOptions(undefined)).toEqual(DEFAULT_CHAT_ANSWERS);
+    expect(chatAnswerOptions({ style: "loud", length: "huge" })).toEqual(DEFAULT_CHAT_ANSWERS);
+    expect(chatAnswerOptions({ style: "tutor", beyond: false })).toEqual({ style: "tutor", length: "default", beyond: false });
+  });
+
+  it("trims and caps the custom instruction", () => {
+    const long = chatAnswerOptions({ style: "custom", custom: `  ${"x".repeat(CHAT_CUSTOM_MAX + 50)}  ` });
+    expect(long.custom).toHaveLength(CHAT_CUSTOM_MAX);
+    expect(chatAnswerOptions({ style: "custom", custom: "   " }).custom).toBeUndefined();
+  });
+
+  it("knows the defaults, so the chip can say so", () => {
+    expect(isDefaultChatAnswers(DEFAULT_CHAT_ANSWERS)).toBe(true);
+    expect(isDefaultChatAnswers({ ...DEFAULT_CHAT_ANSWERS, length: "longer" })).toBe(false);
+    expect(isDefaultChatAnswers({ ...DEFAULT_CHAT_ANSWERS, beyond: false })).toBe(false);
+  });
+
+  it("go to the backend with a free question", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const http: HttpClient = {
+      async request(req: HttpRequest): Promise<HttpResponse> {
+        bodies.push(JSON.parse(req.body ?? "{}"));
+        return { status: 200, text: JSON.stringify({ choices: [{ message: { content: "ANSWER: A." } }] }) };
+      },
+    };
+    const answers = { style: "tutor", length: "shorter", beyond: true } as const;
+    await new AiChatService(http).ask(
+      { provider: "decks-pro", model: "decks-chat", apiKey: "DECKS-abc" },
+      { question: "q", source: "x", answers },
+    );
+    expect((bodies[0].chat as { answers?: unknown }).answers).toEqual(answers);
+  });
+});
+
+describe("selectChatHistory", () => {
+  const turn = (i: number, extra = "") => ({ question: `Q${i} ${extra}`.trim(), answer: "a".repeat(1_000) });
+
+  it("keeps everything while it fits", async () => {
+    const history = [turn(0), turn(1), turn(2)];
+    expect(await selectChatHistory(history, "q", 10_000)).toEqual({ recent: history, recalled: [], earlier: [] });
+  });
+
+  it("keeps the newest exchanges within the budget and lists the questions before them", async () => {
+    const history = Array.from({ length: 10 }, (_, i) => turn(i));
+    const picked = await selectChatHistory(history, "unrelated", 3_100);
+    expect(picked.recent.map((t) => t.question)).toEqual(["Q7", "Q8", "Q9"]);
+    expect(picked.earlier).toEqual(["Q0", "Q1", "Q2", "Q3", "Q4", "Q5", "Q6"]);
+    expect(picked.recalled).toEqual([]);
+  });
+
+  it("always keeps the last two, however long they are", async () => {
+    const history = [turn(0), { question: "Q1", answer: "x".repeat(50_000) }, turn(2)];
+    const picked = await selectChatHistory(history, "q", 100);
+    expect(picked.recent.map((t) => t.question)).toEqual(["Q1", "Q2"]);
+  });
+
+  it("brings back the older exchanges that share the question's words, in their order", async () => {
+    const history = [turn(0, "gears analogy"), turn(1), turn(2, "exam date"), ...Array.from({ length: 6 }, (_, i) => turn(i + 3))];
+    const picked = await selectChatHistory(history, "Go back to the gears analogy", 3_100);
+    expect(picked.recalled.map((t) => t.question)).toEqual(["Q0 gears analogy"]);
+  });
+
+  it("takes a ranker's order, and falls back to keywords when it fails", async () => {
+    const history = Array.from({ length: 8 }, (_, i) => turn(i, i === 1 ? "gears" : ""));
+    const byRanker = await selectChatHistory(history, "gears", 2_100, () => [4, 2]);
+    expect(byRanker.recalled.map((t) => t.question)).toEqual(["Q2", "Q4"]);
+    const failing = await selectChatHistory(history, "gears", 2_100, () => Promise.reject(new Error("offline")));
+    expect(failing.recalled.map((t) => t.question)).toEqual(["Q1 gears"]);
+  });
+
+  it("gives local models the smallest budget", () => {
+    expect(chatHistoryChars("decks-pro")).toBeGreaterThan(chatHistoryChars("claude"));
+    expect(chatHistoryChars("claude")).toBeGreaterThan(chatHistoryChars("openai-compatible"));
+  });
+
+  it("sends the backend the recent, recalled and earlier parts", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const http: HttpClient = {
+      async request(req: HttpRequest): Promise<HttpResponse> {
+        bodies.push(JSON.parse(req.body ?? "{}"));
+        return { status: 200, text: JSON.stringify({ choices: [{ message: { content: "ANSWER: A." } }] }) };
+      },
+    };
+    const history = Array.from({ length: 60 }, (_, i) => turn(i, i === 0 ? "gears analogy" : ""));
+    await new AiChatService(http).ask(
+      { provider: "decks-pro", model: "decks-chat", apiKey: "DECKS-abc" },
+      { question: "the gears analogy again", source: "x", history },
+    );
+    const chat = bodies[0].chat as { history: unknown[]; recalled?: Array<{ question: string }>; earlier?: string[] };
+    expect(chat.history.length).toBeLessThan(60);
+    expect(chat.recalled?.[0].question).toBe("Q0 gears analogy");
+    expect(chat.earlier?.[0]).toBe("Q0 gears analogy");
   });
 });

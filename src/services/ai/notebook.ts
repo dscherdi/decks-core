@@ -7,7 +7,7 @@ import type {
   AiSourceKind,
   AiTurnAction,
 } from "../../database/types";
-import type { CardOrigin } from "./fixes";
+import { isChatOrigin, type CardOrigin } from "./fixes";
 import { I18n } from "../../i18n/I18n";
 import { formatPageList } from "./coverage";
 import { supersededIds, type ThreadBlock } from "./thread";
@@ -213,7 +213,7 @@ export function studioSets(
   for (const b of blocks) {
     if (b.kind === "result") {
       const ownerId: string | null = b.ownerId ?? current;
-      const isChat = b.rowIds.length > 0 && b.rowIds.every((id) => originOf(id) === "chat_capture");
+      const isChat = b.rowIds.length > 0 && b.rowIds.every((id) => isChatOrigin(originOf(id)));
       let set: StudioSet;
       const owner = ownerId ? turnBlocks.get(ownerId) : undefined;
       if (isChat || owner?.kind === "answer") {
@@ -268,6 +268,14 @@ export function chatItems(blocks: readonly ThreadBlock[]): ChatItem[] {
     }
   }
   return out;
+}
+
+/** The thread without its chat: questions and answers go; the overview, Studio's turns and every card stay. */
+export function withoutChat(blocks: readonly ThreadBlock[]): ThreadBlock[] {
+  return blocks.filter((b, i) => {
+    if (b.kind === "answer") return b.action?.id === "overview";
+    return !(b.kind === "prompt" && blocks[i + 1]?.kind === "answer");
+  });
 }
 
 /** The newest overview in the thread, if one was made. */

@@ -124,6 +124,7 @@ export function fixedCard(
 export type CardOrigin =
   | "generate"
   | "chat_capture"
+  | "chat_beyond"
   | "split"
   | "cloze"
   | "rewrite"
@@ -133,6 +134,11 @@ export type CardOrigin =
   | "flatten"
   | "type_in"
   | "fix_format";
+
+/** A card made from a chat answer, from its sources or from the help beyond them. */
+export function isChatOrigin(origin: string | null | undefined): boolean {
+  return origin === "chat_capture" || origin === "chat_beyond";
+}
 
 /** The origin a fix produces. */
 export function originForFix(action: FixAction): CardOrigin {

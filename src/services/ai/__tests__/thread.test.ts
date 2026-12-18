@@ -6,6 +6,7 @@ import {
   nextRowCounter,
   roundsByTurn,
   threadFromTurns,
+  turnsFromThread,
   pruneBlocks,
   supersededIds,
   roundSummary,
@@ -184,6 +185,18 @@ describe("the thread through the turn log", () => {
     expect(rounds.map((b) => b.rowIds)).toEqual([["a", "b"], ["c"]]);
     // The replaced round stays replaced, so Save does not offer it again.
     expect(supersededIds(back).has(rounds[0].id)).toBe(true);
+  });
+
+  it("keeps an answer's outside help and question back", () => {
+    const turns = [
+      { role: "user" as const, text: "Explain it", at: "t" },
+      { role: "assistant" as const, text: "From p. 12.", at: "t", pages: [12], beyond: "Gears.", check: "Try e^(3x)?" },
+    ];
+    const back = threadFromTurns(turns, [], counter());
+    const answer = back.find((b) => b.kind === "answer");
+    expect(answer).toMatchObject({ beyond: "Gears.", check: "Try e^(3x)?" });
+    const again = turnsFromThread(back, () => "t", "t").find((t) => t.role === "assistant");
+    expect(again).toMatchObject({ beyond: "Gears.", check: "Try e^(3x)?" });
   });
 
   it("keeps a cleared card out", () => {

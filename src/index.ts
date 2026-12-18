@@ -496,18 +496,33 @@ export type { ChatRead, ChatReading, ReadingUnit } from "./services/ai/chat-read
 export { AiChatService } from "./services/ai/AiChatService";
 export type { ChatResult } from "./services/ai/AiChatService";
 export {
+  CHAT_CUSTOM_MAX,
   CHAT_HISTORY_TURNS,
   CHAT_MAX_IMAGES,
+  CHAT_EARLIER_CHARS,
+  CHAT_RECALLED_TURNS,
+  DEFAULT_CHAT_ANSWERS,
   buildChatMessages,
+  chatAnswerOptions,
+  chatHistoryChars,
+  keywordTurnRanker,
+  selectChatHistory,
   deckForChat,
+  isDefaultChatAnswers,
   parseChatAnswer,
   recentTurns,
+  turnAnswerText,
 } from "./services/ai/chat";
 export type {
   AnswerGap,
   ChatAnswer,
+  ChatAnswerOptions,
+  ChatHistory,
+  ChatLength,
   ChatRequest,
+  ChatStyle,
   ChatTurn,
+  TurnRanker,
 } from "./services/ai/chat";
 export { AiConceptService } from "./services/ai/AiConceptService";
 export type { ConceptResult, ConceptChunkHandlers } from "./services/ai/AiConceptService";
@@ -527,7 +542,7 @@ export type {
   CritiqueDebugInfo,
   CritiqueResult,
 } from "./services/ai/AiCritiqueService";
-export { INVALID_QUESTION_FIXES, fixActionFor, fixFields, fixInstructionFor, fixedCard, formatIssueSummary, isQuestionShaped, originForFix } from "./services/ai/fixes";
+export { INVALID_QUESTION_FIXES, fixActionFor, fixFields, fixInstructionFor, fixedCard, formatIssueSummary, isChatOrigin, isQuestionShaped, originForFix } from "./services/ai/fixes";
 export {
   REPAIR_LAPSE_THRESHOLD,
   wantsRepair,
@@ -622,6 +637,7 @@ export {
   OVERVIEW_QUESTION,
   studioSets,
   chatItems,
+  withoutChat,
   latestOverview,
   readLabel,
   setLabel,

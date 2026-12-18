@@ -4,7 +4,8 @@ import { createProvider } from "./providers";
 import {
   buildChatMessages,
   parseChatAnswer,
-  recentTurns,
+  chatHistoryChars,
+  selectChatHistory,
   type ChatAnswer,
   type ChatRequest,
   deckForChat,
@@ -40,9 +41,15 @@ export class AiChatService {
 
     const provider = createProvider(config, this.http);
     const serverSide = provider.buildsPromptServerSide?.() === true;
+    const picked = await selectChatHistory(
+      req.history ?? [],
+      req.question,
+      chatHistoryChars(config.provider),
+      req.rankTurns,
+    );
     const { system, user } = serverSide
       ? { system: "", user: "" }
-      : buildChatMessages(req);
+      : buildChatMessages({ ...req, history: picked.recent, recalled: picked.recalled, earlier: picked.earlier });
 
     this.logger?.debug("AI chat question");
 
@@ -58,7 +65,10 @@ export class AiChatService {
             staged: [...(req.staged ?? [])],
             uncovered: [...(req.uncovered ?? [])],
             deck: deckForChat(req.deck ?? []),
-            history: recentTurns(req.history ?? []),
+            history: picked.recent,
+            ...(picked.recalled.length ? { recalled: picked.recalled } : {}),
+            ...(picked.earlier.length ? { earlier: picked.earlier } : {}),
+            ...(req.answers ? { answers: req.answers } : {}),
           }
         : undefined,
       json: false,

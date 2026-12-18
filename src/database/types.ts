@@ -785,6 +785,16 @@ export interface AiNotebook {
   /** Set when the notebook was renamed; otherwise it is named after its sources. */
   name?: string;
   sources: AiNotebookSource[];
+  /** How chat answers this notebook's free questions. */
+  answers?: AiNotebookAnswers;
+}
+
+/** Chat answer options as a notebook stores them; read through `chatAnswerOptions`. */
+export interface AiNotebookAnswers {
+  style?: string;
+  length?: string;
+  custom?: string;
+  beyond?: boolean;
 }
 
 export type AiNotebookAmount = "fewer" | "standard" | "more";
@@ -867,6 +877,9 @@ export interface AiSessionTurn {
   gaps?: Array<{ term: string; page: number | null }>;
   /** Answers over long sources: the pages and sections read in full. */
   read?: { pages: number[]; sections: string[] };
+  /** Answers: help the sources don't contain, and a tutor answer's question back. */
+  beyond?: string;
+  check?: string;
   /** The rounds that followed this turn, so a reopened thread keeps its shape. */
   rounds?: AiTurnRound[];
 }

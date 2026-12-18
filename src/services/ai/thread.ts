@@ -22,6 +22,11 @@ export type ThreadBlock =
       action?: AiTurnAction;
       /** Over long sources: the pages and sections read in full. */
       read?: { pages: number[]; sections: string[] };
+      /** Help the sources don't contain, and a tutor answer's question back. */
+      beyond?: string;
+      check?: string;
+      /** The row the outside help was turned into, once it has been. */
+      beyondRowId?: string;
     };
 
 /** The blocks that are turns of the log, in the order `roundsByTurn` counts them. */
@@ -189,6 +194,8 @@ function blockForTurn(turn: AiSessionTurn, id: string): ThreadBlock {
     gaps: turn.gaps ?? [],
     ...(turn.action ? { action: turn.action } : {}),
     ...(turn.read ? { read: turn.read } : {}),
+    ...(turn.beyond ? { beyond: turn.beyond } : {}),
+    ...(turn.check ? { check: turn.check } : {}),
   };
 }
 
@@ -213,6 +220,8 @@ export function turnsFromThread(
       gaps: b.gaps,
       ...(b.action ? { action: b.action } : {}),
       ...(b.read ? { read: b.read } : {}),
+      ...(b.beyond ? { beyond: b.beyond } : {}),
+      ...(b.check ? { check: b.check } : {}),
       rounds: rounds[i],
     };
   });

@@ -8,6 +8,7 @@ import {
   actionLabel,
   cardSourceKey,
   chatItems,
+  withoutChat,
   latestOverview,
   notebookSources,
   primarySourceColumns,
@@ -232,5 +233,19 @@ describe("readLabel", () => {
   it("names the pages and sections an answer read", () => {
     expect(readLabel({ pages: [61, 62, 63, 70], sections: [] })).toBe("Read pp. 61–63, 70");
     expect(readLabel({ pages: [], sections: ["§3 · Methods"] })).toBe("Read §3 · Methods");
+  });
+});
+
+describe("withoutChat", () => {
+  it("drops questions and answers, keeps the overview, Studio turns and every round", () => {
+    const blocks = [
+      { kind: "answer" as const, id: "ov", text: "Overview", pages: [], gaps: [], action: { id: "overview" as const } },
+      { kind: "prompt" as const, id: "q1", text: "Why?" },
+      { kind: "answer" as const, id: "a1", text: "Because.", pages: [1], gaps: [] },
+      { kind: "result" as const, id: "r1", rowIds: ["row-1"] },
+      { kind: "prompt" as const, id: "p2", text: "Make it shorter" },
+      { kind: "result" as const, id: "r2", rowIds: ["row-2"] },
+    ];
+    expect(withoutChat(blocks).map((b) => b.id)).toEqual(["ov", "r1", "p2", "r2"]);
   });
 });
