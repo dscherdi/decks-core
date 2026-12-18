@@ -117,9 +117,9 @@ export function directoryPackageLabel(record: Pick<DirectoryDeckRecord, "title" 
   return `${record.title} · ${manifestOf(record)?.publisher.name || record.publisher}`;
 }
 
-/** A package the user's own import built here; it exists nowhere else, so removing it deletes its cards. */
-export function isOwnDirectoryPackage(record: Pick<DirectoryDeckRecord, "manifestJson">): boolean {
-  return manifestOf(record)?.origin !== undefined;
+/** A package the user's own import built; it exists nowhere else, so removing it deletes its cards. Never a published one. */
+export function isOwnDirectoryPackage(record: Pick<DirectoryDeckRecord, "manifestJson" | "publisher">): boolean {
+  return record.publisher !== DIRECTORY_PUBLISHER_ID && manifestOf(record)?.origin !== undefined;
 }
 
 /** Where an installed package came from, as its row caption says; empty for a file from another publisher. */

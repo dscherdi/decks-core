@@ -86,15 +86,17 @@ export function importDpkgContent(
   now: string
 ): DpkgImportResult {
   const content = readDpkgContent(contents, open);
-  const ref = manifestPackageRef(contents.manifest);
+  // Only an import on the user's own devices marks a package as theirs; a file never carries that mark in.
+  const manifest: DpkgManifest = { ...contents.manifest, origin: undefined };
+  const ref = manifestPackageRef(manifest);
   const deckId = directoryDeckId(ref);
   const foreign = findForeignCardIds(db, ref, packageCards(content).map((card) => card.id));
   if (foreign.length > 0) {
     throw new DpkgError("invalid_deck", `The package reuses ${foreign.length} card id(s) of another deck`);
   }
-  const { previous } = storeDirectoryDeck(db, { manifest: contents.manifest, content, archiveSha256, now });
+  const { previous } = storeDirectoryDeck(db, { manifest, content, archiveSha256, now });
   const record = getDirectoryDeck(db, deckId);
   if (!record) throw new DpkgError("invalid_deck", "The deck could not be stored");
   const sync = materialiseDirectoryDeck(db, record, now);
-  return { deckId, manifest: contents.manifest, previous, sync };
+  return { deckId, manifest, previous, sync };
 }
