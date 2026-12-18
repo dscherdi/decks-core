@@ -234,6 +234,18 @@ export function buildChatMessages(req: ChatRequest): {
 const LABEL_RE = /^\s*(ANSWER|BEYOND|CHECK|PAGES|GAP)\s*:(.*)$/;
 /** Only for a reply with no capital labels at all; otherwise "Check: …" inside an answer would split it. */
 const LOOSE_LABEL_RE = /^\s*(ANSWER|BEYOND|CHECK|PAGES|GAP)\s*:(.*)$/i;
+const REMOTE_IMAGE_MD_RE = /!\[([^\]]*)\]\(\s*<?(?:https?:)?\/\/[^)]*\)/gi;
+const REMOTE_IMAGE_HTML_RE = /<img\b[^>]*\bsrc\s*=\s*["']?\s*(?:https?:)?\/\/[^>]*>/gi;
+const REMOTE_REF_DEF_RE = /^\s*\[[^\]]+\]:\s*<?(?:https?:)?\/\/\S*.*$/gim;
+
+/** An answer never loads a remote image: one planted by a source could carry the reader's text to its host. */
+export function withoutRemoteImages(text: string): string {
+  return text
+    .replace(REMOTE_IMAGE_MD_RE, (_, alt: string) => alt.trim())
+    .replace(REMOTE_IMAGE_HTML_RE, "")
+    .replace(REMOTE_REF_DEF_RE, "");
+}
+
 const EMPTY_PART_RE = /^[\s(]*(none|n\/a|nothing|empty|-|–|—)?[\s.)]*$/i;
 const GAP_PAGE_RE = /p\.?\s*(\d{1,5})\s*$/i;
 
@@ -282,13 +294,13 @@ export function parseChatAnswer(raw: string): ChatAnswer {
     return part === "answer" ? answer : part === "beyond" ? beyond : check;
   }
   const extra = (lines: string[]): string => {
-    const text = lines.join("\n").trim();
+    const text = withoutRemoteImages(lines.join("\n")).trim();
     return EMPTY_PART_RE.test(text) ? "" : text;
   };
   const outside = extra(beyond);
   const back = extra(check);
   return {
-    text: (sawLabel ? answer.join("\n") : raw).trim(),
+    text: withoutRemoteImages(sawLabel ? answer.join("\n") : raw).trim(),
     pages: [...new Set(pages)].sort((a, b) => a - b),
     gaps: gaps.filter((g) => g.term !== ""),
     ...(outside ? { beyond: outside } : {}),
