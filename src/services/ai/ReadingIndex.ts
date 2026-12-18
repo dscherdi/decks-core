@@ -1,0 +1,241 @@
+import type { ILogger } from "../../database/DatabaseService.interface";
+import type { HttpClient } from "./HttpClient";
+import type { ReadingUnit } from "./chat-reading";
+import { DECKS_EMBED } from "./models";
+import { createProvider } from "./providers";
+import {
+  decodeVector,
+  parseVectorFile,
+  textKey,
+  vectorFileIdOf,
+  vectorFileName,
+  type ReadingVectorFile,
+  type ReadingVectorStore,
+  type ReadingVectors,
+} from "./reading-vectors";
+import type { AiProviderConfig } from "./types";
+
+/** Parts per embedding request, and requests in flight while indexing. */
+export const EMBED_BATCH = 32;
+const EMBED_CONCURRENCY = 3;
+/** A question waits this long for its vector before chat ranks by keywords. */
+export const QUERY_EMBED_TIMEOUT_MS = 3_000;
+/** The backend's limit per text. */
+const MAX_EMBED_CHARS = 8_000;
+
+export interface EmbedReply {
+  space: string;
+  dim: number;
+  vectors: string[];
+}
+
+/** The backend's reply, or null when it is not one. */
+export function parseEmbedReply(raw: string, count: number): EmbedReply | null {
+  try {
+    const r = JSON.parse(raw) as Partial<EmbedReply>;
+    if (typeof r.space !== "string" || typeof r.dim !== "number" || !Array.isArray(r.vectors)) return null;
+    if (r.vectors.length !== count || !r.vectors.every((v) => typeof v === "string")) return null;
+    return { space: r.space, dim: r.dim, vectors: r.vectors };
+  } catch {
+    return null;
+  }
+}
+
+function decodeFile(file: ReadingVectorFile): ReadingVectors {
+  const units = new Map<string, Int8Array>();
+  for (const [key, b64] of Object.entries(file.units)) units.set(key, decodeVector(b64));
+  return { space: file.space, units };
+}
+
+/** One source to index: its file id and the parts chat reads. */
+export interface IndexedSource {
+  id: string;
+  units: readonly ReadingUnit[];
+  /** Keep vectors of parts no longer listed (a PDF's other pages); a note keeps only its current sections. */
+  keepOthers: boolean;
+}
+
+/** Embeddings for chat over long sources, made by the backend and kept per source as files. */
+export class ReadingIndex {
+  private space: string | null = null;
+  private readonly indexing = new Map<string, Promise<ReadingVectors | null>>();
+  /** Decoded vectors by file id, so a question does not read the files again. */
+  private readonly memory = new Map<string, ReadingVectors>();
+
+  constructor(
+    private readonly http: HttpClient,
+    private readonly store: ReadingVectorStore,
+    private readonly logger?: ILogger,
+  ) {}
+
+  /** Only the hosted provider embeds. */
+  static supports(config: AiProviderConfig): boolean {
+    return config.provider === "decks-pro";
+  }
+
+  private async embed(
+    config: AiProviderConfig,
+    kind: "passage" | "query",
+    texts: string[],
+    signal?: AbortSignal,
+  ): Promise<EmbedReply> {
+    const provider = createProvider({ ...config, model: DECKS_EMBED }, this.http);
+    const raw = await provider.complete({ system: "", user: "", rawEmbed: { kind, texts }, json: false, signal });
+    const reply = parseEmbedReply(raw, texts.length);
+    if (!reply) throw new Error("unreadable embedding reply");
+    this.space = reply.space;
+    return reply;
+  }
+
+  /** A source's stored file: the one in the newest known space, else any readable one. */
+  private async load(id: string): Promise<{ name: string; file: ReadingVectorFile } | null> {
+    const names = (await this.store.list(`${id}.`).catch(() => [])).filter((n) => vectorFileIdOf(n) === id);
+    let fallback: { name: string; file: ReadingVectorFile } | null = null;
+    for (const name of names) {
+      const file = parseVectorFile(await this.store.read(name).catch(() => null));
+      if (!file) continue;
+      if (file.space === this.space) return { name, file };
+      fallback ??= { name, file };
+    }
+    return fallback;
+  }
+
+  /** The stored vectors of these sources, when every one has a file in one space. */
+  async stored(ids: readonly string[]): Promise<ReadingVectors | null> {
+    const units = new Map<string, Int8Array>();
+    let space: string | null = null;
+    for (const id of ids) {
+      let vectors = this.memory.get(id);
+      if (!vectors || (this.space !== null && vectors.space !== this.space)) {
+        const found = await this.load(id);
+        if (!found) return null;
+        vectors = decodeFile(found.file);
+        this.memory.set(id, vectors);
+      }
+      if (space !== null && vectors.space !== space) return null;
+      space = vectors.space;
+      for (const [key, v] of vectors.units) units.set(key, v);
+    }
+    return space === null ? null : { space, units };
+  }
+
+  /** Embed the parts that have no vector yet, saving the file as batches finish. Null when nothing could be stored. */
+  index(config: AiProviderConfig, source: IndexedSource, signal?: AbortSignal): Promise<ReadingVectors | null> {
+    if (!ReadingIndex.supports(config)) return Promise.resolve(null);
+    const running = this.indexing.get(source.id);
+    if (running) return running;
+    const job = this.run(config, source, signal).finally(() => this.indexing.delete(source.id));
+    this.indexing.set(source.id, job);
+    return job;
+  }
+
+  private async run(config: AiProviderConfig, source: IndexedSource, signal?: AbortSignal): Promise<ReadingVectors | null> {
+    const found = await this.load(source.id);
+    let file: ReadingVectorFile | null = found?.file ?? null;
+    let fileName = found?.name ?? null;
+    const staleNames = new Set<string>();
+    // A file in an older vector space is made again in the current one.
+    if (file && fileName && this.space !== null && file.space !== this.space) {
+      staleNames.add(fileName);
+      file = null;
+      fileName = null;
+    }
+
+    const wanted = new Map<string, string>();
+    for (const u of source.units) if (u.text.trim()) wanted.set(textKey(u.text), u.text);
+    const plan = (): Array<Array<[string, string]>> => {
+      const missing = [...wanted].filter(([key]) => !file?.units[key]);
+      const out: Array<Array<[string, string]>> = [];
+      for (let i = 0; i < missing.length; i += EMBED_BATCH) out.push(missing.slice(i, i + EMBED_BATCH));
+      return out;
+    };
+    let batches = plan();
+
+    let saving: Promise<void> = Promise.resolve();
+    const save = () => {
+      const current = file;
+      const name = fileName;
+      if (!current || !name) return saving;
+      const text = JSON.stringify(current);
+      saving = saving
+        .then(() => this.store.write(name, text))
+        .then(async () => {
+          for (const stale of staleNames) {
+            if (stale !== name) await this.store.remove(stale).catch(() => {});
+          }
+          staleNames.clear();
+        });
+      return saving;
+    };
+
+    let next = 0;
+    let failed = false;
+    const worker = async () => {
+      while (next < batches.length && !failed && !signal?.aborted) {
+        const batch = batches[next++];
+        try {
+          const reply = await this.embed(
+            config,
+            "passage",
+            batch.map(([, text]) => text.slice(0, MAX_EMBED_CHARS)),
+            signal,
+          );
+          let replan = false;
+          if (!file || file.space !== reply.space) {
+            // The stored vectors are in another space: start over in this one.
+            replan = file !== null;
+            if (fileName) staleNames.add(fileName);
+            file = { space: reply.space, dim: reply.dim, units: {} };
+            fileName = vectorFileName(source.id, reply.space);
+          }
+          const target = file;
+          batch.forEach(([key], i) => {
+            target.units[key] = reply.vectors[i];
+          });
+          if (replan) {
+            batches = plan();
+            next = 0;
+          }
+          await save();
+        } catch (e) {
+          failed = true;
+          this.logger?.debug(`Reading index stopped: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(EMBED_CONCURRENCY, batches.length) }, worker));
+
+    const finished: ReadingVectorFile | null = file;
+    if (!finished) return null;
+    if (!source.keepOthers) {
+      const kept = Object.fromEntries(Object.entries(finished.units).filter(([key]) => wanted.has(key)));
+      if (Object.keys(kept).length !== Object.keys(finished.units).length) {
+        finished.units = kept;
+        await save();
+      }
+    }
+    await saving.catch((e: unknown) => this.logger?.debug(`Reading index not saved: ${String(e)}`));
+    const vectors = decodeFile(finished);
+    this.memory.set(source.id, vectors);
+    return vectors;
+  }
+
+  /** The question's vector, or null on any failure or after `timeoutMs`. */
+  async query(
+    config: AiProviderConfig,
+    question: string,
+    timeoutMs = QUERY_EMBED_TIMEOUT_MS,
+  ): Promise<{ space: string; vector: Int8Array } | null> {
+    if (!ReadingIndex.supports(config)) return null;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const reply = await this.embed(config, "query", [question.slice(0, MAX_EMBED_CHARS)], controller.signal);
+      return { space: reply.space, vector: decodeVector(reply.vectors[0]) };
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}

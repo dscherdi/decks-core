@@ -73,6 +73,9 @@ export const DECKS_CHAT = "decks-chat";
 /** Sent by the client to grade typed exam answers by meaning; the backend resolves it. */
 export const DECKS_GRADE = "decks-grade";
 
+/** Sent by the client to embed a source's parts or a question for chat; the backend resolves it. */
+export const DECKS_EMBED = "decks-embed";
+
 /** Sent by the client to map cards to source concepts; the backend resolves it. */
 export const DECKS_CONCEPT_MAP = "decks-concept-map";
 
