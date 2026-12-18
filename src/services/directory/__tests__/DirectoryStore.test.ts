@@ -7,6 +7,7 @@ import {
   directoryPackageProfileOf,
   ensureDirectoryTables,
   getDirectoryDeck,
+  isOwnDirectoryPackage,
   listDirectoryDecks,
   materialiseDirectoryDecks,
   mergeDirectoryTables,
@@ -577,5 +578,31 @@ describe("directory decks in the main database", () => {
     db.run("ALTER TABLE directory_cards DROP COLUMN deck_key");
     ensureDirectoryTables(db);
     expect(rows(db, "SELECT name FROM pragma_table_info('directory_cards') WHERE name = 'deck_key'")).toHaveLength(1);
+  });
+});
+
+describe("what counts as the user's own package", () => {
+  const claimed = async (ref: string) => {
+    const contents = await unpackDpkg(await buildPackage(ref, 1, singleDeck("Edited", [card(ref, "card_x", "Q", "A")])), {
+      includeMedia: false,
+    });
+    return { ...contents, manifest: { ...contents.manifest, origin: "anki" as const } };
+  };
+
+  it("is never a package installed from a file, whatever its manifest claims", async () => {
+    const db = await mainDb();
+    for (const ref of ["decksmd/edited", "u-someone/edited"]) {
+      const { deckId, manifest } = importDpkgContent(db, await claimed(ref), "sha", await opener(), "2026-10-01T00:00:00.000Z");
+      const record = getDirectoryDeck(db, deckId)!;
+      expect(manifest.origin).toBeUndefined();
+      expect(isOwnDirectoryPackage(record)).toBe(false);
+    }
+  });
+
+  it("is never a decksmd.app package, even one that arrives marked", async () => {
+    const published = JSON.stringify((await claimed("decksmd/edited")).manifest);
+    const own = JSON.stringify((await claimed("u-abcdefghij/anki")).manifest);
+    expect(isOwnDirectoryPackage({ publisher: "decksmd", manifestJson: published })).toBe(false);
+    expect(isOwnDirectoryPackage({ publisher: "u-abcdefghij", manifestJson: own })).toBe(true);
   });
 });
