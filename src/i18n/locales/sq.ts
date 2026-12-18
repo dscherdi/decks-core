@@ -453,8 +453,8 @@ export const sq: Translations = {
     createCanvasTestDeck: "Krijo pako testimi canvas",
     fullResync: "Detyro sinkronizimin e plotë (ri-analizo çdo pako)",
     openReview: "Hap dritaren e rishikimit",
-    openAiGenerator: "Krijo karta me IA",
-    openAiWorkbench: "Hap bankun e IA-së",
+    openAiGenerator: "Fletore e re me IA",
+    openAiWorkbench: "Hap fletoret e IA-së",
   },
 
   notices: {

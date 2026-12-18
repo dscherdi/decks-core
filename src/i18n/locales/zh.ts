@@ -450,8 +450,8 @@ export const zh: Translations = {
     createCanvasTestDeck: "创建 Canvas 测试牌组",
     fullResync: "强制完全重新同步（重新解析每个牌组）",
     openReview: "打开复习窗口",
-    openAiGenerator: "用 AI 生成卡片",
-    openAiWorkbench: "打开 AI 工作台",
+    openAiGenerator: "新建 AI 笔记本",
+    openAiWorkbench: "打开 AI 笔记本",
   },
 
   notices: {

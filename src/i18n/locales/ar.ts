@@ -455,8 +455,8 @@ export const ar: Translations = {
     createCanvasTestDeck: "إنشاء رزمة اختبار canvas",
     fullResync: "فرض إعادة مزامنة كاملة (إعادة تحليل كل الرزم)",
     openReview: "فتح نافذة المراجعة",
-    openAiGenerator: "إنشاء بطاقات بالذكاء الاصطناعي",
-    openAiWorkbench: "افتح ورشة الذكاء الاصطناعي",
+    openAiGenerator: "دفتر ذكاء اصطناعي جديد",
+    openAiWorkbench: "افتح دفاتر الذكاء الاصطناعي",
   },
 
   notices: {
@@ -752,7 +752,7 @@ export const ar: Translations = {
     search: "بحث",
     refresh: "تحديث",
     syncing: "جاري المزامنة في الخلفية...",
-    aiGenerate: "إنشاء بطاقات بالذكاء الاصطناعي",
+    aiGenerate: "أنشئ بطاقات بالذكاء الاصطناعي",
     settings: "الإعدادات",
     statistics: "عرض الإحصائيات",
     profiles: "إدارة الملفات الشخصية",

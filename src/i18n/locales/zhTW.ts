@@ -452,8 +452,8 @@ export const zhTW: Translations = {
     createCanvasTestDeck: "建立 Canvas 測試牌組",
     fullResync: "強制完全重新同步 (重新解析每個牌組)",
     openReview: "開啟複習視窗",
-    openAiGenerator: "用 AI 生成卡片",
-    openAiWorkbench: "開啟 AI 工作臺",
+    openAiGenerator: "新增 AI 筆記本",
+    openAiWorkbench: "開啟 AI 筆記本",
   },
 
   notices: {
@@ -743,7 +743,7 @@ export const zhTW: Translations = {
     search: "搜尋",
     refresh: "重新整理",
     syncing: "正在背景同步...",
-    aiGenerate: "用 AI 生成卡片",
+    aiGenerate: "用 AI 產生卡片",
     settings: "設定",
     statistics: "檢視統計資料",
     profiles: "管理設定檔",

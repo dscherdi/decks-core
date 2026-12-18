@@ -167,7 +167,7 @@ export const hi: Translations = {
     openFullWidth: "पूरी चौड़ाई में खोलें",
     phoneLink: "अपने फ़ोन पर पढ़ें",
     openTab: "Decks टैब खोलें",
-    aiTitle: "AI से फ्लैशकार्ड बनाएँ",
+    aiTitle: "AI से कार्ड बनाएँ",
     aiIntro: "नोट्स, PDF और स्लाइड्स को कार्ड में बदलें, फिर हर एक को रखें या हटाएँ। चुनें कि Decks किसी मॉडल तक कैसे पहुँचे।",
     aiProDesc: "कोई कुंजी सेट नहीं करनी। ब्राउज़र में एक बार साइन इन करें।",
     aiOwnKey: "आपकी अपनी API कुंजी",
@@ -456,8 +456,8 @@ export const hi: Translations = {
     createCanvasTestDeck: "Canvas टेस्ट डेक बनाएं",
     fullResync: "पूर्ण रीसिंक बाध्य करें (प्रत्येक डेक को फिर से पार्स करें)",
     openReview: "समीक्षा मोडल खोलें",
-    openAiGenerator: "AI से फ़्लैशकार्ड बनाएँ",
-    openAiWorkbench: "एआई कार्यशाला खोलें",
+    openAiGenerator: "नई AI नोटबुक",
+    openAiWorkbench: "AI नोटबुक खोलें",
   },
 
   notices: {
@@ -762,7 +762,7 @@ export const hi: Translations = {
     search: "खोजें",
     refresh: "रिफ़्रेश करें",
     syncing: "बैकग्राउंड में सिंक हो रहा है…",
-    aiGenerate: "AI से फ़्लैशकार्ड बनाएँ",
+    aiGenerate: "AI से कार्ड बनाएँ",
     settings: "सेटिंग्स",
     statistics: "आँकड़े देखें",
     profiles: "प्रोफ़ाइल प्रबंधित करें",

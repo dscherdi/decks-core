@@ -167,7 +167,7 @@ export const ru: Translations = {
     openFullWidth: "Открыть на всю ширину",
     phoneLink: "Учитесь на телефоне",
     openTab: "Открыть вкладку Decks",
-    aiTitle: "Создавайте карточки с ИИ",
+    aiTitle: "Создать карточки с ИИ",
     aiIntro: "Превращайте заметки, PDF и слайды в карточки, а затем оставляйте или отбрасывайте каждую. Выберите, как Decks обращается к модели.",
     aiProDesc: "Ключ не нужен. Достаточно один раз войти в браузере.",
     aiOwnKey: "Свой ключ API",
@@ -454,8 +454,8 @@ export const ru: Translations = {
     fullResync:
       "Принудительная полная синхронизация (повторный анализ всех колод)",
     openReview: "Открыть окно повторения",
-    openAiGenerator: "Создать карточки с ИИ",
-    openAiWorkbench: "Открыть ИИ-мастерскую",
+    openAiGenerator: "Новый блокнот ИИ",
+    openAiWorkbench: "Открыть блокноты ИИ",
   },
 
   notices: {

@@ -167,7 +167,7 @@ export const ja: Translations = {
     openFullWidth: "全幅で開く",
     phoneLink: "スマートフォンで学習",
     openTab: "Decks タブを開く",
-    aiTitle: "AI でフラッシュカードを生成",
+    aiTitle: "AI でカードを作成",
     aiIntro: "ノート、PDF、スライドからカードを作り、1 枚ずつ残すか破棄するかを選べます。Decks がモデルにつなぐ方法を選んでください。",
     aiProDesc: "キーの設定は不要です。ブラウザで一度サインインするだけです。",
     aiOwnKey: "自分の API キー",
@@ -454,8 +454,8 @@ export const ja: Translations = {
     createCanvasTestDeck: "Canvas テストデッキを作成",
     fullResync: "完全な再同期を強制（全デッキを再解析）",
     openReview: "復習ウィンドウを開く",
-    openAiGenerator: "AIでフラッシュカードを生成",
-    openAiWorkbench: "AI ワークベンチを開く",
+    openAiGenerator: "新しい AI ノートブック",
+    openAiWorkbench: "AI ノートブックを開く",
   },
 
   notices: {
@@ -757,7 +757,7 @@ export const ja: Translations = {
     search: "検索",
     refresh: "更新",
     syncing: "バックグラウンドで同期中…",
-    aiGenerate: "AIでフラッシュカードを生成",
+    aiGenerate: "AI でカードを作成",
     settings: "設定",
     statistics: "統計を表示",
     profiles: "プロファイルを管理",

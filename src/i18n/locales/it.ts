@@ -167,7 +167,7 @@ export const it: Translations = {
     openFullWidth: "Apri a larghezza piena",
     phoneLink: "Studia sul telefono",
     openTab: "Apri la scheda Decks",
-    aiTitle: "Genera schede con l'IA",
+    aiTitle: "Crea carte con l’IA",
     aiIntro: "Trasforma appunti, PDF e diapositive in schede, poi tieni o scarta ciascuna. Scegli come Decks raggiunge un modello.",
     aiProDesc: "Nessuna chiave da configurare. Accedi una volta nel browser.",
     aiOwnKey: "La tua chiave API",
@@ -454,8 +454,8 @@ export const it: Translations = {
     createCanvasTestDeck: "Crea mazzo di prova canvas",
     fullResync: "Forza risincronizzazione completa (rianalizza ogni mazzo)",
     openReview: "Apri finestra di ripasso",
-    openAiGenerator: "Genera flashcard con l'IA",
-    openAiWorkbench: "Apri il banco di lavoro IA",
+    openAiGenerator: "Nuovo quaderno IA",
+    openAiWorkbench: "Apri i quaderni IA",
   },
 
   notices: {
@@ -759,7 +759,7 @@ export const it: Translations = {
     search: "Cerca",
     refresh: "Aggiorna",
     syncing: "Sincronizzazione in background…",
-    aiGenerate: "Genera flashcard con l'IA",
+    aiGenerate: "Crea carte con l’IA",
     settings: "Impostazioni",
     statistics: "Mostra statistiche",
     profiles: "Gestisci profili",

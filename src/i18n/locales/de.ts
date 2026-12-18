@@ -167,7 +167,7 @@ export const de: Translations = {
     openFullWidth: "In voller Breite öffnen",
     phoneLink: "Auf dem Handy lernen",
     openTab: "Decks-Tab öffnen",
-    aiTitle: "Karteikarten mit KI erstellen",
+    aiTitle: "Karten mit KI erstellen",
     aiIntro: "Mach aus Notizen, PDFs und Folien Karten und behalte oder verwirf jede einzeln. Wähle, wie Decks ein Modell erreicht.",
     aiProDesc: "Kein Schlüssel nötig. Melde dich einmal im Browser an.",
     aiOwnKey: "Eigener API-Schlüssel",
@@ -454,8 +454,8 @@ export const de: Translations = {
     fullResync:
       "Vollständige Neusynchronisierung erzwingen (jeden Stapel neu parsen)",
     openReview: "Wiederholungsfenster öffnen",
-    openAiGenerator: "Karteikarten mit KI generieren",
-    openAiWorkbench: "KI-Werkbank öffnen",
+    openAiGenerator: "Neues KI-Notizbuch",
+    openAiWorkbench: "KI-Notizbücher öffnen",
   },
 
   notices: {
@@ -770,7 +770,7 @@ export const de: Translations = {
     search: "Suchen",
     refresh: "Aktualisieren",
     syncing: "Synchronisierung im Hintergrund…",
-    aiGenerate: "Karteikarten mit KI generieren",
+    aiGenerate: "Karten mit KI erstellen",
     settings: "Einstellungen",
     statistics: "Statistik anzeigen",
     profiles: "Profile verwalten",

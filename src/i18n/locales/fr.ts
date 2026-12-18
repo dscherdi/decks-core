@@ -167,7 +167,7 @@ export const fr: Translations = {
     openFullWidth: "Ouvrir en pleine largeur",
     phoneLink: "Réviser sur votre téléphone",
     openTab: "Ouvrir l’onglet Decks",
-    aiTitle: "Générer des cartes avec l'IA",
+    aiTitle: "Créer des cartes avec l’IA",
     aiIntro: "Transformez notes, PDF et diapositives en cartes, puis gardez ou écartez chacune. Choisissez comment Decks accède à un modèle.",
     aiProDesc: "Aucune clé à configurer. Connectez-vous une fois dans votre navigateur.",
     aiOwnKey: "Votre propre clé API",
@@ -453,8 +453,8 @@ export const fr: Translations = {
     fullResync:
       "Forcer une resynchronisation complète (réanalyser chaque paquet)",
     openReview: "Ouvrir la fenêtre de révision",
-    openAiGenerator: "Générer des cartes avec l'IA",
-    openAiWorkbench: "Ouvrir l'atelier IA",
+    openAiGenerator: "Nouveau carnet IA",
+    openAiWorkbench: "Ouvrir les carnets IA",
   },
 
   notices: {
@@ -762,7 +762,7 @@ export const fr: Translations = {
     search: "Rechercher",
     refresh: "Actualiser",
     syncing: "Synchronisation en arrière-plan…",
-    aiGenerate: "Générer des cartes avec l'IA",
+    aiGenerate: "Créer des cartes avec l’IA",
     settings: "Paramètres",
     statistics: "Voir les statistiques",
     profiles: "Gérer les profils",

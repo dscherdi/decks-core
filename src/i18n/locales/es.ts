@@ -167,7 +167,7 @@ export const es: Translations = {
     openFullWidth: "Abrir a todo el ancho",
     phoneLink: "Estudia en tu móvil",
     openTab: "Abrir la pestaña Decks",
-    aiTitle: "Genera tarjetas con IA",
+    aiTitle: "Crear tarjetas con IA",
     aiIntro: "Convierte notas, PDF y diapositivas en tarjetas y luego conserva o descarta cada una. Elige cómo llega Decks a un modelo.",
     aiProDesc: "Sin clave que configurar. Inicia sesión una vez en tu navegador.",
     aiOwnKey: "Tu propia clave API",
@@ -455,8 +455,8 @@ export const es: Translations = {
     fullResync:
       "Forzar resincronización completa (volver a analizar todos los mazos)",
     openReview: "Abrir ventana de repaso",
-    openAiGenerator: "Generar tarjetas con IA",
-    openAiWorkbench: "Abrir el taller de IA",
+    openAiGenerator: "Nuevo cuaderno de IA",
+    openAiWorkbench: "Abrir los cuadernos de IA",
   },
 
   notices: {
@@ -764,7 +764,7 @@ export const es: Translations = {
     search: "Buscar",
     refresh: "Actualizar",
     syncing: "Sincronizando en segundo plano…",
-    aiGenerate: "Generar tarjetas con IA",
+    aiGenerate: "Crear tarjetas con IA",
     settings: "Ajustes",
     statistics: "Ver estadísticas",
     profiles: "Gestionar perfiles",

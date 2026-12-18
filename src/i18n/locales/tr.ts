@@ -167,7 +167,7 @@ export const tr: Translations = {
     openFullWidth: "Tam genişlikte aç",
     phoneLink: "Telefonunda çalış",
     openTab: "Decks sekmesini aç",
-    aiTitle: "Yapay zekâyla kart oluşturun",
+    aiTitle: "Yapay zekâyla kart oluştur",
     aiIntro: "Notları, PDF'leri ve slaytları karta dönüştürün, sonra her birini tutun ya da atın. Decks'in bir modele nasıl ulaşacağını seçin.",
     aiProDesc: "Kurulacak anahtar yok. Tarayıcınızda bir kez oturum açın.",
     aiOwnKey: "Kendi API anahtarınız",
@@ -456,8 +456,8 @@ export const tr: Translations = {
     createCanvasTestDeck: "Canvas test destesi oluştur",
     fullResync: "Tam eşitlemeye zorla (her desteyi yeniden ayrıştır)",
     openReview: "Tekrar penceresini aç",
-    openAiGenerator: "Yapay zekâ ile kart oluştur",
-    openAiWorkbench: "Yapay zekâ tezgâhını aç",
+    openAiGenerator: "Yeni yapay zekâ not defteri",
+    openAiWorkbench: "Yapay zekâ not defterlerini aç",
   },
 
   notices: {
@@ -761,7 +761,7 @@ export const tr: Translations = {
     search: "Ara",
     refresh: "Yenile",
     syncing: "Arka planda eşitleniyor…",
-    aiGenerate: "Yapay zekâ ile kart oluştur",
+    aiGenerate: "Yapay zekâyla kart oluştur",
     settings: "Ayarlar",
     statistics: "İstatistikleri görüntüle",
     profiles: "Profilleri yönet",
