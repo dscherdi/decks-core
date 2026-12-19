@@ -2456,6 +2456,8 @@ export const ja: Translations = {
         front: "表",
         back: "裏",
         openPage: "ページを開く",
+        openPageAt: "{page} ページを開く",
+        openPageIn: "{page} ページを開く場所",
         fixWithAi: "AI で修正",
         fixPlaceholder: "どう変えるかを入力",
         fixShorter: "短く",

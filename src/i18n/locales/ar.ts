@@ -2448,6 +2448,8 @@ export const ar: Translations = {
         front: "الوجه الأمامي",
         back: "الوجه الخلفي",
         openPage: "افتح الصفحة",
+        openPageAt: "افتح الصفحة {page}",
+        openPageIn: "افتح الصفحة {page} في",
         fixWithAi: "أصلحها بالذكاء الاصطناعي",
         fixPlaceholder: "قل كيف يجب أن تتغيّر",
         fixShorter: "أقصر",

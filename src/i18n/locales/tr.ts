@@ -2484,6 +2484,8 @@ export const tr: Translations = {
         front: "Ön yüz",
         back: "Arka yüz",
         openPage: "Sayfayı aç",
+        openPageAt: "{page}. sayfayı aç",
+        openPageIn: "{page}. sayfayı şurada aç",
         fixWithAi: "Yapay zekâyla düzelt",
         fixPlaceholder: "Nasıl değişmesi gerektiğini yaz",
         fixShorter: "Kısalt",

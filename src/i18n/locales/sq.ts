@@ -2495,6 +2495,8 @@ export const sq: Translations = {
         front: "Para",
         back: "Mbrapa",
         openPage: "Hap faqen",
+        openPageAt: "Hap faqen {page}",
+        openPageIn: "Hap faqen {page} te",
         fixWithAi: "Ndreqe me IA",
         fixPlaceholder: "Thuaj si duhet të ndryshojë",
         fixShorter: "Më e shkurtër",

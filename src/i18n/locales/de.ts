@@ -2502,6 +2502,8 @@ export const de: Translations = {
         front: "Vorderseite",
         back: "Rückseite",
         openPage: "Seite öffnen",
+        openPageAt: "Seite {page} öffnen",
+        openPageIn: "Seite {page} öffnen in",
         fixWithAi: "Mit KI verbessern",
         fixPlaceholder: "Sag, was sich ändern soll",
         fixShorter: "Kürzer",

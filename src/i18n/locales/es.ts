@@ -2494,6 +2494,8 @@ export const es: Translations = {
         front: "Anverso",
         back: "Reverso",
         openPage: "Abrir la página",
+        openPageAt: "Abrir la página {page}",
+        openPageIn: "Abrir la página {page} en",
         fixWithAi: "Corregir con IA",
         fixPlaceholder: "Di cómo debería cambiar",
         fixShorter: "Más corta",

@@ -2401,6 +2401,8 @@ export const pt: Translations = {
         front: "Frente",
         back: "Verso",
         openPage: "Abrir a página",
+        openPageAt: "Abrir a página {page}",
+        openPageIn: "Abrir a página {page} em",
         fixWithAi: "Corrigir com IA",
         fixPlaceholder: "Diga como deve mudar",
         fixShorter: "Mais curto",

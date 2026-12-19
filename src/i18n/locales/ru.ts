@@ -2469,6 +2469,8 @@ export const ru: Translations = {
         front: "Лицевая сторона",
         back: "Обратная сторона",
         openPage: "Открыть страницу",
+        openPageAt: "Открыть страницу {page}",
+        openPageIn: "Открыть страницу {page} в",
         fixWithAi: "Исправить с ИИ",
         fixPlaceholder: "Скажите, что изменить",
         fixShorter: "Короче",

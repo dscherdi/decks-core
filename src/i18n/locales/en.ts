@@ -2401,6 +2401,8 @@ export const en = {
         front: "Front",
         back: "Back",
         openPage: "Open the page",
+        openPageAt: "Open page {page}",
+        openPageIn: "Open page {page} in",
         fixWithAi: "Fix with AI",
         fixPlaceholder: "Say how it should change",
         fixShorter: "Shorter",

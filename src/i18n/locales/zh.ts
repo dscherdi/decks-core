@@ -2413,6 +2413,8 @@ export const zh: Translations = {
         front: "正面",
         back: "背面",
         openPage: "打开页面",
+        openPageAt: "打开第 {page} 页",
+        openPageIn: "在以下来源中打开第 {page} 页",
         fixWithAi: "用 AI 修正",
         fixPlaceholder: "说明要怎么改",
         fixShorter: "更简短",

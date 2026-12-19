@@ -2490,6 +2490,8 @@ export const fr: Translations = {
         front: "Recto",
         back: "Verso",
         openPage: "Ouvrir la page",
+        openPageAt: "Ouvrir la page {page}",
+        openPageIn: "Ouvrir la page {page} dans",
         fixWithAi: "Corriger avec l’IA",
         fixPlaceholder: "Dis comment la modifier",
         fixShorter: "Plus court",

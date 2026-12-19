@@ -2483,6 +2483,8 @@ export const hi: Translations = {
         front: "सामने",
         back: "पीछे",
         openPage: "पृष्ठ खोलें",
+        openPageAt: "पृष्ठ {page} खोलें",
+        openPageIn: "पृष्ठ {page} यहाँ खोलें",
         fixWithAi: "AI से ठीक करें",
         fixPlaceholder: "बताएँ कि इसे कैसे बदलना है",
         fixShorter: "छोटा करें",

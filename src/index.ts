@@ -500,6 +500,8 @@ export {
   readingTerms,
 } from "./services/ai/chat-reading";
 export type { ChatRead, ChatReading, ReadingUnit } from "./services/ai/chat-reading";
+export { splitPageCitations } from "./services/ai/page-citations";
+export type { CitationPart } from "./services/ai/page-citations";
 export {
   VECTORS_SUFFIX,
   decodeVector,

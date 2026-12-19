@@ -227,6 +227,12 @@ describe("answers that explain", () => {
     expect(turnAnswerText({ text: "A." })).toBe("A.");
   });
 
+  it("ask for maths as LaTeX, with or without answer options", () => {
+    for (const answers of [undefined, DEFAULT_CHAT_ANSWERS]) {
+      expect(buildChatMessages({ question: "q", source: "[p. 1] x", answers }).system).toContain("as LaTeX: $…$ inline");
+    }
+  });
+
   it("ask for the outside part only when it is allowed, and a question back only from the tutor", () => {
     const strict = buildChatMessages({ question: "q", source: "[p. 1] x" });
     expect(strict.system).not.toContain("BEYOND");

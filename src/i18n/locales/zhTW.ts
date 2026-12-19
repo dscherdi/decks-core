@@ -2432,6 +2432,8 @@ export const zhTW: Translations = {
         front: "正面",
         back: "背面",
         openPage: "開啟頁面",
+        openPageAt: "開啟第 {page} 頁",
+        openPageIn: "在以下來源中開啟第 {page} 頁",
         fixWithAi: "用 AI 修正",
         fixPlaceholder: "說明要怎麼改",
         fixShorter: "更簡短",
