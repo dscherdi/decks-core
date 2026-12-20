@@ -799,6 +799,9 @@ export interface AiNotebookAnswers {
 
 export type AiNotebookAmount = "fewer" | "standard" | "more";
 
+/** Questions that stand alone, or short cases each shared by a few questions. */
+export type AiQuestionStyle = "single" | "scenario";
+
 export interface AiQuestionSection {
   id: string;
   title: string;
@@ -811,7 +814,7 @@ export interface AiQuestionSection {
  *  from it when it runs and never stored; the turn's `text` is its label. */
 export type AiTurnAction =
   | { id: "flashcards"; amount: AiNotebookAmount; sources: string[]; focus?: string; scope?: string }
-  | { id: "questions"; sourceKey: string | null; sections: AiQuestionSection[]; typeIn?: boolean }
+  | { id: "questions"; sourceKey: string | null; sections: AiQuestionSection[]; typeIn?: boolean; style?: AiQuestionStyle }
   | {
       id: "fill_gaps";
       sourceKey: string | null;

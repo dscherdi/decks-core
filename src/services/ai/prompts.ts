@@ -62,11 +62,13 @@ export const MCQ_FORMAT = [
   "Write multiple-choice questions, not ordinary flashcards.",
   'Put the question stem in "FRONT:".',
   'Put the options in "BACK:", one per line, as a markdown task list: "- [ ] wrong option" and "- [x] the correct one".',
-  "Mark exactly one option correct unless the question genuinely has several, in which case mark each of them.",
-  "Give four options where the material allows it, and never fewer than two.",
   'Put the reason the answer is right in "NOTES:".',
-  "",
+].join("\n");
+
+/** What makes options fair, for single questions and scenarios alike. */
+export const MCQ_OPTION_RULES = [
   "Rules for the options:",
+  "- Mark exactly one option correct unless the question genuinely has several. Give four options where the material allows it, and never fewer than two.",
   "- Every option must be a plausible answer to the stem. An option nobody would pick teaches nothing.",
   "- Keep the options close in length. A conspicuously longer option gives the answer away.",
   '- Do not write "all of the above", "none of the above", or an option that refers to the other options.',
@@ -74,6 +76,25 @@ export const MCQ_FORMAT = [
   "- Use only top-level list items. No nested lists, no plain bullets mixed in with the task items.",
   "- Never leave an option empty.",
 ].join("\n");
+
+/** Appended for scenario runs: each card is a short case with a few questions
+ *  under it, the exercise form Decks already parses. */
+export const SCENARIO_FORMAT = [
+  "Write scenarios, not ordinary flashcards: each one a short case with two to four multiple-choice questions about it.",
+  'Put a short title for the scenario in "FRONT:".',
+  'Start "BACK:" with the scenario: a few sentences, numbers or a small table, written new for the exam rather than copied from the source.',
+  'Then give each question as a "### " heading holding the question, its options under it as a markdown task list ("- [ ] wrong option", "- [x] the correct one"), and a line "WHY: <the reason the answer is right>" after the options.',
+  "",
+  "Rules for the scenarios:",
+  "- Every question must need the scenario: someone who skipped it could not answer.",
+  "- Each question must be answerable from the scenario and its own wording, before the options are read.",
+  "- No question may give away, or depend on, the answer to another.",
+  "- Test applying the ideas in the source, not repeating its sentences.",
+].join("\n");
+
+/** Added to a change asked of a scenario, so the rewrite keeps the form the exam reads. */
+export const SCENARIO_KEEP_FORM =
+  'This card is a scenario: keep its form. The case comes first, then each question as a "### " heading with its options as a task list and a "WHY:" line giving the reason.';
 
 /** Minimal concept-extraction prompt for bring-your-own-key providers. */
 export const CONCEPT_RUBRIC = [
@@ -213,6 +234,14 @@ export const DISTRACTOR_RUBRIC = [
   "- negation_stem: the stem asks which option is NOT true.",
   "- all_of_the_above: an option is \"all of the above\", \"none of the above\", or refers to the other options.",
   "- stem_leak: the stem's wording gives the answer away — a grammatical agreement, a repeated word.",
+].join("\n");
+
+/** Added to the critique when the questions share scenarios. */
+export const SCENARIO_RUBRIC = [
+  "Each card is a scenario with several questions under it. Judge the scenario as a whole as well, using these codes:",
+  "",
+  "- case_not_needed: a question can be answered without reading the scenario.",
+  "- cross_cue: one question gives away, or depends on, the answer to another.",
 ].join("\n");
 
 /** Verdict output contract for the critique pass. */

@@ -27,10 +27,10 @@ type Range = [start: number, end: number];
 const FENCE_RE = /^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?^[ \t]*\1[ \t]*$/gm;
 const CODE_SPAN_RE = /(`+)(?!`)[^`\n]*?[^`]\1(?!`)/g;
 
-function blank(text: string, ranges: readonly Range[]): string {
+function blank(text: string, ranges: readonly Range[], fill = " "): string {
   let out = text;
   for (const [start, end] of ranges) {
-    out = out.slice(0, start) + out.slice(start, end).replace(/[^\n]/g, " ") + out.slice(end);
+    out = out.slice(0, start) + out.slice(start, end).replace(/[^\n]/g, fill) + out.slice(end);
   }
   return out;
 }
@@ -178,8 +178,10 @@ function fieldIssues(text: string, field: FormatField, validateMath?: MathValida
   if ((plain.match(/\*\*/g) ?? []).length % 2 === 1) add("unbalanced_bold");
   if ((text.match(/^[ \t]*(`{3,}|~{3,})/gm) ?? []).length % 2 === 1) add("unbalanced_code");
   else if (code.split("\n").some((line) => (line.match(/`/g) ?? []).length % 2 === 1)) add("unbalanced_code");
-  // Highlight marks hug their text; `a == b` in prose is left alone.
-  if ((plain.match(/==(?=\S)(?!=)|(?<=\S)(?<!=)==/g) ?? []).length % 2 === 1) add("unbalanced_highlight");
+  // Highlight marks hug their text; `a == b` in prose is left alone. Math and code
+  // count as text here, so a highlight around `$n - 1$` still pairs up.
+  const solid = blank(text, protectedRanges(text), "x");
+  if ((solid.match(/==(?=\S)(?!=)|(?<=\S)(?<!=)==/g) ?? []).length % 2 === 1) add("unbalanced_highlight");
   if (STRAY_LABEL_RE.test(code)) add("stray_label");
   if (text.includes(CARD_DELIMITER) || text.includes(COVERED_MARKER) || /^\s*={2,}\s*END\s*={2,}\s*$/im.test(code)) {
     add("stray_delimiter");

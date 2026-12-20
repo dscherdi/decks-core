@@ -441,6 +441,7 @@ export {
 } from "./services/ai/chunks";
 export {
   buildGenerationMessages,
+  cardTypeOfForm,
   parseGeneratedCards,
   GenerationStreamParser,
   CARD_DELIMITER,
@@ -448,6 +449,7 @@ export {
 export type {
   GeneratedCard,
   GeneratedCardType,
+  GenerationForm,
   GenerateRequest,
 } from "./services/ai/generation-prompt";
 export {
@@ -478,7 +480,9 @@ export type { DedupResult } from "./services/ai/dedup";
 export {
   DISTRACTOR_CODES,
   RUBRIC_CODES,
+  SCENARIO_CODES,
   isDistractorCode,
+  isScenarioCode,
   buildCritiqueMessages,
   isRubricCode,
   parseVerdicts,
@@ -622,6 +626,9 @@ export {
   mixFromPool,
   mixTotal,
   sectionHasNothingToLearn,
+  scenarioSizes,
+  SCENARIO_MIN_QUESTIONS,
+  SCENARIO_MAX_QUESTIONS,
 } from "./services/ai/exam-blueprint";
 export type {
   BlueprintSection,
@@ -657,11 +664,36 @@ export type {
   SourceConcept,
 } from "./services/ai/concepts";
 export {
+  chapterSpans,
+  countCoverage,
+  coverageLevel,
+  groupCoverage,
+  pageSpans,
+} from "./services/ai/coverage-groups";
+export type {
+  CoverageCount,
+  CoverageGroup,
+  CoverageLevel,
+  CoverageSpan,
+} from "./services/ai/coverage-groups";
+export {
+  allIds,
+  chapterFacts,
+  pickState,
+  subtreeIds,
+  togglePick,
+} from "./services/ai/chapter-pick";
+export type { ChapterFacts, PickState } from "./services/ai/chapter-pick";
+export {
   buildMcqContent,
   buildMcqMarkdown,
   checkGeneratedMcq,
+  checkedQuestionCount,
+  isScenarioCard,
+  scenarioBody,
 } from "./services/ai/mcq";
-export type { McqCheck, McqProblem, StagedMcq } from "./services/ai/mcq";
+export { SCENARIO_KEEP_FORM } from "./services/ai/prompts";
+export type { McqCheck, McqProblem, StagedMcq, StagedScenario } from "./services/ai/mcq";
 export {
   insertAfter,
   isRefinement,
@@ -689,6 +721,7 @@ export {
   actionLabel,
   actionInstruction,
   actionCardType,
+  actionForm,
   OVERVIEW_QUESTION,
   OVERVIEW_QUESTION_NO_CARDS,
   studioSets,

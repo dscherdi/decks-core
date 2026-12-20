@@ -10,6 +10,8 @@ import type {
 import { isChatOrigin, type CardOrigin } from "./fixes";
 import { I18n } from "../../i18n/I18n";
 import { formatPageList } from "./coverage";
+import { scenarioSizes } from "./exam-blueprint";
+import type { GenerationForm } from "./generation-prompt";
 import { supersededIds, type ThreadBlock } from "./thread";
 
 // --- Sources ---------------------------------------------------------------
@@ -132,7 +134,12 @@ export function actionInstruction(action: AiTurnAction, section?: AiQuestionSect
     case "questions": {
       const target = section ?? action.sections[0];
       if (!target) return "";
-      return `Write ${target.count} multiple-choice questions on "${target.title}", pages ${sectionRange(target)}.`;
+      const sizes = action.style === "scenario" ? scenarioSizes(target.count) : [];
+      if (sizes.length === 0) {
+        return `Write ${target.count} multiple-choice questions on "${target.title}", pages ${sectionRange(target)}.`;
+      }
+      const each = sizes.length === 1 ? `${sizes[0]} questions` : `${sizes.slice(0, -1).join(", ")} and ${sizes[sizes.length - 1]} questions`;
+      return `Write ${sizes.length} ${sizes.length === 1 ? "scenario" : "scenarios"} on "${target.title}", pages ${sectionRange(target)}, with ${each}.`;
     }
     case "fill_gaps": {
       const parts: string[] = [];
@@ -168,6 +175,14 @@ export const OVERVIEW_QUESTION_NO_CARDS =
 /** Questions actions make exam questions; every other action makes flashcards. */
 export function actionCardType(action: AiTurnAction | null): "basic" | "mcq" {
   return action?.id === "questions" ? "mcq" : "basic";
+}
+
+/** What a round of this action asks for. A section too small to share a scenario gets single questions. */
+export function actionForm(action: AiTurnAction | null, section?: AiQuestionSection): GenerationForm {
+  if (action?.id !== "questions") return "basic";
+  if (action.style !== "scenario") return "mcq";
+  const target = section ?? action.sections[0];
+  return target && scenarioSizes(target.count).length > 0 ? "scenario" : "mcq";
 }
 
 // --- Sets and chat ---------------------------------------------------------

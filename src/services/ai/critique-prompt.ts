@@ -3,8 +3,9 @@ import {
   CRITIQUE_FORMAT,
   CRITIQUE_RUBRIC,
   DISTRACTOR_RUBRIC,
+  SCENARIO_RUBRIC,
 } from "./prompts";
-import type { GeneratedCard } from "./generation-prompt";
+import type { GeneratedCard, GenerationForm } from "./generation-prompt";
 
 /** Scoring generated cards against a card-authoring rubric. A separate call,
  *  and it never rejects. */
@@ -25,6 +26,9 @@ export const RUBRIC_CODES = [
   "negation_stem",
   "all_of_the_above",
   "stem_leak",
+  // Scenario faults: questions that share a case can fail together.
+  "case_not_needed",
+  "cross_cue",
 ] as const;
 
 /** The codes that only apply to a question, not an ordinary card. */
@@ -39,6 +43,13 @@ export const DISTRACTOR_CODES = [
 
 export function isDistractorCode(code: RubricCode): boolean {
   return (DISTRACTOR_CODES as readonly string[]).includes(code);
+}
+
+/** The codes that only apply to questions sharing a scenario. */
+export const SCENARIO_CODES = ["case_not_needed", "cross_cue"] as const;
+
+export function isScenarioCode(code: RubricCode): boolean {
+  return (SCENARIO_CODES as readonly string[]).includes(code);
 }
 
 export type RubricCode = (typeof RUBRIC_CODES)[number];
@@ -71,8 +82,8 @@ export interface CritiqueCard {
 
 export interface CritiqueRequest {
   cards: CritiqueCard[];
-  /** Judge distractor quality as well as card quality. */
-  cardType?: "basic" | "mcq";
+  /** Questions add distractor quality to card quality; scenarios add how their questions hang together. */
+  cardType?: GenerationForm;
   /** When true, the built messages and raw response are attached for debugging. */
   debug?: boolean;
 }
@@ -96,9 +107,11 @@ export function buildCritiqueMessages(req: CritiqueRequest): {
 } {
   return {
     system:
-      req.cardType === "mcq"
-        ? `${CRITIQUE_RUBRIC}\n\n${DISTRACTOR_RUBRIC}\n\n${CRITIQUE_FORMAT}`
-        : `${CRITIQUE_RUBRIC}\n\n${CRITIQUE_FORMAT}`,
+      req.cardType === "scenario"
+        ? `${CRITIQUE_RUBRIC}\n\n${DISTRACTOR_RUBRIC}\n\n${SCENARIO_RUBRIC}\n\n${CRITIQUE_FORMAT}`
+        : req.cardType === "mcq"
+          ? `${CRITIQUE_RUBRIC}\n\n${DISTRACTOR_RUBRIC}\n\n${CRITIQUE_FORMAT}`
+          : `${CRITIQUE_RUBRIC}\n\n${CRITIQUE_FORMAT}`,
     user: `Review these ${req.cards.length} cards:\n\n${serializeForCritique(req.cards)}`,
   };
 }
@@ -112,7 +125,7 @@ const CLOZE_SPAN = /==((?:(?!==).)+)==/g;
 export function settleVerdicts(
   verdicts: readonly CardVerdict[],
   cards: readonly CritiqueCard[],
-  cardType: "basic" | "mcq" = "mcq",
+  cardType: GenerationForm = "mcq",
 ): CardVerdict[] {
   const blanked = new Set(
     cards
@@ -120,10 +133,11 @@ export function settleVerdicts(
       .map((c) => c.id),
   );
   return verdicts.map((v) => {
-    // A card with no options cannot have an options fault.
+    // A card with no options cannot have an options fault, nor a lone question a scenario fault.
     const dropped = (c: RubricCode): boolean =>
       (c === "enumeration" && blanked.has(v.id)) ||
-      (cardType === "basic" && isDistractorCode(c));
+      (cardType === "basic" && isDistractorCode(c)) ||
+      (cardType !== "scenario" && isScenarioCode(c));
     if (!v.codes.some(dropped)) return v;
     const codes = v.codes.filter((c) => !dropped(c));
     return codes.length > 0

@@ -25,6 +25,8 @@ const ACTION_BY_CODE: Record<RubricCode, FixAction> = {
   negation_stem: "rewrite",
   all_of_the_above: "rewrite",
   stem_leak: "rewrite",
+  case_not_needed: "rewrite",
+  cross_cue: "rewrite",
   // A list becomes one blank per item, so it stays one note and each item is rated alone.
   enumeration: "cloze",
   two_facts: "split",

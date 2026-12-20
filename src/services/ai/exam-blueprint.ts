@@ -77,6 +77,23 @@ export function autoWeightByPages(
   return sections.map((s) => ({ ...s, questions: share.get(s.id) ?? 0 }));
 }
 
+/** Fewest and most questions one scenario holds. */
+export const SCENARIO_MIN_QUESTIONS = 2;
+export const SCENARIO_MAX_QUESTIONS = 4;
+
+/**
+ * How a section's questions split into scenarios: about three each, never
+ * fewer than two or more than four. Under two there is no scenario to share.
+ */
+export function scenarioSizes(count: number): number[] {
+  const n = clampSectionQuestions(count);
+  if (n < SCENARIO_MIN_QUESTIONS) return [];
+  const groups = Math.max(1, Math.round(n / 3));
+  const base = Math.floor(n / groups);
+  const extra = n % groups;
+  return Array.from({ length: groups }, (_, i) => base + (i < extra ? 1 : 0));
+}
+
 /**
  * A section the ledger read and found nothing examinable in. Without the
  * ledger this is indistinguishable from a section nobody has read.

@@ -47,6 +47,9 @@ describe("checking a card's formatting", () => {
     expect(kinds("```\ncode with no end")).toContain("unbalanced_code");
     expect(kinds("Call `run( now")).toContain("unbalanced_code");
     expect(kinds("A ==highlight that never ends")).toContain("unbalanced_highlight");
+    expect(kinds("It divides by ==$n - 1$==.")).not.toContain("unbalanced_highlight");
+    expect(kinds("Use ==`git add`== first")).not.toContain("unbalanced_highlight");
+    expect(kinds("It divides by ==$n - 1$.")).toContain("unbalanced_highlight");
   });
 
   it("flags the reply format leaking into a field", () => {

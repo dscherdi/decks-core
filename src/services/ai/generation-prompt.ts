@@ -4,6 +4,8 @@ import { isDelimiterLine, labelReader, mayBecomeMarker } from "./reply-labels";
 import {
   CARD_DELIMITER,
   MCQ_FORMAT,
+  MCQ_OPTION_RULES,
+  SCENARIO_FORMAT,
   COVERED_MARKER,
   CONTINUE_TRIGGER,
   REFINE_TRIGGER,
@@ -45,11 +47,26 @@ export interface GenerateRequest {
   /** Optional routing-category hint forwarded to the backend (Decks Pro). */
   category?: string;
   /** What to generate. Omitted or "basic" produces ordinary flashcards. */
-  cardType?: GeneratedCardType;
+  cardType?: GenerationForm;
 }
 
-/** What a generation run is asked to produce. */
+/** What a generated card is: an ordinary flashcard or an exam question. */
 export type GeneratedCardType = "basic" | "mcq";
+
+/** What a run asks for. A scenario's card is a question card holding several questions. */
+export type GenerationForm = GeneratedCardType | "scenario";
+
+/** The kind of card a run of this form makes. */
+export function cardTypeOfForm(form: GenerationForm | undefined): GeneratedCardType {
+  return form === "mcq" || form === "scenario" ? "mcq" : "basic";
+}
+
+/** The system prompt for a bring-your-own-key run of this form. */
+function systemFor(form: GenerationForm | undefined): string {
+  if (form === "mcq") return `${DECKS_OVERVIEW}\n\n${MCQ_FORMAT}\n\n${MCQ_OPTION_RULES}\n\n${GENERATION_FORMAT}\n\n${DEDUP_RULE}`;
+  if (form === "scenario") return `${DECKS_OVERVIEW}\n\n${SCENARIO_FORMAT}\n\n${MCQ_OPTION_RULES}\n\n${GENERATION_FORMAT}\n\n${DEDUP_RULE}`;
+  return `${DECKS_OVERVIEW}\n\n${GENERATION_FORMAT}\n\n${DEDUP_RULE}`;
+}
 
 /** How many prior cards a round names as covered; older ones still count for deduplication. */
 export const PRIOR_CARD_LIMIT = 60;
@@ -95,10 +112,7 @@ export function buildGenerationMessages(req: GenerateRequest): {
   priorAssistant?: string;
   followupUser?: string;
 } {
-  const system =
-    req.cardType === "mcq"
-      ? `${DECKS_OVERVIEW}\n\n${MCQ_FORMAT}\n\n${GENERATION_FORMAT}\n\n${DEDUP_RULE}`
-      : `${DECKS_OVERVIEW}\n\n${GENERATION_FORMAT}\n\n${DEDUP_RULE}`;
+  const system = systemFor(req.cardType);
   const source = req.sourceContext?.trim();
   const instruction = req.prompt.trim();
   if (req.refining?.length) {
