@@ -140,6 +140,8 @@ describe("scenario plans", () => {
     expect(buildGenerationMessages({ prompt: "x", cardType: "mcq" }).system).not.toContain("scenario");
     const critique = buildCritiqueMessages({ cards: [], cardType: "scenario" }).system;
     expect(critique).toContain("case_not_needed");
+    expect(critique).toContain("apply to each question");
+    expect(buildGenerationMessages({ prompt: "x", cardType: "scenario" }).system).toContain("applies to each question");
     expect(critique).toContain("length_cue");
   });
 

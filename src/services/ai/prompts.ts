@@ -81,6 +81,7 @@ export const MCQ_OPTION_RULES = [
  *  under it, the exercise form Decks already parses. */
 export const SCENARIO_FORMAT = [
   "Write scenarios, not ordinary flashcards: each one a short case with two to four multiple-choice questions about it.",
+  "The single-fact rule applies to each question, not to the scenario: a scenario holds several questions by design.",
   'Put a short title for the scenario in "FRONT:".',
   'Start "BACK:" with the scenario: a few sentences, numbers or a small table, written new for the exam rather than copied from the source.',
   'Then give each question as a "### " heading holding the question, its options under it as a markdown task list ("- [ ] wrong option", "- [x] the correct one"), and a line "WHY: <the reason the answer is right>" after the options.',
@@ -242,6 +243,8 @@ export const SCENARIO_RUBRIC = [
   "",
   "- case_not_needed: a question can be answered without reading the scenario.",
   "- cross_cue: one question gives away, or depends on, the answer to another.",
+  "",
+  "The card codes apply to each question, not to the scenario holding several of them.",
 ].join("\n");
 
 /** Verdict output contract for the critique pass. */
