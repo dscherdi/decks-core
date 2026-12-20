@@ -65,6 +65,13 @@ export class SessionLog {
   }
 }
 
+/** Cards whose latest rating in the session is Again: they come back before the session ends. */
+export function latestAgainIds(answers: readonly Pick<SessionAnswer, "card" | "rating">[]): string[] {
+  const last = new Map<string, SessionAnswer["rating"]>();
+  for (const answer of answers) last.set(answer.card.id, answer.rating);
+  return [...last].filter(([, rating]) => rating === "again").map(([id]) => id);
+}
+
 export function buildSessionReport(
   answers: readonly SessionAnswer[],
   kind: SessionReportKind,

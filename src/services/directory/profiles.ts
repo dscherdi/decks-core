@@ -171,6 +171,7 @@ export function packageProfileColumns(profile: DirectoryPackageProfile): Record<
     cloze_show_context: s.clozeShowContext,
     cloze_group_by_line: 0,
     inline_cards: s.inlineCards ? 1 : 0,
+    group_daily_limits: 0,
     exam_enabled: profile.exam ? 1 : 0,
     exam_settings: profile.exam ? JSON.stringify(profile.exam) : "{}",
     tts_voice: null,
@@ -194,6 +195,7 @@ export const LEARNER_PROFILE_COLUMNS = [
   "fsrs_profile",
   "cloze_show_context",
   "cloze_group_by_line",
+  "group_daily_limits",
   "tts_voice",
   "tts_rate",
   "tts_lang",
@@ -211,6 +213,7 @@ function validLearnerValue(column: LearnerProfileColumn, value: SqlJsValue): boo
     case "has_new_cards_limit_enabled":
     case "has_review_cards_limit_enabled":
     case "cloze_group_by_line":
+    case "group_daily_limits":
       return value === 0 || value === 1;
     case "new_cards_per_day":
     case "review_cards_per_day":
@@ -267,6 +270,7 @@ export function learnerColumnsFromUpdates(updates: Partial<Omit<DeckProfile, "id
     ["fsrs_profile", updates.fsrs?.profile],
     ["cloze_show_context", updates.clozeShowContext],
     ["cloze_group_by_line", bool(updates.clozeGroupByLine)],
+    ["group_daily_limits", bool(updates.groupDailyLimits)],
     ["tts_voice", "ttsVoice" in updates ? updates.ttsVoice || null : undefined],
     ["tts_rate", "ttsRate" in updates ? (updates.ttsRate ?? null) : undefined],
     ["tts_lang", "ttsLang" in updates ? updates.ttsLang || null : undefined],

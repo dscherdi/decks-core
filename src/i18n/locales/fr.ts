@@ -918,6 +918,10 @@ export const fr: Translations = {
     sessionComplete: "Session terminée",
     timeRemaining: "Temps restant :",
     sessionCount: "{done} sur {total}",
+    againCount: "{count} à revoir",
+    cramLearned: "{count} apprises",
+    cramLearning: "{count} en cours",
+    cramToSee: "{count} à voir",
     timeLeft: "il reste {time}",
     report: {
       timeUp: "Temps écoulé",
@@ -1251,6 +1255,11 @@ export const fr: Translations = {
       "Activer la limite quotidienne pour les cartes de révision",
     reviewCardsPerDayLabel: "Cartes de révision par jour",
     reviewCardsPerDayDesc: "Nombre max de cartes de révision par jour (1-9999)",
+    groupLimits: "Les limites valent pour",
+    groupLimitsDesc: "Quand vous étudiez une étiquette, un paquet Decks ou tous les paquets qui utilisent ce profil.",
+    groupLimitsEach: "Chaque paquet",
+    groupLimitsGroup: "Tout le groupe",
+    groupLimitsNote: "Un paquet étudié seul garde sa propre limite. Ses cartes comptent quand même dans la journée du groupe.",
     againIntervalNew: "Intervalle Encore",
     againIntervalNewDesc:
       "Intervalle quand tu appuies Encore sur une nouvelle carte (ex. 1m)",

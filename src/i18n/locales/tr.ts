@@ -913,6 +913,10 @@ export const tr: Translations = {
     sessionComplete: "Oturum tamamlandı",
     timeRemaining: "Kalan süre:",
     sessionCount: "{done} / {total}",
+    againCount: "{count} yeniden",
+    cramLearned: "{count} öğrenildi",
+    cramLearning: "{count} öğreniliyor",
+    cramToSee: "{count} görülecek",
     timeLeft: "{time} kaldı",
     report: {
       timeUp: "Süre doldu",
@@ -1239,6 +1243,11 @@ export const tr: Translations = {
     limitReviewCardsDesc: "Tekrar kartları için günlük sınırı etkinleştir",
     reviewCardsPerDayLabel: "Günlük tekrar kartları",
     reviewCardsPerDayDesc: "Günlük maksimum tekrar kartı (1-9999)",
+    groupLimits: "Sınırlar şunun için geçerli",
+    groupLimitsDesc: "Bir etiketi, bir paketi veya bu profili kullanan tüm desteleri çalıştığınızda.",
+    groupLimitsEach: "Her deste",
+    groupLimitsGroup: "Tüm grup",
+    groupLimitsNote: "Tek başına çalışılan bir deste kendi sınırını korur. Kartları yine de grubun gününe sayılır.",
     againIntervalNew: "Yeniden aralığı",
     againIntervalNewDesc:
       "Yeni bir kartta Yeniden'e basıldığındaki aralık (örn. 1m)",

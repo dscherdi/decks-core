@@ -115,6 +115,8 @@ export interface DeckProfile {
   clozeGroupByLine?: boolean;
   // `Question::Answer` lines become cards; the delimiters are global parsing settings.
   inlineCardsEnabled?: boolean;
+  // In a tag, package or whole-vault review, the decks on this profile share one daily allowance.
+  groupDailyLimits?: boolean;
 
   // Exam decks: examEnabled gates the task-list question rule (and exam entry
   // points); examSettings holds session defaults. Optional so existing profile
@@ -185,6 +187,7 @@ export const DEFAULT_DECK_PROFILE: Omit<DeckProfile, 'id' | 'created' | 'modifie
   clozeShowContext: "hidden",
   clozeGroupByLine: false,
   inlineCardsEnabled: false,
+  groupDailyLimits: false,
   examEnabled: false,
   examSettings: DEFAULT_EXAM_SETTINGS,
   isDefault: true,

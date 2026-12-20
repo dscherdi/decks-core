@@ -89,7 +89,15 @@ export {
 } from "./services/FilterBadgeFormatter";
 export type { BadgeParts, DeckLookup } from "./services/FilterBadgeFormatter";
 export { Scheduler } from "./services/Scheduler";
-export type { SchedulerOptions, SchedulingPreview, SessionProgress, NewSession, ClozeStep } from "./services/Scheduler";
+export type {
+  SchedulerOptions,
+  SchedulingPreview,
+  SessionProgress,
+  NewSession,
+  ClozeStep,
+  SessionOptions,
+  CramBreakdown,
+} from "./services/Scheduler";
 export {
   StatisticsService,
   knowledgePoints,
@@ -134,7 +142,7 @@ export type {
   ExamHealthContext,
   ExamHealthIssue,
 } from "./services/CardHealth";
-export { SessionLog, buildSessionReport, loadSessionReport } from "./services/SessionReport";
+export { SessionLog, buildSessionReport, latestAgainIds, loadSessionReport } from "./services/SessionReport";
 export type { SessionAnswer, SessionReport, SessionReportKind, MissedCard } from "./services/SessionReport";
 export { classifyExamBody, examQuestionCount, exerciseItemQuestionCount } from "./services/ExamClassifier";
 export type {
@@ -158,8 +166,23 @@ export {
 } from "./services/ExamGrading";
 export type { TypeInGradability } from "./services/ExamGrading";
 export { shuffleInPlace, sampleWithoutReplacement } from "./utils/sampling";
-export { applyDeckDailyLimits, limitDeckStatRows, newCardLimit, planNewCards } from "./utils/daily-limits";
-export type { DailyLimitProfile, DayCounts, StudiedToday, NewCardPlan } from "./utils/daily-limits";
+export {
+  applyDeckDailyLimits,
+  buildLimitPools,
+  limitDeckStatRows,
+  limitGroupCounts,
+  newCardLimit,
+  planNewCards,
+} from "./utils/daily-limits";
+export type {
+  DailyLimitProfile,
+  DayCounts,
+  StudiedToday,
+  NewCardPlan,
+  LimitPool,
+  LimitPools,
+  PooledLimitProfile,
+} from "./utils/daily-limits";
 export {
   ExamAttempt,
   buildExamPool,
@@ -216,6 +239,7 @@ export {
   forecastBounds,
   levelTotal,
   loadDeckForecasts,
+  loadDeckLateCounts,
   loadDeckLevels,
   loadDeckOpenCountsAt,
   loadNodeLevels,

@@ -903,6 +903,10 @@ export const ar: Translations = {
     sessionComplete: "اكتملت الجلسة",
     timeRemaining: "الوقت المتبقي:",
     sessionCount: "{done} من {total}",
+    againCount: "{count} مجدداً",
+    cramLearned: "{count} محفوظة",
+    cramLearning: "{count} قيد التعلّم",
+    cramToSee: "{count} متبقية",
     timeLeft: "المتبقي {time}",
     report: {
       timeUp: "انتهى الوقت",
@@ -1225,6 +1229,11 @@ export const ar: Translations = {
     limitReviewCardsDesc: "تفعيل الحد اليومي لبطاقات المراجعة",
     reviewCardsPerDayLabel: "بطاقات المراجعة يومياً",
     reviewCardsPerDayDesc: "الحد الأقصى لبطاقات المراجعة يومياً (1-9999)",
+    groupLimits: "تُحسب الحدود لـ",
+    groupLimitsDesc: "عند دراسة وسم أو حزمة أو كل الرزم التي تستخدم هذا الملف الشخصي.",
+    groupLimitsEach: "كل رزمة",
+    groupLimitsGroup: "المجموعة كلها",
+    groupLimitsNote: "الرزمة التي تُدرس وحدها تحتفظ بحدها الخاص، لكن بطاقاتها تُحسب أيضًا في يوم المجموعة.",
     againIntervalNew: 'فترة "مجدداً"',
     againIntervalNewDesc:
       "الفاصل الزمني عند الضغط على مجدداً لبطاقة جديدة (مثال: 1m)",

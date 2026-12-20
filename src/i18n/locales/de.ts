@@ -926,6 +926,10 @@ export const de: Translations = {
     sessionComplete: "Sitzung abgeschlossen",
     timeRemaining: "Verbleibende Zeit:",
     sessionCount: "{done} von {total}",
+    againCount: "{count} × Nochmal",
+    cramLearned: "{count} gelernt",
+    cramLearning: "{count} in Arbeit",
+    cramToSee: "{count} offen",
     timeLeft: "noch {time}",
     report: {
       timeUp: "Zeit ist um",
@@ -1254,6 +1258,11 @@ export const de: Translations = {
     limitReviewCardsDesc: "Tageslimit für Wiederholungskarten aktivieren",
     reviewCardsPerDayLabel: "Wiederholungskarten pro Tag",
     reviewCardsPerDayDesc: "Maximale Wiederholungskarten pro Tag (1-9999)",
+    groupLimits: "Limits gelten für",
+    groupLimitsDesc: "Wenn du einen Tag, ein Paket oder alle Stapel mit diesem Profil lernst.",
+    groupLimitsEach: "Jeden Stapel",
+    groupLimitsGroup: "Die ganze Gruppe",
+    groupLimitsNote: "Ein einzeln gelernter Stapel behält sein eigenes Limit. Seine Karten zählen trotzdem zum Tag der Gruppe.",
     againIntervalNew: "Nochmal-Intervall",
     againIntervalNewDesc:
       "Intervall bei Nochmal auf einer neuen Karte (z. B. 1m)",

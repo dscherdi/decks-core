@@ -1,4 +1,11 @@
-import { applyDeckDailyLimits, limitDeckStatRows, type DailyLimitProfile } from "../daily-limits";
+import {
+  applyDeckDailyLimits,
+  buildLimitPools,
+  limitDeckStatRows,
+  limitGroupCounts,
+  type DailyLimitProfile,
+  type StudiedToday,
+} from "../daily-limits";
 
 const open: DailyLimitProfile = {
   hasNewCardsLimitEnabled: false,
@@ -42,3 +49,42 @@ describe("daily limits", () => {
     ]);
   });
 });
+
+describe("group allowances", () => {
+  const languages = { ...limited, id: "languages", newCardsPerDay: 20, reviewCardsPerDay: 200 };
+  const shared = { ...languages, groupDailyLimits: true };
+  const rows = ["a", "b", "c", "d"].map((deckId) => ({ deckId, newCount: 30, dueCount: 90 }));
+  const none = new Map<string, StudiedToday>();
+
+  it("gives each deck its own allowance unless the profile counts for the whole group", () => {
+    const own = buildLimitPools(rows.map((row) => ({ deckId: row.deckId, profile: languages })), none);
+    expect(limitGroupCounts(rows, own)).toEqual({ newCount: 80, dueCount: 360 });
+    const pooled = buildLimitPools(rows.map((row) => ({ deckId: row.deckId, profile: shared })), none);
+    expect(limitGroupCounts(rows, pooled)).toEqual({ newCount: 20, dueCount: 200 });
+  });
+
+  it("counts what any deck of the pool studied today", () => {
+    const studied = new Map<string, StudiedToday>([
+      ["a", { newCount: 12, reviewCount: 150 }],
+      ["c", { newCount: 5, reviewCount: 10 }],
+    ]);
+    const limits = buildLimitPools(rows.map((row) => ({ deckId: row.deckId, profile: shared })), studied);
+    expect(limits.pools.get("profile:languages")).toMatchObject({ newLeft: 3, reviewLeft: 40 });
+    expect(limitGroupCounts(rows, limits)).toEqual({ newCount: 3, dueCount: 40 });
+  });
+
+  it("pools per profile, so other profiles and decks without one keep theirs", () => {
+    const limits = buildLimitPools(
+      [
+        { deckId: "a", profile: shared },
+        { deckId: "b", profile: shared },
+        { deckId: "c", profile: { ...limited, id: "other" } },
+        { deckId: "d", profile: null },
+      ],
+      none
+    );
+    expect(limits.pools.size).toBe(3);
+    expect(limitGroupCounts(rows, limits)).toEqual({ newCount: 20 + 20 + 30, dueCount: 180 + 50 + 90 });
+  });
+});
+

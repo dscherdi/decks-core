@@ -920,6 +920,10 @@ export const sq: Translations = {
     sessionComplete: "Sesioni përfundoi",
     timeRemaining: "Koha e mbetur:",
     sessionCount: "{done} nga {total}",
+    againCount: "{count} përsëri",
+    cramLearned: "{count} të mësuara",
+    cramLearning: "{count} në mësim",
+    cramToSee: "{count} për të parë",
     timeLeft: "mbeten {time}",
     report: {
       timeUp: "Koha mbaroi",
@@ -1248,6 +1252,11 @@ export const sq: Translations = {
     reviewCardsPerDayLabel: "Karta për rishikim në ditë",
     reviewCardsPerDayDesc:
       "Numri maksimal i kartave për rishikim në ditë (1-9999)",
+    groupLimits: "Kufijtë vlejnë për",
+    groupLimitsDesc: "Kur studion një etiketë, një paketë ose të gjitha pakot që përdorin këtë profil.",
+    groupLimitsEach: "Çdo pako",
+    groupLimitsGroup: "Gjithë grupin",
+    groupLimitsNote: "Një pako e studiuar më vete mban kufirin e saj. Kartat e saj llogariten gjithsesi në ditën e grupit.",
     againIntervalNew: 'Intervali "Përsëri"',
     againIntervalNewDesc:
       "Intervali kur shtyp Përsëri në një kartë të re (psh. 1m)",

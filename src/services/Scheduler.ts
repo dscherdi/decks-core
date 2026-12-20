@@ -10,6 +10,7 @@ import type {
   DeckOrGroup,
   CramRating,
   CramCard,
+  ReviewOrder,
 } from "../database/types";
 import { isDeckGroup, isCustomDeck, parseNewCardOrder } from "../database/types";
 import { newCardOrderBy } from "../database/note-order";
@@ -37,6 +38,7 @@ import { generateContentHash } from "../utils/hash";
 import type { RateOp } from "./SyncLog.types";
 import type { DecksSettings } from "../settings";
 import { clozeActiveOrders, groupClozeRunByLine } from "../utils/cloze-lines";
+import { buildLimitPools, type LimitPools, type StudiedToday } from "../utils/daily-limits";
 
 export interface SchedulerOptions {
   allowNew?: boolean;
@@ -59,6 +61,32 @@ export interface CramProgress {
   graduated: number;
   goalTotal: number;
   progress: number; // 0-100
+}
+
+/** A cram run's cards: graduated, rated but not graduated, and not rated yet. */
+export interface CramBreakdown {
+  learned: number;
+  learning: number;
+  unseen: number;
+}
+
+/** One session's choices; the profile keeps its own settings. */
+export interface SessionOptions {
+  /** Late cards fell due before today's study day began; today's since then. */
+  cards?: "all" | "late" | "today" | "new";
+  /** New cards this session may bring in, in place of the daily limit and the global cap. */
+  newCards?: number;
+  /** Reviews this session may take, in place of the daily limit and the global cap. */
+  reviews?: number;
+  reviewOrder?: ReviewOrder;
+  /** The session's length in minutes, in place of the setting. */
+  minutes?: number;
+}
+
+/** A group's deck and the profile whose daily limits it follows there. */
+interface GroupMember {
+  deckId: string;
+  profile: DeckProfile;
 }
 
 export interface CramRateResult {
@@ -118,6 +146,8 @@ export class Scheduler {
   private syncLog: ISyncLog | null = null;
   // Per-session deck+profile cache (constant during a session); cleared at session boundaries.
   private deckCache = new Map<string, DeckWithProfile>();
+  /** The current review session's own options, if it was started with any. */
+  private sessionOptions: SessionOptions | null = null;
 
   constructor(
     db: IDatabaseService,
@@ -155,9 +185,13 @@ export class Scheduler {
   async startReviewSession(
     deckId: string,
     now: Date = new Date(),
-    sessionDurationMinutes?: number
+    sessionDurationMinutes?: number,
+    options?: SessionOptions
   ): Promise<NewSession> {
     this.debugLog(`Starting review session for deck: ${deckId}`);
+    this.sessionOptions = options ?? null;
+    // Profiles may have changed since the last session.
+    this.deckCache.clear();
     const deck = await this.db.getDeckWithProfile(deckId);
     if (!deck) {
       this.debugLog(`Error: Deck not found: ${deckId}`);
@@ -169,29 +203,28 @@ export class Scheduler {
     const dailyCounts = await this.db.getDailyReviewCounts(deckId, this.settings.review.nextDayStartsAt);
     // Include cards due within session duration for session goal calculation
     // This ensures cards that become due during the review session count towards the goal
-    const dueCardCount = await this.getDueCardCount(
-      now,
-      deckId,
-      sessionDurationMinutes
-    );
-    const newCardCount = await this.getNewCardCount(deckId);
-    const globalDailyRemaining = await this.globalDailyRemaining();
+    // Exam decks are tested, not reviewed.
+    const exam = deck.profile.examEnabled === true;
+    const dueCardCount =
+      exam || !this.wantsDue() ? 0 : await this.getDueCardCount(now, deckId, sessionDurationMinutes);
+    const newCardCount = exam || !this.wantsNew() ? 0 : await this.getNewCardCount(deckId);
+    const globalDailyRemaining = this.sessionCaps() ? Infinity : await this.globalDailyRemaining();
 
     // Due review cards (applying the per-deck limit if configured).
-    const reviewGoal = deck.profile.hasReviewCardsLimitEnabled
-      ? Math.min(
-          dueCardCount,
-          Math.max(0, deck.profile.reviewCardsPerDay - dailyCounts.reviewCount)
-        )
-      : dueCardCount;
+    const reviewGoal =
+      options?.reviews !== undefined
+        ? Math.min(dueCardCount, options.reviews)
+        : deck.profile.hasReviewCardsLimitEnabled
+          ? Math.min(dueCardCount, Math.max(0, deck.profile.reviewCardsPerDay - dailyCounts.reviewCount))
+          : dueCardCount;
 
     // New cards (applying the per-deck limit if configured).
-    const newGoal = deck.profile.hasNewCardsLimitEnabled
-      ? Math.min(
-          newCardCount,
-          Math.max(0, deck.profile.newCardsPerDay - dailyCounts.newCount)
-        )
-      : newCardCount;
+    const newGoal =
+      options?.newCards !== undefined
+        ? Math.min(newCardCount, options.newCards)
+        : deck.profile.hasNewCardsLimitEnabled
+          ? Math.min(newCardCount, Math.max(0, deck.profile.newCardsPerDay - dailyCounts.newCount))
+          : newCardCount;
 
     // Clamp the combined total by the global daily cap (new + review).
     const goalTotal = Math.min(reviewGoal + newGoal, globalDailyRemaining);
@@ -260,7 +293,8 @@ export class Scheduler {
   async startFreshSession(
     deckId: string,
     now: Date = new Date(),
-    sessionDurationMinutes?: number
+    sessionDurationMinutes?: number,
+    options?: SessionOptions
   ): Promise<NewSession> {
     // End any existing active session first
     const activeSession = await this.db.getActiveReviewSession(deckId);
@@ -269,11 +303,7 @@ export class Scheduler {
     }
 
     // Start a new session
-    const newSession = await this.startReviewSession(
-      deckId,
-      now,
-      sessionDurationMinutes
-    );
+    const newSession = await this.startReviewSession(deckId, now, sessionDurationMinutes, options);
     this.setCurrentSession(newSession.sessionId);
 
     return newSession;
@@ -322,9 +352,7 @@ export class Scheduler {
     if (!sessionId) return null;
     const session = await this.db.getReviewSessionById(sessionId);
     if (!session || session.endedAt) return null;
-    const windowEnd = new Date(
-      new Date(session.startedAt).getTime() + this.settings.review.sessionDuration * 60_000
-    );
+    const windowEnd = new Date(new Date(session.startedAt).getTime() + this.sessionMinutes() * 60_000);
     const rows = await this.db.querySql(
       `SELECT * FROM flashcards
        WHERE id IN (
@@ -359,6 +387,8 @@ export class Scheduler {
     // Load deck + daily counts once, then reuse for quota checks and selection.
     const deck = await this.getCachedDeck(deckId);
     if (!deck) return null;
+    // Exam decks are tested, not reviewed.
+    if (deck.profile.examEnabled) return null;
     const needsCounts =
       deck.profile.hasReviewCardsLimitEnabled ||
       deck.profile.hasNewCardsLimitEnabled;
@@ -370,10 +400,18 @@ export class Scheduler {
       : null;
 
     // Global daily cap (new + review combined) — computed once, gates both.
-    const globalRemaining = await this.globalDailyRemaining();
+    const globalRemaining = this.sessionCaps() ? Infinity : await this.globalDailyRemaining();
+    const reviewQuota =
+      this.sessionOptions?.reviews !== undefined
+        ? (await this.sessionReviewLeft()) > 0
+        : this.hasReviewCardQuota(deck, dailyCounts);
+    const newQuota =
+      this.sessionOptions?.newCards !== undefined
+        ? (await this.sessionNewLeft()) > 0
+        : this.hasNewCardQuota(deck, dailyCounts);
 
     // First check for due cards with quota (per-deck AND the global daily cap)
-    if (this.hasReviewCardQuota(deck, dailyCounts) && globalRemaining > 0) {
+    if (this.wantsDue() && reviewQuota && globalRemaining > 0) {
       this.debugLog(`Checking for due cards for deck: ${deckId}`);
       const dueCard = await this.getNextDueCard(now, deckId, deck);
       if (dueCard) {
@@ -387,7 +425,7 @@ export class Scheduler {
     }
 
     // If no due cards and new cards allowed, get next new card (also under cap)
-    if (allowNew && this.hasNewCardQuota(deck, dailyCounts) && globalRemaining > 0) {
+    if (allowNew && this.wantsNew() && newQuota && globalRemaining > 0) {
       this.debugLog(`Checking for new cards for deck: ${deckId}`);
       const newCard = await this.getNextNewCard(deck);
       if (newCard) {
@@ -866,21 +904,15 @@ export class Scheduler {
     const deck = preloadedDeck ?? (await this.getCachedDeck(deckId));
     if (!deck) return null;
 
-    let query = `
+    const filter = this.dueFilter(now);
+    const order = this.dueOrder(now, deck.profile.reviewOrder);
+    const query = `
       SELECT * FROM flashcards
       WHERE deck_id = ? AND due_date <= ? AND state = 'review'
         AND suspended_at IS NULL
-        AND (buried_until IS NULL OR buried_until <= ?)
+        AND (buried_until IS NULL OR buried_until <= ?)${filter.sql}${order.sql}
     `;
-    const params = [deckId, now.toISOString(), now.toISOString()];
-
-    // Apply review order from deck configuration
-    if (deck.profile.reviewOrder === "random") {
-      query += " ORDER BY RANDOM() LIMIT 1";
-    } else {
-      // Default: due-date order (oldest due first)
-      query += " ORDER BY due_date ASC, last_reviewed ASC LIMIT 1";
-    }
+    const params = [deckId, now.toISOString(), now.toISOString(), ...filter.params, ...order.params];
 
     const results = await this.db.querySql(query, params);
     const flashcards = results.map((row) => this.rowToFlashcard(row));
@@ -902,6 +934,69 @@ export class Scheduler {
     const results = await this.db.querySql(query, params);
     const flashcards = results.map((row) => this.rowToFlashcard(row));
     return flashcards.length > 0 ? flashcards[0] : null;
+  }
+
+  /** The options the current review session started with. */
+  getSessionOptions(): SessionOptions | null {
+    return this.sessionOptions;
+  }
+
+  private sessionMinutes(): number {
+    return this.sessionOptions?.minutes ?? this.settings.review.sessionDuration;
+  }
+
+  /** A session's own numbers stand in for the daily limits and the global cap. */
+  private sessionCaps(): boolean {
+    return this.sessionOptions?.newCards !== undefined || this.sessionOptions?.reviews !== undefined;
+  }
+
+  private wantsDue(): boolean {
+    return this.sessionOptions?.cards !== "new";
+  }
+
+  private wantsNew(): boolean {
+    const cards = this.sessionOptions?.cards;
+    return cards === undefined || cards === "all" || cards === "new";
+  }
+
+  /** The session's due-date filter: late cards fell due before today's study day began. */
+  private dueFilter(now: Date): { sql: string; params: string[] } {
+    const start = this.getStudyDayStart(now, this.settings.review.nextDayStartsAt);
+    if (this.sessionOptions?.cards === "late") return { sql: " AND due_date < ?", params: [start] };
+    if (this.sessionOptions?.cards === "today") return { sql: " AND due_date >= ?", params: [start] };
+    return { sql: "", params: [] };
+  }
+
+  /** Today's due cards first, so they don't fall behind too, then late ones, oldest first. */
+  private dueOrder(now: Date, reviewOrder: ReviewOrder): { sql: string; params: string[] } {
+    if ((this.sessionOptions?.reviewOrder ?? reviewOrder) === "random") return { sql: " ORDER BY RANDOM() LIMIT 1", params: [] };
+    return {
+      sql: " ORDER BY CASE WHEN due_date < ? THEN 1 ELSE 0 END, due_date ASC, last_reviewed ASC LIMIT 1",
+      params: [this.getStudyDayStart(now, this.settings.review.nextDayStartsAt)],
+    };
+  }
+
+  /** New and review cards rated so far in the current session. */
+  private async sessionStudied(): Promise<StudiedToday> {
+    if (!this.currentSessionId) return { newCount: 0, reviewCount: 0 };
+    const rows = await this.db.querySql<{ fresh: number; reviewed: number }>(
+      `SELECT COUNT(DISTINCT CASE WHEN old_state = 'new' THEN flashcard_id END) AS fresh,
+         COUNT(DISTINCT CASE WHEN old_state = 'review' THEN flashcard_id END) AS reviewed
+       FROM review_logs WHERE session_id = ?`,
+      [this.currentSessionId],
+      { asObject: true }
+    );
+    return { newCount: rows[0]?.fresh ?? 0, reviewCount: rows[0]?.reviewed ?? 0 };
+  }
+
+  private async sessionNewLeft(): Promise<number> {
+    const cap = this.sessionOptions?.newCards;
+    return cap === undefined ? Infinity : cap - (await this.sessionStudied()).newCount;
+  }
+
+  private async sessionReviewLeft(): Promise<number> {
+    const cap = this.sessionOptions?.reviews;
+    return cap === undefined ? Infinity : cap - (await this.sessionStudied()).reviewCount;
   }
 
   // Pure given the deck + day's counts; dailyCounts is null when no limit is set.
@@ -1081,16 +1176,17 @@ export class Scheduler {
     const sessionEndTime = new Date(
       now.getTime() + sessionDurationMinutes * 60 * 1000
     );
+    const filter = this.dueFilter(now);
     const query = `
     SELECT COUNT(*) as count
     FROM flashcards
     WHERE deck_id = ? AND due_date <= ? AND state = 'review'
       AND suspended_at IS NULL
-      AND (buried_until IS NULL OR buried_until <= ?)
+      AND (buried_until IS NULL OR buried_until <= ?)${filter.sql}
   `;
     const results = await this.db.querySql<{ count: number }>(
       query,
-      [deckId, sessionEndTime.toISOString(), now.toISOString()],
+      [deckId, sessionEndTime.toISOString(), now.toISOString(), ...filter.params],
       { asObject: true }
     );
     return results[0]?.count || 0;
@@ -1303,47 +1399,46 @@ export class Scheduler {
   async startReviewSessionForDeckGroup(
     deckGroup: DeckGroup,
     now: Date = new Date(),
-    sessionDurationMinutes?: number
+    sessionDurationMinutes?: number,
+    options?: SessionOptions
   ): Promise<NewSession> {
     this.debugLog(`Starting review session for deck group: ${deckGroup.name}`);
+    this.sessionOptions = options ?? null;
+    // Profiles may have changed since the last session.
+    this.deckCache.clear();
 
+    const members = await this.groupMembers(deckGroup);
+    const limits = await this.groupLimits(members);
+    const rows: { deckId: string; newCount: number; dueCount: number }[] = [];
+    for (const { deckId } of members) {
+      rows.push({
+        deckId,
+        dueCount: this.wantsDue() ? await this.getDueCardCount(now, deckId, sessionDurationMinutes) : 0,
+        newCount: this.wantsNew() ? await this.getNewCardCount(deckId) : 0,
+      });
+    }
     let reviewGoal = 0;
     let newGoal = 0;
-
-    for (const deckId of deckGroup.deckIds) {
-      const deckWithProfile = await this.db.getDeckWithProfile(deckId);
-      if (!deckWithProfile) continue;
-      const profile = deckWithProfile.profile;
-
-      const dailyCounts = await this.db.getDailyReviewCounts(deckId, this.settings.review.nextDayStartsAt);
-      const dueCardCount = await this.getDueCardCount(now, deckId, sessionDurationMinutes);
-      const newCardCount = await this.getNewCardCount(deckId);
-
-      if (profile.hasReviewCardsLimitEnabled) {
-        const remainingReviewQuota = Math.max(
-          0,
-          profile.reviewCardsPerDay - dailyCounts.reviewCount
-        );
-        reviewGoal += Math.min(dueCardCount, remainingReviewQuota);
-      } else {
-        reviewGoal += dueCardCount;
-      }
-
-      if (profile.hasNewCardsLimitEnabled) {
-        const remainingNewQuota = Math.max(
-          0,
-          profile.newCardsPerDay - dailyCounts.newCount
-        );
-        newGoal += Math.min(newCardCount, remainingNewQuota);
-      } else {
-        newGoal += newCardCount;
-      }
+    const byPool = new Map<string, { due: number; fresh: number }>();
+    for (const row of rows) {
+      const key = limits.poolOf.get(row.deckId) ?? row.deckId;
+      const sum = byPool.get(key) ?? { due: 0, fresh: 0 };
+      sum.due += row.dueCount;
+      sum.fresh += row.newCount;
+      byPool.set(key, sum);
     }
+    for (const [key, sum] of byPool) {
+      const pool = limits.pools.get(key);
+      reviewGoal += options?.reviews !== undefined ? sum.due : Math.min(sum.due, pool?.reviewLeft ?? Infinity);
+      newGoal += options?.newCards !== undefined ? sum.fresh : Math.min(sum.fresh, pool?.newLeft ?? Infinity);
+    }
+    if (options?.reviews !== undefined) reviewGoal = Math.min(reviewGoal, options.reviews);
+    if (options?.newCards !== undefined) newGoal = Math.min(newGoal, options.newCards);
 
     // Clamp the combined total (new + review) by the global daily cap.
     const finalGoalTotal = Math.max(
       1,
-      Math.min(reviewGoal + newGoal, await this.globalDailyRemaining())
+      Math.min(reviewGoal + newGoal, this.sessionCaps() ? Infinity : await this.globalDailyRemaining())
     );
 
     const sessionId = await this.db.createReviewSession({
@@ -1371,9 +1466,10 @@ export class Scheduler {
     const { allowNew = true } = options;
 
     // Global daily cap (new + review combined) — gates both branches.
-    const globalRemaining = await this.globalDailyRemaining();
+    const globalRemaining = this.sessionCaps() ? Infinity : await this.globalDailyRemaining();
 
     if (
+      this.wantsDue() &&
       (await this.hasReviewCardQuotaForDeckGroup(deckGroup)) &&
       globalRemaining > 0
     ) {
@@ -1383,6 +1479,7 @@ export class Scheduler {
 
     if (
       allowNew &&
+      this.wantsNew() &&
       globalRemaining > 0 &&
       (await this.hasNewCardQuotaForDeckGroup(deckGroup))
     ) {
@@ -1393,46 +1490,56 @@ export class Scheduler {
     return await this.getAgainCardInSession(now);
   }
 
-  /** The profile whose daily limits a deck of the group follows. */
-  private async limitProfileFor(deckGroup: DeckGroup, deckId: string): Promise<DeckProfile | null> {
-    if (!deckGroup.deckLimits) return deckGroup.profile;
-    return (await this.db.getDeckWithProfile(deckId))?.profile ?? null;
+  /**
+   * The group's decks with the profile whose daily limits each follows there: the group's,
+   * unless each deck keeps its own. Exam decks are left out; they are tested, not reviewed.
+   */
+  private async groupMembers(deckGroup: DeckGroup): Promise<GroupMember[]> {
+    const members: GroupMember[] = [];
+    for (const deckId of deckGroup.deckIds) {
+      const own = (await this.getCachedDeck(deckId))?.profile;
+      if (!own || own.examEnabled) continue;
+      const profile = deckGroup.deckLimits ? own : deckGroup.profile;
+      if (profile.examEnabled) continue;
+      members.push({ deckId, profile });
+    }
+    return members;
+  }
+
+  /** What each member may still take today; decks on a profile that counts for the whole group share one allowance. */
+  private async groupLimits(members: readonly GroupMember[]): Promise<LimitPools> {
+    const limited = members.some(
+      ({ profile }) => profile.hasNewCardsLimitEnabled || profile.hasReviewCardsLimitEnabled
+    );
+    const studied = new Map<string, StudiedToday>();
+    if (limited) {
+      for (const row of await this.db.getDailyReviewCountsBatch(this.settings.review.nextDayStartsAt)) {
+        studied.set(row.deckId, { newCount: row.newCount, reviewCount: row.reviewCount });
+      }
+    }
+    return buildLimitPools(members, studied);
   }
 
   private async getDeckIdsWithNewQuota(deckGroup: DeckGroup): Promise<string[]> {
-    if (!deckGroup.deckLimits && !deckGroup.profile.hasNewCardsLimitEnabled) return [...deckGroup.deckIds];
-    const eligible: string[] = [];
-    for (const deckId of deckGroup.deckIds) {
-      const profile = await this.limitProfileFor(deckGroup, deckId);
-      if (!profile) continue;
-      if (!profile.hasNewCardsLimitEnabled) {
-        eligible.push(deckId);
-        continue;
-      }
-      const counts = await this.db.getDailyReviewCounts(deckId, this.settings.review.nextDayStartsAt);
-      if (counts.newCount < profile.newCardsPerDay) {
-        eligible.push(deckId);
-      }
+    const members = await this.groupMembers(deckGroup);
+    if (this.sessionOptions?.newCards !== undefined) {
+      return (await this.sessionNewLeft()) > 0 ? members.map((member) => member.deckId) : [];
     }
-    return eligible;
+    const limits = await this.groupLimits(members);
+    return members
+      .filter(({ deckId }) => (limits.pools.get(limits.poolOf.get(deckId) ?? "")?.newLeft ?? Infinity) > 0)
+      .map((member) => member.deckId);
   }
 
   private async getDeckIdsWithReviewQuota(deckGroup: DeckGroup): Promise<string[]> {
-    if (!deckGroup.deckLimits && !deckGroup.profile.hasReviewCardsLimitEnabled) return [...deckGroup.deckIds];
-    const eligible: string[] = [];
-    for (const deckId of deckGroup.deckIds) {
-      const profile = await this.limitProfileFor(deckGroup, deckId);
-      if (!profile) continue;
-      if (!profile.hasReviewCardsLimitEnabled) {
-        eligible.push(deckId);
-        continue;
-      }
-      const counts = await this.db.getDailyReviewCounts(deckId, this.settings.review.nextDayStartsAt);
-      if (counts.reviewCount < profile.reviewCardsPerDay) {
-        eligible.push(deckId);
-      }
+    const members = await this.groupMembers(deckGroup);
+    if (this.sessionOptions?.reviews !== undefined) {
+      return (await this.sessionReviewLeft()) > 0 ? members.map((member) => member.deckId) : [];
     }
-    return eligible;
+    const limits = await this.groupLimits(members);
+    return members
+      .filter(({ deckId }) => (limits.pools.get(limits.poolOf.get(deckId) ?? "")?.reviewLeft ?? Infinity) > 0)
+      .map((member) => member.deckId);
   }
 
   private async getDueCardCountForDeckGroup(
@@ -1485,21 +1592,17 @@ export class Scheduler {
     if (eligibleDeckIds.length === 0) return null;
 
     const placeholders = eligibleDeckIds.map(() => '?').join(',');
-    let query = `
+    const filter = this.dueFilter(now);
+    const order = this.dueOrder(now, deckGroup.profile.reviewOrder);
+    const query = `
       SELECT * FROM flashcards
       WHERE deck_id IN (${placeholders})
         AND due_date <= ?
         AND state = 'review'
         AND suspended_at IS NULL
-        AND (buried_until IS NULL OR buried_until <= ?)
+        AND (buried_until IS NULL OR buried_until <= ?)${filter.sql}${order.sql}
     `;
-    const params = [...eligibleDeckIds, now.toISOString(), now.toISOString()];
-
-    if (deckGroup.profile.reviewOrder === "random") {
-      query += " ORDER BY RANDOM() LIMIT 1";
-    } else {
-      query += " ORDER BY due_date ASC, last_reviewed ASC LIMIT 1";
-    }
+    const params = [...eligibleDeckIds, now.toISOString(), now.toISOString(), ...filter.params, ...order.params];
 
     const results = await this.db.querySql(query, params);
     return results.length > 0 ? this.rowToFlashcard(results[0]) : null;
@@ -1649,6 +1752,8 @@ export class Scheduler {
   ): Promise<NewSession> {
     this.cramUndoStack = [];
     const { deckKey, deckKind } = this.cramDeckKeyAndKind(deckOrGroup, only);
+    // Exam decks are tested, not crammed; a chosen subset (an exam's misses) still is.
+    if (!only || only.length === 0) cards = await this.withoutExamCards(cards);
 
     const existing = await this.db.getActiveCramSessionForDeck(deckKey);
     if (existing) {
@@ -1891,6 +1996,27 @@ export class Scheduler {
     return flashcard;
   }
 
+  private async withoutExamCards(cards: Flashcard[]): Promise<Flashcard[]> {
+    const exam = new Map<string, boolean>();
+    for (const deckId of new Set(cards.map((card) => card.deckId))) {
+      exam.set(deckId, (await this.db.getDeckWithProfile(deckId))?.profile.examEnabled === true);
+    }
+    return cards.filter((card) => !exam.get(card.deckId));
+  }
+
+  /** Learned, still learning and not yet seen, for a cram run's progress. */
+  async getCramBreakdown(sessionId: string): Promise<CramBreakdown> {
+    const rows = await this.db.querySql<{ learned: number; learning: number; unseen: number }>(
+      `SELECT SUM(CASE WHEN graduated_at IS NOT NULL THEN 1 ELSE 0 END) AS learned,
+         SUM(CASE WHEN graduated_at IS NULL AND reps > 0 THEN 1 ELSE 0 END) AS learning,
+         SUM(CASE WHEN graduated_at IS NULL AND reps = 0 THEN 1 ELSE 0 END) AS unseen
+       FROM cram_cards WHERE session_id = ?`,
+      [sessionId],
+      { asObject: true }
+    );
+    return { learned: rows[0]?.learned ?? 0, learning: rows[0]?.learning ?? 0, unseen: rows[0]?.unseen ?? 0 };
+  }
+
   async getCramProgress(sessionId: string): Promise<CramProgress | null> {
     const session = await this.db.getCramSessionById(sessionId);
     if (!session) return null;
@@ -1917,6 +2043,7 @@ export class Scheduler {
     customDeck: CustomDeckGroup,
     now: Date = new Date(),
   ): Promise<NewSession> {
+    this.sessionOptions = null;
     this.debugLog(`Starting review session for custom deck: ${customDeck.name}`);
 
     const dueCount = await this.db.countDueCardsCustomDeck(customDeck.id);

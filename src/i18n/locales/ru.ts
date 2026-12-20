@@ -910,6 +910,10 @@ export const ru: Translations = {
     sessionComplete: "Сессия завершена",
     timeRemaining: "Осталось времени:",
     sessionCount: "{done} из {total}",
+    againCount: "«Снова»: {count}",
+    cramLearned: "выучено: {count}",
+    cramLearning: "в процессе: {count}",
+    cramToSee: "впереди: {count}",
     timeLeft: "осталось {time}",
     report: {
       timeUp: "Время вышло",
@@ -1237,6 +1241,11 @@ export const ru: Translations = {
     limitReviewCardsDesc: "Включить дневной лимит для карточек повторения",
     reviewCardsPerDayLabel: "Карточек повторения в день",
     reviewCardsPerDayDesc: "Максимум карточек повторения в день (1-9999)",
+    groupLimits: "Лимиты действуют на",
+    groupLimitsDesc: "Когда вы учите тег, пакет или все колоды с этим профилем.",
+    groupLimitsEach: "Каждую колоду",
+    groupLimitsGroup: "Всю группу",
+    groupLimitsNote: "Колода, которую учат отдельно, сохраняет свой лимит. Её карточки всё равно идут в счёт дня группы.",
     againIntervalNew: "Интервал Снова",
     againIntervalNewDesc:
       "Интервал при нажатии Снова для новой карточки (например, 1м)",

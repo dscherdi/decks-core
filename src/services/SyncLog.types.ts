@@ -254,6 +254,8 @@ export interface ProfileUpsertOp {
     clozeGroupByLine?: boolean;
     // Optional (added with inline cards): absent on older ops — apply keeps the stored value.
     inlineCardsEnabled?: boolean;
+    // Optional (added with group daily limits): absent on older ops — apply keeps the stored value.
+    groupDailyLimits?: boolean;
     isDefault: boolean;
     created: string;
     modified: string;

@@ -913,6 +913,10 @@ export const it: Translations = {
     sessionComplete: "Sessione completata",
     timeRemaining: "Tempo rimanente:",
     sessionCount: "{done} di {total}",
+    againCount: "{count} di nuovo",
+    cramLearned: "{count} imparate",
+    cramLearning: "{count} in corso",
+    cramToSee: "{count} da vedere",
     timeLeft: "mancano {time}",
     report: {
       timeUp: "Tempo scaduto",
@@ -1242,6 +1246,11 @@ export const it: Translations = {
     reviewCardsPerDayLabel: "Schede di ripasso al giorno",
     reviewCardsPerDayDesc:
       "Numero massimo di schede di ripasso al giorno (1-9999)",
+    groupLimits: "I limiti valgono per",
+    groupLimitsDesc: "Quando studi un tag, un pacchetto o tutti i mazzi che usano questo profilo.",
+    groupLimitsEach: "Ogni mazzo",
+    groupLimitsGroup: "L'intero gruppo",
+    groupLimitsNote: "Un mazzo studiato da solo mantiene il proprio limite. Le sue carte contano comunque per la giornata del gruppo.",
     againIntervalNew: "Intervallo Di nuovo",
     againIntervalNewDesc:
       "Intervallo premendo Di nuovo su una scheda nuova (es. 1m)",

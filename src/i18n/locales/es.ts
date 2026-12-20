@@ -918,6 +918,10 @@ export const es: Translations = {
     sessionComplete: "Sesión completa",
     timeRemaining: "Tiempo restante:",
     sessionCount: "{done} de {total}",
+    againCount: "{count} otra vez",
+    cramLearned: "{count} aprendidas",
+    cramLearning: "{count} en aprendizaje",
+    cramToSee: "{count} por ver",
     timeLeft: "quedan {time}",
     report: {
       timeUp: "Se acabó el tiempo",
@@ -1246,6 +1250,11 @@ export const es: Translations = {
     limitReviewCardsDesc: "Activar límite diario de tarjetas de repaso",
     reviewCardsPerDayLabel: "Tarjetas de repaso por día",
     reviewCardsPerDayDesc: "Máximo de tarjetas de repaso por día (1-9999)",
+    groupLimits: "Los límites cuentan para",
+    groupLimitsDesc: "Al estudiar una etiqueta, un paquete o todos los mazos que usan este perfil.",
+    groupLimitsEach: "Cada mazo",
+    groupLimitsGroup: "Todo el grupo",
+    groupLimitsNote: "Un mazo estudiado por separado conserva su propio límite. Sus tarjetas cuentan igualmente para el día del grupo.",
     againIntervalNew: "Intervalo de Otra vez",
     againIntervalNewDesc:
       "Intervalo al pulsar Otra vez en una tarjeta nueva (p. ej. 1m)",

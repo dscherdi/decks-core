@@ -451,6 +451,7 @@ async function handleProfileUpsert(
   const newCardOrder = p.newCardOrder === undefined ? null : parseNewCardOrder(p.newCardOrder);
   const clozeGroupByLine = p.clozeGroupByLine === undefined ? null : p.clozeGroupByLine ? 1 : 0;
   const inlineCards = p.inlineCardsEnabled === undefined ? null : p.inlineCardsEnabled ? 1 : 0;
+  const groupDailyLimits = p.groupDailyLimits === undefined ? null : p.groupDailyLimits ? 1 : 0;
   await db.executeSql(
     `INSERT INTO deckprofiles (
        id, name,
@@ -462,8 +463,8 @@ async function handleProfileUpsert(
        cloze_enabled, cloze_show_context,
        exam_enabled, exam_settings,
        tts_voice, tts_rate, tts_lang,
-       is_default, created, modified, deleted_at, new_card_order, cloze_group_by_line, inline_cards
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, COALESCE(?, 'created'), COALESCE(?, 0), COALESCE(?, 0))
+       is_default, created, modified, deleted_at, new_card_order, cloze_group_by_line, inline_cards, group_daily_limits
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, COALESCE(?, 'created'), COALESCE(?, 0), COALESCE(?, 0), COALESCE(?, 0))
      ON CONFLICT(id) DO UPDATE SET
        name = excluded.name,
        has_new_cards_limit_enabled = excluded.has_new_cards_limit_enabled,
@@ -487,6 +488,7 @@ async function handleProfileUpsert(
        new_card_order = COALESCE(?, deckprofiles.new_card_order),
        cloze_group_by_line = COALESCE(?, deckprofiles.cloze_group_by_line),
        inline_cards = COALESCE(?, deckprofiles.inline_cards),
+       group_daily_limits = COALESCE(?, deckprofiles.group_daily_limits),
        is_default = excluded.is_default,
        modified = excluded.modified,
        deleted_at = NULL
@@ -518,9 +520,11 @@ async function handleProfileUpsert(
       newCardOrder,
       clozeGroupByLine,
       inlineCards,
+      groupDailyLimits,
       newCardOrder,
       clozeGroupByLine,
       inlineCards,
+      groupDailyLimits,
     ]
   );
 }
