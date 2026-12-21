@@ -150,6 +150,7 @@ export const sq: Translations = {
     back: "Mbrapa",
     navCards: "Kartat",
     navAi: "IA",
+    navLibrary: "Biblioteka",
     overline: "Në vijim",
     minutes: "Rreth {minutes} minuta sot",
     minute: "Rreth një minutë sot",
@@ -841,6 +842,8 @@ export const sq: Translations = {
     newCardsDueTooltip: "{count} karta të reja në pritje",
     reviewCardsGroupTooltip:
       "{count} karta për rishikim të disponueshme sot (kufiri: {limit} për pako)",
+    newCardsSharedTooltip: "{count} karta të reja të disponueshme sot (kufiri: {limit} për gjithë grupin)",
+    reviewCardsSharedTooltip: "{count} karta për rishikim të disponueshme sot (kufiri: {limit} për gjithë grupin)",
     reviewCardsLimitTooltip:
       "{count} karta për rishikim të disponueshme sot (kufiri: {limit})",
     reviewCardsDueTooltip: "{count} karta për rishikim në pritje",
@@ -1275,6 +1278,11 @@ export const sq: Translations = {
     clozeHideOption: "Fshih të gjitha boshllëqet",
     clozeLinesLabel: "Grupo boshllëqet sipas rreshtit",
     clozeLinesDesc: "Boshllëqet në të njëjtin rresht fshihen, shfaqen dhe vlerësohen së bashku. Secili ruan orarin e vet.",
+    clozeLinesBuryNote: "Kur kartat e lidhura fshihen, rreshti që përgjigjesh vlen si një kartë dhe boshllëqet në rreshtat e tjerë presin deri nesër.",
+    buryRelatedLabel: "Fshih kartat e lidhura",
+    buryRelatedDesc: "Kur i përgjigjesh një karte, kartat e tjera të shënimit të saj që duhen sot presin deri nesër: boshllëqet e tjera, maskat e figurës dhe karta e kundërt.",
+    buryRelatedCram: "Përsëritja intensive dhe provimet i pyesin ende të gjitha kartat.",
+    buryRelatedAgain: "Një kartë që e vlerëson Përsëri kthehet prapë sot.",
     reviewOrderLabel: "Renditja e rishikimit",
     reviewOrderDesc: "Renditja në të cilën rishikohen kartat",
     newCardOrderLabel: "Rendi i kartave të reja",

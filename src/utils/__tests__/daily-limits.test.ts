@@ -1,6 +1,7 @@
 import {
   applyDeckDailyLimits,
   buildLimitPools,
+  groupDayCounts,
   limitDeckStatRows,
   limitGroupCounts,
   type DailyLimitProfile,
@@ -88,3 +89,43 @@ describe("group allowances", () => {
   });
 });
 
+describe("a group's counts as its review serves them", () => {
+  const shared = { ...limited, id: "shared", newCardsPerDay: 3, reviewCardsPerDay: 200, groupDailyLimits: true };
+  const raw = new Map([
+    ["alpha", { newCount: 6, dueCount: 4 }],
+    ["beta", { newCount: 6, dueCount: 4 }],
+  ]);
+  const profiles = new Map([
+    ["alpha", shared],
+    ["beta", shared],
+  ]);
+  const none = new Map<string, StudiedToday>();
+
+  it("shares one allowance between the decks of a profile that counts for the whole group", () => {
+    expect(groupDayCounts({ deckIds: ["alpha", "beta"], profile: shared }, raw, profiles, none)).toEqual({
+      newCount: 3,
+      dueCount: 8,
+    });
+    const studied = new Map<string, StudiedToday>([["beta", { newCount: 2, reviewCount: 0 }]]);
+    expect(groupDayCounts({ deckIds: ["alpha", "beta"], profile: shared }, raw, profiles, studied).newCount).toBe(1);
+  });
+
+  it("follows the group's profile unless each deck keeps its own", () => {
+    const perDeck = { ...shared, id: "per-deck", groupDailyLimits: false };
+    expect(groupDayCounts({ deckIds: ["alpha", "beta"], profile: perDeck }, raw, profiles, none).newCount).toBe(6);
+    expect(
+      groupDayCounts({ deckIds: ["alpha", "beta"], profile: perDeck, deckLimits: true }, raw, profiles, none).newCount
+    ).toBe(3);
+  });
+
+  it("leaves exam decks and decks without a profile out", () => {
+    const withExam = new Map([...profiles, ["exam", { ...open, examEnabled: true }]]);
+    const rawWithExam = new Map([...raw, ["exam", { newCount: 9, dueCount: 9 }], ["unknown", { newCount: 9, dueCount: 9 }]]);
+    expect(
+      groupDayCounts({ deckIds: ["alpha", "exam", "unknown"], profile: shared }, rawWithExam, withExam, none)
+    ).toEqual({ newCount: 3, dueCount: 4 });
+    expect(
+      groupDayCounts({ deckIds: ["alpha"], profile: { ...shared, examEnabled: true } }, raw, profiles, none)
+    ).toEqual({ newCount: 0, dueCount: 0 });
+  });
+});

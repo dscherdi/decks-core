@@ -169,6 +169,7 @@ export { shuffleInPlace, sampleWithoutReplacement } from "./utils/sampling";
 export {
   applyDeckDailyLimits,
   buildLimitPools,
+  groupDayCounts,
   limitDeckStatRows,
   limitGroupCounts,
   newCardLimit,
@@ -181,6 +182,7 @@ export type {
   NewCardPlan,
   LimitPool,
   LimitPools,
+  LimitedGroup,
   PooledLimitProfile,
 } from "./utils/daily-limits";
 export {

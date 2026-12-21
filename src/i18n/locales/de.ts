@@ -150,6 +150,7 @@ export const de: Translations = {
     back: "Zurück",
     navCards: "Karten",
     navAi: "KI",
+    navLibrary: "Bibliothek",
     overline: "Als Nächstes",
     minutes: "Etwa {minutes} Minuten heute",
     minute: "Etwa eine Minute heute",
@@ -847,6 +848,8 @@ export const de: Translations = {
     newCardsDueTooltip: "{count} neue Karten fällig",
     reviewCardsGroupTooltip:
       "{count} Wiederholungskarten heute verfügbar (Limit: {limit} pro Stapel)",
+    newCardsSharedTooltip: "{count} neue Karten heute verfügbar (Limit: {limit} für die ganze Gruppe)",
+    reviewCardsSharedTooltip: "{count} Wiederholungskarten heute verfügbar (Limit: {limit} für die ganze Gruppe)",
     reviewCardsLimitTooltip:
       "{count} Wiederholungskarten heute verfügbar (Limit: {limit})",
     reviewCardsDueTooltip: "{count} Wiederholungskarten fällig",
@@ -1282,6 +1285,11 @@ export const de: Translations = {
     clozeHideOption: "Alle Lücken verbergen",
     clozeLinesLabel: "Lücken zeilenweise gruppieren",
     clozeLinesDesc: "Lücken in derselben Zeile werden zusammen verborgen, aufgedeckt und bewertet. Jede behält ihren eigenen Zeitplan.",
+    clozeLinesBuryNote: "Wenn verwandte Karten vergraben werden, zählt die beantwortete Zeile als eine Karte, und Lücken in anderen Zeilen warten bis morgen.",
+    buryRelatedLabel: "Verwandte Karten vergraben",
+    buryRelatedDesc: "Wenn du eine Karte beantwortest, warten die anderen heute fälligen Karten derselben Notiz bis morgen: ihre anderen Lücken, Bildmasken und ihre Umkehrkarte.",
+    buryRelatedCram: "Pauken und Prüfungen fragen weiterhin jede Karte ab.",
+    buryRelatedAgain: "Eine Karte, die du mit Nochmal bewertest, kommt trotzdem heute wieder.",
     reviewOrderLabel: "Wiederholungsreihenfolge",
     reviewOrderDesc: "Reihenfolge, in der Karten wiederholt werden",
     newCardOrderLabel: "Reihenfolge neuer Karten",

@@ -150,6 +150,7 @@ export const it: Translations = {
     back: "Indietro",
     navCards: "Schede",
     navAi: "IA",
+    navLibrary: "Libreria",
     overline: "Prossimo",
     minutes: "Circa {minutes} minuti oggi",
     minute: "Circa un minuto oggi",
@@ -834,6 +835,8 @@ export const it: Translations = {
     newCardsDueTooltip: "{count} schede nuove da ripassare",
     reviewCardsGroupTooltip:
       "{count} schede di ripasso disponibili oggi (limite: {limit} per mazzo)",
+    newCardsSharedTooltip: "{count} schede nuove disponibili oggi (limite: {limit} per l'intero gruppo)",
+    reviewCardsSharedTooltip: "{count} schede di ripasso disponibili oggi (limite: {limit} per l'intero gruppo)",
     reviewCardsLimitTooltip:
       "{count} schede di ripasso disponibili oggi (limite: {limit})",
     reviewCardsDueTooltip: "{count} schede di ripasso",
@@ -1269,6 +1272,11 @@ export const it: Translations = {
     clozeHideOption: "Nascondi tutte le lacune",
     clozeLinesLabel: "Raggruppa le lacune per riga",
     clozeLinesDesc: "Le lacune sulla stessa riga vengono nascoste, mostrate e valutate insieme. Ognuna mantiene la propria pianificazione.",
+    clozeLinesBuryNote: "Con le schede correlate sotterrate, la riga a cui rispondi conta come una scheda e le lacune sulle altre righe aspettano fino a domani.",
+    buryRelatedLabel: "Sotterra le schede correlate",
+    buryRelatedDesc: "Quando rispondi a una scheda, le altre schede della sua nota in scadenza oggi aspettano fino a domani: le altre lacune, le maschere d'immagine e la scheda inversa.",
+    buryRelatedCram: "Il ripasso intensivo e gli esami chiedono comunque ogni scheda.",
+    buryRelatedAgain: "Una scheda valutata Di nuovo torna comunque oggi.",
     reviewOrderLabel: "Ordine di ripasso",
     reviewOrderDesc: "Ordine in cui le schede sono ripassate",
     newCardOrderLabel: "Ordine delle nuove schede",

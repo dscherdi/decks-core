@@ -18,6 +18,9 @@ export function addedColumnStatements(
   if (profileColumns.length > 0 && !profileColumns.includes("group_daily_limits")) {
     statements.push("ALTER TABLE deckprofiles ADD COLUMN group_daily_limits INTEGER NOT NULL DEFAULT 0");
   }
+  if (profileColumns.length > 0 && !profileColumns.includes("bury_related_cards")) {
+    statements.push("ALTER TABLE deckprofiles ADD COLUMN bury_related_cards INTEGER NOT NULL DEFAULT 0");
+  }
   if (aiSessionColumns.length > 0 && !aiSessionColumns.includes("notebook")) {
     statements.push("ALTER TABLE ai_sessions ADD COLUMN notebook TEXT");
   }

@@ -150,6 +150,7 @@ export const tr: Translations = {
     back: "Geri",
     navCards: "Kartlar",
     navAi: "Yapay zekâ",
+    navLibrary: "Kitaplık",
     overline: "Sırada ne var",
     minutes: "Bugün yaklaşık {minutes} dakika",
     minute: "Bugün yaklaşık bir dakika",
@@ -835,6 +836,8 @@ export const tr: Translations = {
     newCardsDueTooltip: "{count} yeni kart bekliyor",
     reviewCardsGroupTooltip:
       "Bugün kullanılabilir {count} tekrar kartı (sınır: deste başına {limit})",
+    newCardsSharedTooltip: "Bugün kullanılabilir {count} yeni kart (sınır: tüm grup için {limit})",
+    reviewCardsSharedTooltip: "Bugün kullanılabilir {count} tekrar kartı (sınır: tüm grup için {limit})",
     reviewCardsLimitTooltip:
       "Bugün kullanılabilir {count} tekrar kartı (sınır: {limit})",
     reviewCardsDueTooltip: "{count} tekrar kartı bekliyor",
@@ -1268,6 +1271,11 @@ export const tr: Translations = {
     clozeHideOption: "Tüm boşlukları gizle",
     clozeLinesLabel: "Boşlukları satıra göre grupla",
     clozeLinesDesc: "Aynı satırdaki boşluklar birlikte gizlenir, gösterilir ve puanlanır. Her biri kendi zamanlamasını korur.",
+    clozeLinesBuryNote: "İlgili kartlar ertelenince yanıtladığın satır tek kart sayılır, diğer satırlardaki boşluklar yarını bekler.",
+    buryRelatedLabel: "İlgili kartları ertele",
+    buryRelatedDesc: "Bir kartı yanıtladığında, aynı nottaki bugün zamanı gelen diğer kartlar yarına kadar bekler: diğer boşlukları, görsel maskeleri ve ters kartı.",
+    buryRelatedCram: "Yoğun tekrar ve sınavlar yine her kartı sorar.",
+    buryRelatedAgain: "Yeniden olarak puanladığın kart yine bugün geri gelir.",
     reviewOrderLabel: "Tekrar sırası",
     reviewOrderDesc: "Kartların tekrar edilme sırası",
     newCardOrderLabel: "Yeni kart sırası",

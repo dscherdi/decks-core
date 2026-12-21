@@ -150,6 +150,7 @@ export const ja: Translations = {
     back: "戻る",
     navCards: "カード",
     navAi: "AI",
+    navLibrary: "ライブラリ",
     overline: "次の予定",
     minutes: "今日はおよそ {minutes} 分",
     minute: "今日はおよそ 1 分",
@@ -831,6 +832,8 @@ export const ja: Translations = {
     newCardsDueTooltip: "{count} 枚の新規カード",
     reviewCardsGroupTooltip:
       "本日 {count} 枚の復習カードが利用可能（上限: デッキあたり {limit}）",
+    newCardsSharedTooltip: "本日 {count} 枚の新規カードが利用可能（上限: グループ全体で {limit}）",
+    reviewCardsSharedTooltip: "本日 {count} 枚の復習カードが利用可能（上限: グループ全体で {limit}）",
     reviewCardsLimitTooltip:
       "本日 {count} 枚の復習カードが利用可能（上限: {limit})",
     reviewCardsDueTooltip: "{count} 枚の復習カード",
@@ -1257,6 +1260,11 @@ export const ja: Translations = {
     clozeHideOption: "すべての穴を非表示",
     clozeLinesLabel: "穴埋めを行ごとにまとめる",
     clozeLinesDesc: "同じ行の穴埋めはまとめて隠され、表示され、評価されます。それぞれの予定は個別に保たれます。",
+    clozeLinesBuryNote: "関連カードを隠すときは、答えた行が1枚として扱われ、ほかの行の穴埋めは明日まで待ちます。",
+    buryRelatedLabel: "関連カードを隠す",
+    buryRelatedDesc: "カードに答えると、同じノートで今日が期限のほかのカードは明日まで待ちます。ほかの穴埋め、画像マスク、逆向きのカードです。",
+    buryRelatedCram: "集中復習と試験では引き続きすべてのカードを出題します。",
+    buryRelatedAgain: "「もう一度」と評価したカードは今日また出ます。",
     reviewOrderLabel: "復習順序",
     reviewOrderDesc: "カードを復習する順序",
     newCardOrderLabel: "新規カードの順序",

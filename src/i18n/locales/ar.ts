@@ -150,6 +150,7 @@ export const ar: Translations = {
     back: "رجوع",
     navCards: "البطاقات",
     navAi: "الذكاء الاصطناعي",
+    navLibrary: "المكتبة",
     overline: "التالي",
     minutes: "نحو {minutes} دقيقة اليوم",
     minute: "نحو دقيقة واحدة اليوم",
@@ -825,6 +826,8 @@ export const ar: Translations = {
     newCardsDueTooltip: "{count} بطاقات جديدة مستحقة",
     reviewCardsGroupTooltip:
       "{count} بطاقات مراجعة متاحة اليوم (الحد: {limit} لكل رزمة)",
+    newCardsSharedTooltip: "{count} بطاقات جديدة متاحة اليوم (الحد: {limit} للمجموعة كلها)",
+    reviewCardsSharedTooltip: "{count} بطاقات مراجعة متاحة اليوم (الحد: {limit} للمجموعة كلها)",
     reviewCardsLimitTooltip:
       "{count} بطاقات مراجعة متاحة اليوم (الحد: {limit})",
     reviewCardsDueTooltip: "{count} بطاقات مراجعة مستحقة",
@@ -1252,6 +1255,11 @@ export const ar: Translations = {
     clozeHideOption: "إخفاء كل الفراغات",
     clozeLinesLabel: "تجميع الفراغات حسب السطر",
     clozeLinesDesc: "تُخفى الفراغات في السطر نفسه وتُكشف وتُقيَّم معًا. يحتفظ كل فراغ بجدوله الخاص.",
+    clozeLinesBuryNote: "عند دفن البطاقات المرتبطة، يُحسب السطر الذي تجيب عنه بطاقة واحدة، وتنتظر الفراغات في الأسطر الأخرى حتى الغد.",
+    buryRelatedLabel: "دفن البطاقات المرتبطة",
+    buryRelatedDesc: "عندما تجيب عن بطاقة، تنتظر بطاقات ملاحظتها الأخرى المستحقة اليوم حتى الغد: فراغاتها الأخرى وأقنعة الصور وبطاقتها العكسية.",
+    buryRelatedCram: "المراجعة المكثفة والاختبارات تسأل كل بطاقة كالمعتاد.",
+    buryRelatedAgain: "البطاقة التي تقيّمها بـ«مجدداً» تعود اليوم رغم ذلك.",
     reviewOrderLabel: "ترتيب المراجعة",
     reviewOrderDesc: "الترتيب الذي تتم به مراجعة البطاقات",
     newCardOrderLabel: "ترتيب البطاقات الجديدة",

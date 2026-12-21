@@ -256,6 +256,8 @@ export interface ProfileUpsertOp {
     inlineCardsEnabled?: boolean;
     // Optional (added with group daily limits): absent on older ops — apply keeps the stored value.
     groupDailyLimits?: boolean;
+    // Optional (added with related-card burying): absent on older ops — apply keeps the stored value.
+    buryRelatedCards?: boolean;
     isDefault: boolean;
     created: string;
     modified: string;

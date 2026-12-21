@@ -39,6 +39,7 @@ import type { RateOp } from "./SyncLog.types";
 import type { DecksSettings } from "../settings";
 import { clozeActiveOrders, groupClozeRunByLine } from "../utils/cloze-lines";
 import { buildLimitPools, type LimitPools, type StudiedToday } from "../utils/daily-limits";
+import { isReverseCardId } from "./ReverseCards";
 
 export interface SchedulerOptions {
   allowNew?: boolean;
@@ -135,6 +136,8 @@ export class Scheduler {
   private currentSessionId: string | null = null;
   /** Cards buried or suspended in each session before being graded; they leave its goal. */
   private setAsideInSession = new Map<string, number>();
+  /** Related cards a rating buried, by the rating's first log id, so its undo brings them back. */
+  private buriedByLog = new Map<string, { sessionId: string | null; cardIds: string[]; setAside: number }>();
   /** Cram rows as they were before each rating, newest last; cleared when a cram run starts. */
   private cramUndoStack: CramUndoEntry[] = [];
   private cramGroupSeq = 0;
@@ -507,7 +510,9 @@ export class Scheduler {
       this.debugLog(`Error: Card not found: ${cardId}`);
       throw new Error(`Card not found: ${cardId}`);
     }
-    const { updated } = await this.rateCard(card, rating, timeElapsed, shownAt, new Date());
+    const now = new Date();
+    const { updated, logId } = await this.rateCard(card, rating, timeElapsed, shownAt, now);
+    await this.buryRelatedAfter([card], logId, now);
     this.perfLog("Scheduler.rate", ratePerfStart);
     return updated;
   }
@@ -537,6 +542,7 @@ export class Scheduler {
       const group: ReviewGroup = { logIds: new Set(logIds), cardIds: cards.map((card) => card.id) };
       for (const logId of logIds) this.reviewGroups.set(logId, group);
     }
+    await this.buryRelatedAfter(cards, logIds[0], now);
     return rated;
   }
 
@@ -764,6 +770,7 @@ export class Scheduler {
   }
 
   private async undoReviewLog(sessionId: string, log: ReviewLog): Promise<Flashcard | null> {
+    await this.unburyRelatedOf(log.id);
     const card = await this.db.getFlashcardById(log.flashcardId);
     if (!card) {
       this.debugLog(
@@ -1271,6 +1278,103 @@ export class Scheduler {
     return rows.map((row) => this.rowToFlashcard(row as unknown[]));
   }
 
+  /** The note's other cards due by the end of today: its other clozes and masks, and its reverse or note card. */
+  async getRelatedCardsDueToday(card: Flashcard, now: Date = new Date()): Promise<string[]> {
+    const cloze = card.type === "cloze" || card.type === "image-occlusion" || card.type === "image-occlusion-v2";
+    const rows = await this.db.querySql<{ id: string }>(
+      `SELECT id FROM flashcards
+       WHERE deck_id = ? AND id != ?
+         AND suspended_at IS NULL
+         AND (buried_until IS NULL OR buried_until <= ?)
+         AND (state = 'new' OR (state = 'review' AND due_date < ?))
+         AND ((? = 1 AND front = ? AND back = ? AND type IN ('cloze', 'image-occlusion', 'image-occlusion-v2'))
+           OR (front = ? AND back = ? AND (substr(id, 1, 6) = 'rcard_') = ?))`,
+      [
+        card.deckId,
+        card.id,
+        now.toISOString(),
+        this.getBuryUntilForNextDay(now),
+        cloze ? 1 : 0,
+        card.front,
+        card.back,
+        card.back,
+        card.front,
+        isReverseCardId(card.id) ? 0 : 1,
+      ],
+      { asObject: true }
+    );
+    return rows.map((row) => row.id);
+  }
+
+  /** Whether the card's profile buries a note's other cards once one is answered. */
+  async buriesRelatedCards(card: Flashcard): Promise<boolean> {
+    const deck = await this.getCachedDeck(card.deckId);
+    return deck?.profile.buryRelatedCards === true;
+  }
+
+  /** Buries the related cards due today of the cards one rating covered, when their profile asks for it. */
+  private async buryRelatedAfter(rated: readonly Flashcard[], logId: string | undefined, now: Date): Promise<void> {
+    const first = rated[0];
+    if (!first || !logId || !(await this.buriesRelatedCards(first))) return;
+    const covered = new Set(rated.map((card) => card.id));
+    const ids = new Set<string>();
+    for (const card of rated) {
+      for (const id of await this.getRelatedCardsDueToday(card, now)) if (!covered.has(id)) ids.add(id);
+    }
+    if (ids.size === 0) return;
+    const sessionId = this.currentSessionId;
+    const before = sessionId ? await this.servableCounts(first.deckId, now) : null;
+    await this.db.batchBuryCards([...ids], this.getBuryUntilForNextDay(now));
+    const setAside = before ? await this.servedShare(first, before, now) : 0;
+    if (sessionId && setAside > 0) {
+      this.setAsideInSession.set(sessionId, (this.setAsideInSession.get(sessionId) ?? 0) + setAside);
+    }
+    this.buriedByLog.set(logId, { sessionId, cardIds: [...ids], setAside });
+  }
+
+  /** Brings back the related cards a rating buried, and their place in the session's goal. */
+  private async unburyRelatedOf(logId: string): Promise<void> {
+    const buried = this.buriedByLog.get(logId);
+    if (!buried) return;
+    this.buriedByLog.delete(logId);
+    await this.db.batchUnburyCards(buried.cardIds);
+    if (buried.sessionId && buried.setAside > 0) {
+      const left = (this.setAsideInSession.get(buried.sessionId) ?? 0) - buried.setAside;
+      this.setAsideInSession.set(buried.sessionId, Math.max(0, left));
+    }
+  }
+
+  /** New and due cards a session could still serve from the deck. */
+  private async servableCounts(deckId: string, now: Date): Promise<{ fresh: number; due: number }> {
+    return {
+      fresh: this.wantsNew() ? await this.getNewCardCount(deckId) : 0,
+      due: this.wantsDue() ? await this.getDueCardCount(now, deckId) : 0,
+    };
+  }
+
+  /** How many cards burying took out of what the session would still have served, given its allowances. */
+  private async servedShare(card: Flashcard, before: { fresh: number; due: number }, now: Date): Promise<number> {
+    const deck = await this.getCachedDeck(card.deckId);
+    if (!deck) return 0;
+    const after = await this.servableCounts(card.deckId, now);
+    const studied = await this.db.getDailyReviewCounts(card.deckId, this.settings.review.nextDayStartsAt);
+    const { profile } = deck;
+    const newLeft =
+      this.sessionOptions?.newCards !== undefined
+        ? await this.sessionNewLeft()
+        : profile.hasNewCardsLimitEnabled && profile.newCardsPerDay >= 0
+          ? Math.max(0, profile.newCardsPerDay - studied.newCount)
+          : Infinity;
+    const reviewLeft =
+      this.sessionOptions?.reviews !== undefined
+        ? await this.sessionReviewLeft()
+        : profile.hasReviewCardsLimitEnabled && profile.reviewCardsPerDay >= 0
+          ? Math.max(0, profile.reviewCardsPerDay - studied.reviewCount)
+          : Infinity;
+    const share = (was: number, is: number, left: number): number => Math.max(0, Math.min(was, left) - Math.min(is, left));
+    return share(before.fresh, after.fresh, newLeft) + share(before.due, after.due, reviewLeft);
+  }
+
   /** Whether the card's profile hides, reveals and rates the clozes on one line together. */
   async groupsClozesByLine(card: Flashcard): Promise<boolean> {
     if (card.type !== "cloze") return false;
@@ -1283,7 +1387,8 @@ export class Scheduler {
    * its profile groups by line, and line-mates due by `card`'s own due time join it so an Again comes back whole.
    */
   async getClozeSteps(card: Flashcard, now: Date): Promise<ClozeStep[]> {
-    const siblings = await this.getClozeSiblings(card, now);
+    // Burying related cards asks one step now; the rest wait for another day.
+    const siblings = (await this.buriesRelatedCards(card)) ? [] : await this.getClozeSiblings(card, now);
     const grouped = await this.groupsClozesByLine(card);
     if (!grouped) {
       return [card, ...siblings].map((c) => ({ cards: [c], activeOrders: [c.clozeOrder ?? 0] }));

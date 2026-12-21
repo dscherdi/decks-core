@@ -150,6 +150,7 @@ export const fr: Translations = {
     back: "Retour",
     navCards: "Cartes",
     navAi: "IA",
+    navLibrary: "Bibliothèque",
     overline: "À suivre",
     minutes: "Environ {minutes} minutes aujourd’hui",
     minute: "Environ une minute aujourd’hui",
@@ -839,6 +840,8 @@ export const fr: Translations = {
     newCardsDueTooltip: "{count} nouvelles cartes dues",
     reviewCardsGroupTooltip:
       "{count} cartes de révision disponibles aujourd'hui (limite : {limit} par paquet)",
+    newCardsSharedTooltip: "{count} nouvelles cartes disponibles aujourd'hui (limite : {limit} pour tout le groupe)",
+    reviewCardsSharedTooltip: "{count} cartes de révision disponibles aujourd'hui (limite : {limit} pour tout le groupe)",
     reviewCardsLimitTooltip:
       "{count} cartes de révision disponibles aujourd'hui (limite : {limit})",
     reviewCardsDueTooltip: "{count} cartes de révision dues",
@@ -1280,6 +1283,11 @@ export const fr: Translations = {
     clozeHideOption: "Masquer toutes les lacunes",
     clozeLinesLabel: "Grouper les lacunes par ligne",
     clozeLinesDesc: "Les lacunes d'une même ligne sont masquées, révélées et évaluées ensemble. Chacune garde son propre calendrier.",
+    clozeLinesBuryNote: "Avec les cartes liées enterrées, la ligne à laquelle vous répondez compte comme une seule carte et les lacunes des autres lignes attendent demain.",
+    buryRelatedLabel: "Enterrer les cartes liées",
+    buryRelatedDesc: "Quand vous répondez à une carte, les autres cartes de sa note dues aujourd'hui attendent demain : ses autres lacunes, ses masques d'image et sa carte inverse.",
+    buryRelatedCram: "Le bachotage et les examens posent toujours chaque carte.",
+    buryRelatedAgain: "Une carte notée Encore revient quand même aujourd'hui.",
     reviewOrderLabel: "Ordre de révision",
     reviewOrderDesc: "Ordre dans lequel les cartes sont révisées",
     newCardOrderLabel: "Ordre des nouvelles cartes",

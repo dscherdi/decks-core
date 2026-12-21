@@ -127,6 +127,32 @@ export function limitGroupCounts(rows: readonly (DayCounts & { deckId: string })
   return { newCount, dueCount };
 }
 
+/** A deck group as its review limits it: its decks follow the group's profile unless each keeps its own. */
+export interface LimitedGroup {
+  deckIds: readonly string[];
+  profile: PooledLimitProfile;
+  deckLimits?: boolean;
+}
+
+/** A group's new and due cards today as its review serves them; exam decks are left out. */
+export function groupDayCounts(
+  group: LimitedGroup,
+  raw: ReadonlyMap<string, DayCounts>,
+  profiles: ReadonlyMap<string, PooledLimitProfile>,
+  studied: ReadonlyMap<string, StudiedToday>
+): DayCounts {
+  const members: { deckId: string; profile: PooledLimitProfile }[] = [];
+  for (const deckId of group.deckIds) {
+    const own = profiles.get(deckId);
+    if (!own || own.examEnabled) continue;
+    const profile = group.deckLimits ? own : group.profile;
+    if (profile.examEnabled) continue;
+    members.push({ deckId, profile });
+  }
+  const rows = members.map(({ deckId }) => ({ deckId, ...(raw.get(deckId) ?? { newCount: 0, dueCount: 0 }) }));
+  return limitGroupCounts(rows, buildLimitPools(members, studied));
+}
+
 /** A deck's daily new-card limit; Infinity without one. A limit only caps the pace, it is never a plan of its own. */
 export function newCardLimit(profile: DailyLimitProfile): number {
   return profile.hasNewCardsLimitEnabled && profile.newCardsPerDay >= 0 ? profile.newCardsPerDay : Infinity;

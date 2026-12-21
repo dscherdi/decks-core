@@ -150,6 +150,7 @@ export const es: Translations = {
     back: "Atrás",
     navCards: "Tarjetas",
     navAi: "IA",
+    navLibrary: "Biblioteca",
     overline: "Lo siguiente",
     minutes: "Unos {minutes} minutos hoy",
     minute: "Aproximadamente un minuto hoy",
@@ -839,6 +840,8 @@ export const es: Translations = {
     newCardsDueTooltip: "{count} tarjetas nuevas pendientes",
     reviewCardsGroupTooltip:
       "{count} tarjetas de repaso disponibles hoy (límite: {limit} por mazo)",
+    newCardsSharedTooltip: "{count} tarjetas nuevas disponibles hoy (límite: {limit} para todo el grupo)",
+    reviewCardsSharedTooltip: "{count} tarjetas de repaso disponibles hoy (límite: {limit} para todo el grupo)",
     reviewCardsLimitTooltip:
       "{count} tarjetas de repaso disponibles hoy (límite: {limit})",
     reviewCardsDueTooltip: "{count} tarjetas de repaso pendientes",
@@ -1273,6 +1276,11 @@ export const es: Translations = {
     clozeHideOption: "Ocultar todos los huecos",
     clozeLinesLabel: "Agrupar huecos por línea",
     clozeLinesDesc: "Los huecos de una misma línea se ocultan, se muestran y se califican juntos. Cada uno conserva su propia programación.",
+    clozeLinesBuryNote: "Con las tarjetas relacionadas enterradas, la línea que respondes cuenta como una tarjeta y los huecos de otras líneas esperan hasta mañana.",
+    buryRelatedLabel: "Enterrar tarjetas relacionadas",
+    buryRelatedDesc: "Al responder una tarjeta, las demás tarjetas de su nota que vencen hoy esperan hasta mañana: sus otros huecos, máscaras de imagen y su tarjeta inversa.",
+    buryRelatedCram: "El repaso intensivo y los exámenes siguen preguntando todas las tarjetas.",
+    buryRelatedAgain: "Una tarjeta que calificas con Otra vez vuelve igualmente hoy.",
     reviewOrderLabel: "Orden de repaso",
     reviewOrderDesc: "Orden en que se repasan las tarjetas",
     newCardOrderLabel: "Orden de tarjetas nuevas",

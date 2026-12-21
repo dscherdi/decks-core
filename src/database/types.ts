@@ -117,6 +117,8 @@ export interface DeckProfile {
   inlineCardsEnabled?: boolean;
   // In a tag, package or whole-vault review, the decks on this profile share one daily allowance.
   groupDailyLimits?: boolean;
+  // After an answer, the note's other cards due today are buried until the next study day.
+  buryRelatedCards?: boolean;
 
   // Exam decks: examEnabled gates the task-list question rule (and exam entry
   // points); examSettings holds session defaults. Optional so existing profile
@@ -188,6 +190,7 @@ export const DEFAULT_DECK_PROFILE: Omit<DeckProfile, 'id' | 'created' | 'modifie
   clozeGroupByLine: false,
   inlineCardsEnabled: false,
   groupDailyLimits: false,
+  buryRelatedCards: false,
   examEnabled: false,
   examSettings: DEFAULT_EXAM_SETTINGS,
   isDefault: true,

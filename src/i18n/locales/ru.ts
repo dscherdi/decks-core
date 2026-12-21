@@ -150,6 +150,7 @@ export const ru: Translations = {
     back: "Назад",
     navCards: "Карточки",
     navAi: "ИИ",
+    navLibrary: "Библиотека",
     overline: "Что дальше",
     minutes: "Около {minutes} минут сегодня",
     minute: "Около минуты сегодня",
@@ -831,6 +832,8 @@ export const ru: Translations = {
     newCardsDueTooltip: "{count} новых карточек к повторению",
     reviewCardsGroupTooltip:
       "{count} карточек к повторению сегодня (лимит: {limit} на колоду)",
+    newCardsSharedTooltip: "{count} новых карточек доступно сегодня (лимит: {limit} на всю группу)",
+    reviewCardsSharedTooltip: "{count} карточек к повторению сегодня (лимит: {limit} на всю группу)",
     reviewCardsLimitTooltip:
       "{count} карточек к повторению сегодня (лимит: {limit})",
     reviewCardsDueTooltip: "{count} карточек к повторению",
@@ -1266,6 +1269,11 @@ export const ru: Translations = {
     clozeHideOption: "Скрыть все пропуски",
     clozeLinesLabel: "Группировать пропуски по строкам",
     clozeLinesDesc: "Пропуски в одной строке скрываются, открываются и оцениваются вместе. У каждого остаётся своё расписание.",
+    clozeLinesBuryNote: "Когда связанные карточки скрываются, строка, на которую вы ответили, считается одной карточкой, а пропуски в других строках ждут до завтра.",
+    buryRelatedLabel: "Скрывать связанные карточки",
+    buryRelatedDesc: "Когда вы отвечаете на карточку, другие карточки той же заметки, которые нужно повторить сегодня, ждут до завтра: её другие пропуски, маски на изображении и обратная карточка.",
+    buryRelatedCram: "В зубрёжке и экзаменах по-прежнему спрашиваются все карточки.",
+    buryRelatedAgain: "Карточка с оценкой «Снова» всё равно вернётся сегодня.",
     reviewOrderLabel: "Порядок повторения",
     reviewOrderDesc: "Порядок повторения карточек",
     newCardOrderLabel: "Порядок новых карточек",

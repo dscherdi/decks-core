@@ -150,6 +150,7 @@ export const hi: Translations = {
     back: "वापस",
     navCards: "कार्ड",
     navAi: "एआई",
+    navLibrary: "लाइब्रेरी",
     overline: "आगे क्या",
     minutes: "आज लगभग {minutes} मिनट",
     minute: "आज लगभग एक मिनट",
@@ -835,6 +836,8 @@ export const hi: Translations = {
     newCardsDueTooltip: "{count} नए कार्ड देय हैं",
     reviewCardsGroupTooltip:
       "आज {count} समीक्षा कार्ड उपलब्ध हैं (सीमा: प्रति डेक {limit})",
+    newCardsSharedTooltip: "आज {count} नए कार्ड उपलब्ध हैं (सीमा: पूरे समूह पर {limit})",
+    reviewCardsSharedTooltip: "आज {count} समीक्षा कार्ड उपलब्ध हैं (सीमा: पूरे समूह पर {limit})",
     reviewCardsLimitTooltip:
       "आज {count} समीक्षा कार्ड उपलब्ध हैं (सीमा: {limit})",
     reviewCardsDueTooltip: "{count} समीक्षा कार्ड देय हैं",
@@ -1271,6 +1274,11 @@ export const hi: Translations = {
     clozeHideOption: "सभी क्लोज़ छिपाएं",
     clozeLinesLabel: "क्लोज़ को पंक्ति के अनुसार समूहित करें",
     clozeLinesDesc: "एक ही पंक्ति के क्लोज़ एक साथ छिपाए, दिखाए और रेट किए जाते हैं। हर एक का अपना शेड्यूल रहता है।",
+    clozeLinesBuryNote: "संबंधित कार्ड छिपाने पर, जिस पंक्ति का आप उत्तर देते हैं वह एक कार्ड गिनी जाती है और दूसरी पंक्तियों के क्लोज़ कल तक इंतज़ार करते हैं।",
+    buryRelatedLabel: "संबंधित कार्ड छिपाएं",
+    buryRelatedDesc: "जब आप किसी कार्ड का उत्तर देते हैं, तो उसी नोट के आज देय बाकी कार्ड कल तक इंतज़ार करते हैं: उसके दूसरे क्लोज़, चित्र मास्क और उसका उल्टा कार्ड।",
+    buryRelatedCram: "गहन अभ्यास और परीक्षाएं फिर भी हर कार्ड पूछती हैं।",
+    buryRelatedAgain: "जिस कार्ड को आप फिर से रेट करते हैं, वह फिर भी आज लौटता है।",
     reviewOrderLabel: "समीक्षा क्रम",
     reviewOrderDesc: "वह क्रम जिसमें कार्ड की समीक्षा की जाती है",
     newCardOrderLabel: "नए कार्डों का क्रम",
