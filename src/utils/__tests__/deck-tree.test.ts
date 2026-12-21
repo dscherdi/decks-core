@@ -153,6 +153,16 @@ describe("buildDeckTree — Files", () => {
     expect([...findNode(tree, "dir:German")!.deckIds].sort()).toEqual(["fa", "fb", "fc"]);
   });
 
+  it("counts a folder with the given counter, and sums its children without one", () => {
+    const counter = (ids: readonly string[]) => (ids.includes("fc") ? { newCount: 7, dueCount: 2 } : undefined);
+    const tree = build({ fileDecks, getStats: stats, branchCounts: counter });
+    expect(findNode(tree, "dir:German")).toMatchObject({ newCount: 7, dueCount: 2 });
+    expect(findNode(tree, "dir:German/Books/Book 1")).toMatchObject({ newCount: 25, dueCount: 1 });
+    expect(findNode(tree, "fc")).toMatchObject({ newCount: 20, dueCount: 3 });
+    const kept = filterDeckTree(tree, "redewendungen", counter);
+    expect(findNode(kept, "dir:German")).toMatchObject({ newCount: 7, dueCount: 2 });
+  });
+
   it("rolls up the new-card-limit flag", () => {
     const limited = fileDeck("fa", "1.Book 01", "German/Books/Book 1/1.Book 01.md", profile({ hasNewCardsLimitEnabled: true }));
     const tree = build({ fileDecks: [limited, fileDecks[1]], getStats: stats });

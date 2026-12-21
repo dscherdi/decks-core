@@ -116,6 +116,7 @@ describe("a group's counts as its review serves them", () => {
     expect(
       groupDayCounts({ deckIds: ["alpha", "beta"], profile: perDeck, deckLimits: true }, raw, profiles, none).newCount
     ).toBe(3);
+    expect(groupDayCounts({ deckIds: ["alpha", "beta"] }, raw, profiles, none).newCount).toBe(3);
   });
 
   it("leaves exam decks and decks without a profile out", () => {

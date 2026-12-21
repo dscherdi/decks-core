@@ -82,7 +82,12 @@ export interface BuildDeckTreeInput {
   flat?: boolean;
   /** Installed package titles by package ref, naming the folder of a package with several decks. */
   directoryTitles?: ReadonlyMap<string, string>;
+  /** New and due cards of a folder's decks studied together; without it a folder sums its children. */
+  branchCounts?: BranchCounts;
 }
+
+/** New and due cards of decks studied together, or undefined when they cannot be counted. */
+export type BranchCounts = (deckIds: readonly string[]) => { newCount: number; dueCount: number } | undefined;
 
 const PACKAGE_NODE_PREFIX = "pkg:";
 
@@ -117,7 +122,7 @@ function dirSegments(filepath: string): string[] {
  * it through `filterDeckTree` / `sortDeckTree` / `flattenDeckTree`.
  */
 export function buildDeckTree(input: BuildDeckTreeInput): DeckTree {
-  const { fileDecks, deckGroups, customDeckGroups, getStats, pinnedIds, minDeckCardCount, flat, directoryTitles } = input;
+  const { fileDecks, deckGroups, customDeckGroups, getStats, pinnedIds, minDeckCardCount, flat, directoryTitles, branchCounts } = input;
   const minCount = Number.isFinite(minDeckCardCount) && minDeckCardCount > 0 ? minDeckCardCount : 0;
 
   // Section names are resolved here rather than stored, so a rebuilt tree always
@@ -229,7 +234,7 @@ export function buildDeckTree(input: BuildDeckTreeInput): DeckTree {
   if (directorySection.children.length > 0) sections.push(directorySection);
 
   // Roll up counts / ids / limit flags over the FULL tree (pinned included).
-  for (const section of sections) rollup(section, getStats, pinnedIds);
+  for (const section of sections) rollup(section, getStats, pinnedIds, branchCounts);
 
   // A section total is the sum over its UNIQUE member decks — not a sum of its
   // (possibly overlapping) child rows. This matters for the flat Tags view,
@@ -277,7 +282,8 @@ function finalizeTagKinds(node: TreeNode): void {
 function rollup(
   node: TreeNode,
   getStats: (id: string) => NodeStats | undefined,
-  pinnedIds: ReadonlySet<string>
+  pinnedIds: ReadonlySet<string>,
+  branchCounts?: BranchCounts
 ): void {
   if (node.kind === "leaf") {
     if (node.fileDeck) {
@@ -306,7 +312,7 @@ function rollup(
     return;
   }
 
-  for (const child of node.children) rollup(child, getStats, pinnedIds);
+  for (const child of node.children) rollup(child, getStats, pinnedIds, branchCounts);
 
   if (node.group) {
     // Backed tag folder: the group already deep-aggregates its subtree, so use
@@ -323,6 +329,15 @@ function rollup(
   }
 
   aggregate(node);
+  if (node.kind === "folder") countBranch(node, branchCounts);
+}
+
+/** A folder without a tag of its own counts what studying its decks together serves. */
+function countBranch(node: TreeNode, branchCounts?: BranchCounts): void {
+  const counts = branchCounts?.(node.deckIds);
+  if (!counts) return;
+  node.newCount = counts.newCount;
+  node.dueCount = counts.dueCount;
 }
 
 /** Sum a branch's counts / ids / limit flags from its (already-rolled) children. */
@@ -358,13 +373,13 @@ function extractPinned(node: TreeNode, pinnedSection: TreeNode): void {
  * Keep leaves whose name (or backing tag) matches `query`; keep a branch if its
  * own name matches or any descendant survives. Empty query is a no-op.
  */
-export function filterDeckTree(tree: DeckTree, query: string): DeckTree {
+export function filterDeckTree(tree: DeckTree, query: string, branchCounts?: BranchCounts): DeckTree {
   const q = query.trim().toLowerCase();
   if (!q) return tree;
   const deckStats = collectDeckStats(tree);
   return {
-    pinned: filterBranch(tree.pinned, q, deckStats) ?? emptyLike(tree.pinned),
-    sections: tree.sections.map((s) => filterBranch(s, q, deckStats) ?? emptyLike(s)),
+    pinned: filterBranch(tree.pinned, q, deckStats, branchCounts) ?? emptyLike(tree.pinned),
+    sections: tree.sections.map((s) => filterBranch(s, q, deckStats, branchCounts) ?? emptyLike(s)),
   };
 }
 
@@ -388,14 +403,14 @@ function collectDeckStats(tree: DeckTree): DeckCounts {
 }
 
 /** A branch kept only for its matching descendants totals those, each deck once. */
-function totalKept(node: TreeNode, kids: TreeNode[], deckStats: DeckCounts): TreeNode {
+function totalKept(node: TreeNode, kids: TreeNode[], deckStats: DeckCounts, branchCounts?: BranchCounts): TreeNode {
   const ids = [...new Set(kids.flatMap((k) => k.deckIds))];
   const known = ids.every((id) => deckStats.has(id));
   const sum = (pick: (k: { newCount: number; dueCount: number }) => number): number =>
     known
       ? ids.reduce((n, id) => n + pick(deckStats.get(id)!), 0)
       : kids.reduce((n, k) => n + pick(k), 0);
-  return {
+  const kept: TreeNode = {
     ...node,
     children: kids,
     deckIds: ids,
@@ -403,6 +418,8 @@ function totalKept(node: TreeNode, kids: TreeNode[], deckStats: DeckCounts): Tre
     dueCount: sum((k) => k.dueCount),
     hasLimit: kids.some((k) => k.hasLimit),
   };
+  if (kept.kind === "folder" && !kept.group) countBranch(kept, branchCounts);
+  return kept;
 }
 
 function matchesQuery(node: TreeNode, q: string): boolean {
@@ -411,14 +428,14 @@ function matchesQuery(node: TreeNode, q: string): boolean {
   return tag ? tag.toLowerCase().includes(q) : false;
 }
 
-function filterBranch(node: TreeNode, q: string, deckStats: DeckCounts): TreeNode | null {
+function filterBranch(node: TreeNode, q: string, deckStats: DeckCounts, branchCounts?: BranchCounts): TreeNode | null {
   if (node.kind === "leaf") return matchesQuery(node, q) ? node : null;
   const kids = node.children
-    .map((c) => filterBranch(c, q, deckStats))
+    .map((c) => filterBranch(c, q, deckStats, branchCounts))
     .filter((c): c is TreeNode => c !== null);
   // A branch matching in its own right keeps its own totals; otherwise it totals what survived.
   if (matchesQuery(node, q)) return { ...node, children: kids };
-  return kids.length > 0 ? totalKept(node, kids, deckStats) : null;
+  return kids.length > 0 ? totalKept(node, kids, deckStats, branchCounts) : null;
 }
 
 /**

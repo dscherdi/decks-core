@@ -130,7 +130,8 @@ export function limitGroupCounts(rows: readonly (DayCounts & { deckId: string })
 /** A deck group as its review limits it: its decks follow the group's profile unless each keeps its own. */
 export interface LimitedGroup {
   deckIds: readonly string[];
-  profile: PooledLimitProfile;
+  /** Without one, each deck keeps its own limits. */
+  profile?: PooledLimitProfile;
   deckLimits?: boolean;
 }
 
@@ -145,7 +146,7 @@ export function groupDayCounts(
   for (const deckId of group.deckIds) {
     const own = profiles.get(deckId);
     if (!own || own.examEnabled) continue;
-    const profile = group.deckLimits ? own : group.profile;
+    const profile = group.deckLimits || !group.profile ? own : group.profile;
     if (profile.examEnabled) continue;
     members.push({ deckId, profile });
   }

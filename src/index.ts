@@ -1004,6 +1004,7 @@ export type {
   DeckTree,
   FlatRow,
   BuildDeckTreeInput,
+  BranchCounts,
 } from "./utils/deck-tree";
 export {
   ALL_SCOPE,
