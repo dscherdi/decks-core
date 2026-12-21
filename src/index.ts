@@ -13,6 +13,7 @@ export * from "./algorithm/fsrs-optimizer";
 export * from "./database/types";
 export {
   SQL_QUERIES,
+  NOT_EXAM_DECK_CARD,
   CREATE_TABLES_SQL,
   DIRECTORY_TABLES_SQL,
   CURRENT_SCHEMA_VERSION,
@@ -1119,3 +1120,4 @@ export { formatMessage, formatSegments } from "./i18n/message";
 export type { MessageParams, MessageSegment } from "./i18n/message";
 export { SUPPORTED_LANGUAGES } from "./i18n/locales";
 export type { LanguageCode, LanguagePreference, Translations } from "./i18n/locales";
+export { choiceCounts, choiceServes, splitDue, type SessionCards, type SessionCardCounts } from "./utils/session-choice";

@@ -1424,6 +1424,10 @@ export function buildMigrationSQL(db: Database): string {
 // Migration helper functions
 
 // SQL Query Constants
+/** Exam decks are tested, not reviewed, so custom deck reviews leave their cards out. */
+export const NOT_EXAM_DECK_CARD =
+  "f.deck_id NOT IN (SELECT d.id FROM decks d JOIN deckprofiles p ON p.id = d.profile_id WHERE p.exam_enabled = 1 AND p.deleted_at IS NULL)";
+
 export const SQL_QUERIES = {
   // AI workbench
   INSERT_AI_SESSION: `
@@ -2094,6 +2098,7 @@ export const SQL_QUERIES = {
     WHERE cdc.custom_deck_id = ? AND f.state = 'new' AND f.due_date <= ?
       AND f.suspended_at IS NULL
       AND (f.buried_until IS NULL OR f.buried_until <= ?)
+      AND ${NOT_EXAM_DECK_CARD}
   `,
 
   COUNT_DUE_CARDS_CUSTOM_DECK: `
@@ -2102,6 +2107,7 @@ export const SQL_QUERIES = {
     WHERE cdc.custom_deck_id = ? AND f.state = 'review' AND f.due_date <= ?
       AND f.suspended_at IS NULL
       AND (f.buried_until IS NULL OR f.buried_until <= ?)
+      AND ${NOT_EXAM_DECK_CARD}
   `,
 
   COUNT_TOTAL_CARDS_CUSTOM_DECK: `
@@ -2115,6 +2121,7 @@ export const SQL_QUERIES = {
     WHERE cdc.custom_deck_id = ? AND f.due_date <= ? AND f.state = 'review'
       AND f.suspended_at IS NULL
       AND (f.buried_until IS NULL OR f.buried_until <= ?)
+      AND ${NOT_EXAM_DECK_CARD}
     ORDER BY f.due_date ASC
   `,
 
@@ -2124,6 +2131,7 @@ export const SQL_QUERIES = {
     WHERE cdc.custom_deck_id = ? AND f.due_date <= ? AND f.state = 'new'
       AND f.suspended_at IS NULL
       AND (f.buried_until IS NULL OR f.buried_until <= ?)
+      AND ${NOT_EXAM_DECK_CARD}
     ORDER BY f.due_date ASC
   `,
 

@@ -123,6 +123,13 @@ export interface NewSession {
   deckFilePath: string;
 }
 
+/** An allowance a session counts some of its cards in: a custom deck's cards, or decks' cards up to `left`. */
+interface Allowance {
+  customId: string | null;
+  deckIds: string[];
+  left: number;
+}
+
 /**
  * Unified scheduler that consolidates all card selection and scheduling logic.
  * Handles deterministic card selection, FSRS-based interval calculation,
@@ -151,6 +158,8 @@ export class Scheduler {
   private deckCache = new Map<string, DeckWithProfile>();
   /** The current review session's own options, if it was started with any. */
   private sessionOptions: SessionOptions | null = null;
+  /** The group or custom deck the current review session studies; null for one deck. */
+  private sessionScope: { group: DeckGroup } | { custom: CustomDeckGroup } | null = null;
 
   constructor(
     db: IDatabaseService,
@@ -193,6 +202,7 @@ export class Scheduler {
   ): Promise<NewSession> {
     this.debugLog(`Starting review session for deck: ${deckId}`);
     this.sessionOptions = options ?? null;
+    this.sessionScope = null;
     // Profiles may have changed since the last session.
     this.deckCache.clear();
     const deck = await this.db.getDeckWithProfile(deckId);
@@ -319,6 +329,11 @@ export class Scheduler {
     this.deckCache.clear(); // session boundary — re-read config next session
     this.reviewGroups.clear();
     this.currentSessionId = sessionId;
+    // A session's own options and scope end with it, so later look-ups use the profiles again.
+    if (sessionId === null) {
+      this.sessionOptions = null;
+      this.sessionScope = null;
+    }
   }
 
   /**
@@ -328,22 +343,114 @@ export class Scheduler {
     return this.currentSessionId;
   }
 
-  /** Suspend a card, taking it out of the current session's goal if it had not been graded there. */
+  /** Suspend a card, taking out of the current session's goal what the session would still have served of it. */
   async suspendCard(cardId: string): Promise<void> {
-    await this.noteSetAside(cardId);
-    await this.db.suspendCard(cardId);
+    await this.setAsideAround(await this.ungradedDeckOf(cardId), () => this.db.suspendCard(cardId));
   }
 
   /** Bury a card until `untilIso`, taking it out of the current session's goal like suspend. */
   async buryCard(cardId: string, untilIso: string): Promise<void> {
-    await this.noteSetAside(cardId);
-    await this.db.buryCard(cardId, untilIso);
+    await this.setAsideAround(await this.ungradedDeckOf(cardId), () => this.db.buryCard(cardId, untilIso));
   }
 
-  private async noteSetAside(cardId: string): Promise<void> {
+  /** The card's deck, unless the session already graded it: a graded card is counted as done and stays in the goal. */
+  private async ungradedDeckOf(cardId: string): Promise<string[]> {
     const sessionId = this.currentSessionId;
-    if (!sessionId || (await this.db.isCardReviewedInSession(sessionId, cardId))) return;
-    this.setAsideInSession.set(sessionId, (this.setAsideInSession.get(sessionId) ?? 0) + 1);
+    if (sessionId && (await this.db.isCardReviewedInSession(sessionId, cardId))) return [];
+    const card = await this.db.getFlashcardById(cardId);
+    return card ? [card.deckId] : [];
+  }
+
+  /**
+   * Runs a change that hides cards of `deckIds`, then takes from the session's goal what it would still
+   * have served of them: other cards may take their places within an allowance. Returns the amount taken.
+   */
+  private async setAsideAround(deckIds: readonly string[], change: () => Promise<void>, now: Date = new Date()): Promise<number> {
+    const sessionId = this.currentSessionId;
+    if (!sessionId || deckIds.length === 0) {
+      await change();
+      return 0;
+    }
+    const plans: { kind: "new" | "review"; allowance: Allowance; before: number }[] = [];
+    for (const kind of ["new", "review"] as const) {
+      if (kind === "new" ? !this.wantsNew() : !this.wantsDue()) continue;
+      for (const allowance of await this.allowancesFor(kind, deckIds)) {
+        plans.push({ kind, allowance, before: await this.countServable(kind, allowance, now) });
+      }
+    }
+    await change();
+    let share = 0;
+    for (const { kind, allowance, before } of plans) {
+      const after = await this.countServable(kind, allowance, now);
+      share += Math.max(0, Math.min(before, allowance.left) - Math.min(after, allowance.left));
+    }
+    if (share > 0) this.setAsideInSession.set(sessionId, (this.setAsideInSession.get(sessionId) ?? 0) + share);
+    return share;
+  }
+
+  /** The allowances the session counts these decks' cards of one kind in: its own number, its group's pools, or each deck's limit. */
+  private async allowancesFor(kind: "new" | "review", deckIds: readonly string[]): Promise<Allowance[]> {
+    const scope = this.sessionScope;
+    if (scope && "custom" in scope) return [{ customId: scope.custom.id, deckIds: [], left: Infinity }];
+    const cap = kind === "new" ? this.sessionOptions?.newCards : this.sessionOptions?.reviews;
+    if (cap !== undefined) {
+      const all = scope ? (await this.groupMembers(scope.group)).map((member) => member.deckId) : [...deckIds];
+      const left = kind === "new" ? await this.sessionNewLeft() : await this.sessionReviewLeft();
+      return [{ customId: null, deckIds: all, left: Math.max(0, left) }];
+    }
+    if (scope) {
+      const limits = await this.groupLimits(await this.groupMembers(scope.group));
+      const keys = new Set(deckIds.flatMap((id) => limits.poolOf.get(id) ?? []));
+      return [...keys].flatMap((key) => {
+        const pool = limits.pools.get(key);
+        return pool ? [{ customId: null, deckIds: pool.deckIds, left: kind === "new" ? pool.newLeft : pool.reviewLeft }] : [];
+      });
+    }
+    const out: Allowance[] = [];
+    for (const deckId of new Set(deckIds)) {
+      const deck = await this.getCachedDeck(deckId);
+      if (!deck) continue;
+      const { profile } = deck;
+      const studied = await this.db.getDailyReviewCounts(deckId, this.settings.review.nextDayStartsAt);
+      const left =
+        kind === "new"
+          ? profile.hasNewCardsLimitEnabled && profile.newCardsPerDay >= 0
+            ? Math.max(0, profile.newCardsPerDay - studied.newCount)
+            : Infinity
+          : profile.hasReviewCardsLimitEnabled && profile.reviewCardsPerDay >= 0
+            ? Math.max(0, profile.reviewCardsPerDay - studied.reviewCount)
+            : Infinity;
+      out.push({ customId: null, deckIds: [deckId], left });
+    }
+    return out;
+  }
+
+  /** New or due cards an allowance's decks could still serve the session now. */
+  private async countServable(kind: "new" | "review", allowance: Allowance, now: Date): Promise<number> {
+    if (allowance.customId !== null) {
+      return kind === "new"
+        ? await this.db.countNewCardsCustomDeck(allowance.customId)
+        : await this.db.countDueCardsCustomDeck(allowance.customId);
+    }
+    if (allowance.deckIds.length === 0) return 0;
+    const placeholders = allowance.deckIds.map(() => "?").join(",");
+    const visible = "suspended_at IS NULL AND (buried_until IS NULL OR buried_until <= ?)";
+    if (kind === "new") {
+      const rows = await this.db.querySql<{ count: number }>(
+        `SELECT COUNT(*) AS count FROM flashcards WHERE deck_id IN (${placeholders}) AND state = 'new' AND ${visible}`,
+        [...allowance.deckIds, now.toISOString()],
+        { asObject: true }
+      );
+      return rows[0]?.count ?? 0;
+    }
+    const filter = this.dueFilter(now);
+    const rows = await this.db.querySql<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM flashcards
+       WHERE deck_id IN (${placeholders}) AND state = 'review' AND due_date <= ? AND ${visible}${filter.sql}`,
+      [...allowance.deckIds, new Date(now.getTime() + 25 * 60 * 1000).toISOString(), now.toISOString(), ...filter.params],
+      { asObject: true }
+    );
+    return rows[0]?.count ?? 0;
   }
 
   /**
@@ -1323,12 +1430,11 @@ export class Scheduler {
     }
     if (ids.size === 0) return;
     const sessionId = this.currentSessionId;
-    const before = sessionId ? await this.servableCounts(first.deckId, now) : null;
-    await this.db.batchBuryCards([...ids], this.getBuryUntilForNextDay(now));
-    const setAside = before ? await this.servedShare(first, before, now) : 0;
-    if (sessionId && setAside > 0) {
-      this.setAsideInSession.set(sessionId, (this.setAsideInSession.get(sessionId) ?? 0) + setAside);
-    }
+    const setAside = await this.setAsideAround(
+      [first.deckId],
+      () => this.db.batchBuryCards([...ids], this.getBuryUntilForNextDay(now)),
+      now
+    );
     this.buriedByLog.set(logId, { sessionId, cardIds: [...ids], setAside });
   }
 
@@ -1342,37 +1448,6 @@ export class Scheduler {
       const left = (this.setAsideInSession.get(buried.sessionId) ?? 0) - buried.setAside;
       this.setAsideInSession.set(buried.sessionId, Math.max(0, left));
     }
-  }
-
-  /** New and due cards a session could still serve from the deck. */
-  private async servableCounts(deckId: string, now: Date): Promise<{ fresh: number; due: number }> {
-    return {
-      fresh: this.wantsNew() ? await this.getNewCardCount(deckId) : 0,
-      due: this.wantsDue() ? await this.getDueCardCount(now, deckId) : 0,
-    };
-  }
-
-  /** How many cards burying took out of what the session would still have served, given its allowances. */
-  private async servedShare(card: Flashcard, before: { fresh: number; due: number }, now: Date): Promise<number> {
-    const deck = await this.getCachedDeck(card.deckId);
-    if (!deck) return 0;
-    const after = await this.servableCounts(card.deckId, now);
-    const studied = await this.db.getDailyReviewCounts(card.deckId, this.settings.review.nextDayStartsAt);
-    const { profile } = deck;
-    const newLeft =
-      this.sessionOptions?.newCards !== undefined
-        ? await this.sessionNewLeft()
-        : profile.hasNewCardsLimitEnabled && profile.newCardsPerDay >= 0
-          ? Math.max(0, profile.newCardsPerDay - studied.newCount)
-          : Infinity;
-    const reviewLeft =
-      this.sessionOptions?.reviews !== undefined
-        ? await this.sessionReviewLeft()
-        : profile.hasReviewCardsLimitEnabled && profile.reviewCardsPerDay >= 0
-          ? Math.max(0, profile.reviewCardsPerDay - studied.reviewCount)
-          : Infinity;
-    const share = (was: number, is: number, left: number): number => Math.max(0, Math.min(was, left) - Math.min(is, left));
-    return share(before.fresh, after.fresh, newLeft) + share(before.due, after.due, reviewLeft);
   }
 
   /** Whether the card's profile hides, reveals and rates the clozes on one line together. */
@@ -1509,6 +1584,7 @@ export class Scheduler {
   ): Promise<NewSession> {
     this.debugLog(`Starting review session for deck group: ${deckGroup.name}`);
     this.sessionOptions = options ?? null;
+    this.sessionScope = { group: deckGroup };
     // Profiles may have changed since the last session.
     this.deckCache.clear();
 
@@ -2149,6 +2225,7 @@ export class Scheduler {
     now: Date = new Date(),
   ): Promise<NewSession> {
     this.sessionOptions = null;
+    this.sessionScope = { custom: customDeck };
     this.debugLog(`Starting review session for custom deck: ${customDeck.name}`);
 
     const dueCount = await this.db.countDueCardsCustomDeck(customDeck.id);
