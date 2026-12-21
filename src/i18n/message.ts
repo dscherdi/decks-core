@@ -62,7 +62,7 @@ function pluralBranches(body: string): Map<string, string> {
 /** A count, also when the caller already formatted it ("1.234", "1,234", "1 234" are all 1234). */
 function countOf(value: string | number): number {
   if (typeof value === "number") return value;
-  const compact = value.replace(/[\s  '’]/g, "");
+  const compact = value.replace(/[\s\u00A0\u202F'\u2019]/g, "");
   if (/^-?\d{1,3}([.,]\d{3})+$/.test(compact)) return Number(compact.replace(/[.,]/g, ""));
   return Number(compact.replace(",", "."));
 }
