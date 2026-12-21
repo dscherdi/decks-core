@@ -60,6 +60,9 @@ export function dpkgProfileFrom(profile: DeckProfile, key: string): DpkgProfile 
     ttsLang: profile.ttsLang && TTS_LANG_PATTERN.test(profile.ttsLang) ? profile.ttsLang : null,
     ttsRate: typeof ttsRate === "number" && ttsRate >= 0.1 && ttsRate <= 10 ? ttsRate : null,
     ...(profile.inlineCardsEnabled ? { inlineCards: true } : {}),
+    ...(profile.groupDailyLimits ? { groupDailyLimits: true } : {}),
+    ...(profile.buryRelatedCards ? { buryRelatedCards: true } : {}),
+    ...(profile.clozeGroupByLine ? { clozeGroupByLine: true } : {}),
   };
 }
 
@@ -169,10 +172,10 @@ export function packageProfileColumns(profile: DirectoryPackageProfile): Record<
     fsrs_profile: "STANDARD",
     cloze_enabled: 1,
     cloze_show_context: s.clozeShowContext,
-    cloze_group_by_line: 0,
+    cloze_group_by_line: s.clozeGroupByLine ? 1 : 0,
     inline_cards: s.inlineCards ? 1 : 0,
-    group_daily_limits: 0,
-    bury_related_cards: 0,
+    group_daily_limits: s.groupDailyLimits ? 1 : 0,
+    bury_related_cards: s.buryRelatedCards ? 1 : 0,
     exam_enabled: profile.exam ? 1 : 0,
     exam_settings: profile.exam ? JSON.stringify(profile.exam) : "{}",
     tts_voice: null,

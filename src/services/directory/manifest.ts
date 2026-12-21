@@ -54,6 +54,12 @@ export interface DpkgProfile {
   ttsRate: number | null;
   /** Absent unless the author's profile reads inline cards. */
   inlineCards?: boolean;
+  /** Absent unless the decks on this profile share one daily allowance instead of one each. */
+  groupDailyLimits?: boolean;
+  /** Absent unless answering a card buries its related cards (reverse, sibling clozes) until the next day. */
+  buryRelatedCards?: boolean;
+  /** Absent unless the clozes on one line are hidden, revealed and rated together. */
+  clozeGroupByLine?: boolean;
 }
 
 export const DPKG_DAILY_LIMIT_MAX = 9999;
@@ -350,6 +356,9 @@ function profileEntry(value: JsonObject[string]): DpkgProfile {
     ttsLang,
     ttsRate,
     ...(value.inlineCards === true ? { inlineCards: true } : {}),
+    ...(value.groupDailyLimits === true ? { groupDailyLimits: true } : {}),
+    ...(value.buryRelatedCards === true ? { buryRelatedCards: true } : {}),
+    ...(value.clozeGroupByLine === true ? { clozeGroupByLine: true } : {}),
   };
 }
 

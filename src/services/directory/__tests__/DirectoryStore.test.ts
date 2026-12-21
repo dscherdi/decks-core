@@ -81,7 +81,8 @@ function profileRow(db: Database, id: string) {
     db,
     `SELECT name, has_new_cards_limit_enabled AS newLimit, new_cards_per_day AS newPerDay, review_order AS reviewOrder,
        learning_steps AS learningSteps, fsrs_request_retention AS retention, cloze_show_context AS clozeContext,
-       exam_enabled AS examEnabled, exam_settings AS examSettings, tts_lang AS ttsLang, created, modified, deleted_at AS deletedAt
+       exam_enabled AS examEnabled, exam_settings AS examSettings, tts_lang AS ttsLang, group_daily_limits AS groupLimits,
+       bury_related_cards AS buryRelated, cloze_group_by_line AS clozeLines, created, modified, deleted_at AS deletedAt
      FROM deckprofiles WHERE id = ?`,
     [id]
   )[0];
@@ -305,7 +306,7 @@ describe("directory decks in the main database", () => {
     const settings = { ...DEFAULT_EXAM_SETTINGS, questionCount: 5, passScorePct: 70 };
     const profiles: PackageProfiles = {
       list: [
-        packageProfile("steady", { newCardsPerDay: 15, reviewOrder: "random", learningSteps: "1m 10m", ttsLang: "de-DE" }),
+        packageProfile("steady", { newCardsPerDay: 15, reviewOrder: "random", learningSteps: "1m 10m", ttsLang: "de-DE", groupDailyLimits: true, buryRelatedCards: true, clozeGroupByLine: true }),
         packageProfile("final", { newCardsPerDay: 0, requestRetention: 0.85, clozeShowContext: "open" }),
       ],
       byDeck: { west: "steady", east: "final" },
@@ -323,12 +324,15 @@ describe("directory decks in the main database", () => {
       reviewOrder: "random",
       learningSteps: "1m 10m",
       ttsLang: "de-DE",
+      groupLimits: 1,
+      buryRelated: 1,
+      clozeLines: 1,
       examEnabled: 0,
       created: "2026-10-01T10:00:00.000Z",
       modified: "2026-10-01T10:00:00.000Z",
     });
     const finalRow = profileRow(db, final);
-    expect(finalRow).toMatchObject({ name: "World capitals · Eastern Europe", newPerDay: 0, retention: 0.85, clozeContext: "open", examEnabled: 1 });
+    expect(finalRow).toMatchObject({ name: "World capitals · Eastern Europe", newPerDay: 0, retention: 0.85, clozeContext: "open", examEnabled: 1, groupLimits: 0, buryRelated: 0, clozeLines: 0 });
     expect(JSON.parse(String(finalRow.examSettings))).toEqual(settings);
   });
 

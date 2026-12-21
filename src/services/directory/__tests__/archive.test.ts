@@ -140,6 +140,17 @@ describe(".dpkg packages", () => {
     expect(shared.decks.map((deck) => deck.profile)).toEqual(["steady", "steady"]);
   });
 
+  it("reads the shared-limit, bury and cloze-line switches only when a profile sets them to true", async () => {
+    const { manifest } = await unpackDpkg(await buildPackage(REF, 1, course()), { includeMedia: false });
+    const decks = manifest.decks.map((deck) => ({ ...deck, profile: "steady" }));
+    for (const field of ["groupDailyLimits", "buryRelatedCards", "clozeGroupByLine"] as const) {
+      const read = (value: unknown) =>
+        parseDpkgManifest(JSON.stringify({ ...manifest, decks, profiles: [{ ...packageProfile("steady"), [field]: value }] })).profiles[0];
+      expect(read(true)[field]).toBe(true);
+      for (const value of [false, "true", 1, null]) expect(read(value)).not.toHaveProperty(field);
+    }
+  });
+
   it("refuses a deck list that names a deck twice, misses a key or miscounts", async () => {
     const { manifest } = await unpackDpkg(await buildPackage(REF, 1, course()), { includeMedia: false });
     const [vocabulary, grammar] = manifest.decks;

@@ -117,6 +117,27 @@ describe("package profiles", () => {
     ]);
   });
 
+  it("carries shared limits, burying and cloze line groups to the installed profile, where a learner may turn them off", () => {
+    const switches = { groupDailyLimits: true, buryRelatedCards: true, clozeGroupByLine: true };
+    expect(dpkgProfileFrom({ ...author, ...switches }, "shared")).toMatchObject(switches);
+    const own = dpkgProfileFrom(author, "own");
+    for (const field of Object.keys(switches)) expect(own).not.toHaveProperty(field);
+    const [shared] = directoryPackageProfiles({
+      publisher: { id: "decksmd", name: "" },
+      slug: "spanish",
+      title: "Spanish A1",
+      decks: [deck("words", "Words", "shared"), deck("grammar", "Grammar", "shared")],
+      profiles: [packageProfile("shared", { newCardsPerDay: 20, ...switches })],
+    });
+    const base = packageProfileColumns(shared);
+    expect(base).toMatchObject({ group_daily_limits: 1, bury_related_cards: 1, cloze_group_by_line: 1 });
+    expect(nextLearnerSettings(base, {}, learnerColumnsFromUpdates({ groupDailyLimits: false, buryRelatedCards: false }))).toEqual({
+      group_daily_limits: 0,
+      bury_related_cards: 0,
+    });
+    expect(nextLearnerSettings(base, {}, learnerColumnsFromUpdates(switches))).toEqual({});
+  });
+
   it("keeps only a learner's own study settings, and only valid ones", () => {
     expect(
       parseLearnerSettings(
