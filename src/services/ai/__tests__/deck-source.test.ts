@@ -90,6 +90,14 @@ describe("deckSourceCards", () => {
     expect(cards[0].text).toBe("Osmosis\nAnswer: Water crosses a membrane");
   });
 
+  it("keeps comparisons in a code block when it drops a cloze's marks", () => {
+    const code = "```python\nif a == b and b == c:\n    pass\n```";
+    const { cards } = cardsOf([
+      card({ type: "cloze", front: "Branch", back: `${code}\nIt is ==true==.`, clozeText: "true", clozeOrder: 0 }),
+    ]);
+    expect(cards[0].text).toBe(`Branch\nAnswer: ${code}\nIt is true.`);
+  });
+
   it("counts a reverse card with the card it reads backwards", () => {
     const { cards } = cardsOf([card({ front: "le chat", back: "cat" }), card({ id: "rcard_1", front: "cat", back: "le chat", lapses: 2 })]);
     expect(cards).toHaveLength(1);

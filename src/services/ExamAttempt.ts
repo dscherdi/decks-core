@@ -18,6 +18,7 @@ import { classifyExamBody, type ExamBodyClassification, type ExamOption } from "
 import {
   checkTypeInGradability,
   getTypeInAnswerLine,
+  isCodeCloze,
   indexSetsEqual,
   isTypedAnswerCorrect,
   localMeaningVerdict,
@@ -25,7 +26,7 @@ import {
   stripInlineMarkdown,
 } from "./ExamGrading";
 import { sampleWithoutReplacement, shuffleInPlace } from "../utils/sampling";
-import { scanClozeDeletions, scanLineDeletions } from "../utils/cloze-scanner";
+import { lineAlone, replaceClozeDeletions, scanClozeDeletions } from "../utils/cloze-scanner";
 
 const PROMPT_SNAPSHOT_LENGTH = 200;
 
@@ -52,6 +53,8 @@ export interface ExamQuestion {
   options: ExamOption[] | null; // file order — grading indices
   displayOrder: number[] | null; // presentation permutation
   expectedAnswer: string | null;
+  /** The answer is code: shown as written, not as markdown. */
+  answerInCode?: boolean;
   isCloze: boolean;
   clozeContext: string | null; // cloze body (the front when there is no back), blanked, target = sentinel
   notes: string;
@@ -114,22 +117,13 @@ function buildClozeContext(
   clozeOrder: number,
   showContext: boolean
 ): string {
-  let order = 0;
   let targetLineIndex = 0;
-  // Numbered as the parser numbers them, so a ==x== inside inline code is not a deletion.
-  const lines = back.split("\n").map((line, lineIndex) => {
-    let out = "";
-    let at = 0;
-    for (const deletion of scanLineDeletions(line)) {
-      const isTarget = order === clozeOrder;
-      if (isTarget) targetLineIndex = lineIndex;
-      order++;
-      out += line.slice(at, deletion.start) + (isTarget ? EXAM_TARGET_BLANK : EXAM_INERT_BLANK);
-      at = deletion.end;
-    }
-    return out + line.slice(at);
+  const blanked = replaceClozeDeletions(back, (deletion) => {
+    if (deletion.order !== clozeOrder) return EXAM_INERT_BLANK;
+    targetLineIndex = deletion.lineIndex;
+    return EXAM_TARGET_BLANK;
   });
-  return showContext ? lines.join("\n") : lines[targetLineIndex];
+  return showContext ? blanked : lineAlone(blanked, targetLineIndex);
 }
 
 /** A typed answer that string grading cannot judge honestly is left out. */
@@ -141,7 +135,7 @@ function typedAnswerFits(answer: string, typedGrading: TypedGradingMode): boolea
 
 type ExerciseDraft = Pick<
   ExamQuestion,
-  "kind" | "stem" | "options" | "expectedAnswer" | "isCloze" | "clozeContext" | "notes"
+  "kind" | "stem" | "options" | "expectedAnswer" | "answerInCode" | "isCloze" | "clozeContext" | "notes"
 >;
 
 /** An exercise card as its questions: one per checklist or typed answer, one per blank. */
@@ -176,6 +170,7 @@ function exerciseQuestions(
           ...typed,
           stem: item.stem,
           expectedAnswer: answer,
+          answerInCode: deletion.inCode,
           isCloze: true,
           clozeContext: buildClozeContext(item.text, deletion.order, showClozeContext),
         });
@@ -257,6 +252,7 @@ function buildQuestions(
         stem: frontCloze ? "" : card.front,
         options: null,
         expectedAnswer: answerLine,
+        answerInCode: isCloze && isCodeCloze(card.back, card.clozeText),
         isCloze,
         clozeContext: isCloze
           ? buildClozeContext(

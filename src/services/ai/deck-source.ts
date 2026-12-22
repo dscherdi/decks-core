@@ -2,7 +2,7 @@
 import type { AiCitedCard, AiNotebookSource, Flashcard } from "../../database/types";
 import type { IDatabaseService } from "../../database/DatabaseService.interface";
 import { I18n } from "../../i18n/I18n";
-import { scanLineDeletions } from "../../utils/cloze-scanner";
+import { replaceClozeDeletions } from "../../utils/cloze-scanner";
 import { replaceComments } from "../../utils/comments";
 import { deckNamesOf, findScope, scopeDisplayName, type ScopeNode } from "../../utils/stats-scope";
 import { noteCardGroups } from "../ReverseCards";
@@ -65,18 +65,7 @@ function readable(text: string): string {
 }
 
 function withoutClozeMarks(text: string): string {
-  return text
-    .split("\n")
-    .map((line) => {
-      let out = "";
-      let at = 0;
-      for (const d of scanLineDeletions(line)) {
-        out += line.slice(at, d.start) + d.text;
-        at = d.end;
-      }
-      return out + line.slice(at);
-    })
-    .join("\n");
+  return replaceClozeDeletions(text, (deletion) => deletion.text);
 }
 
 function isOcclusion(card: Flashcard): boolean {

@@ -1,4 +1,7 @@
 import { AnkiCollectionParser, parseAnkiTags } from "../AnkiCollectionParser";
+import { AnkiDeckRenderer } from "../AnkiDeckRenderer";
+import { FlashcardParser } from "../../../FlashcardParser";
+import { parsedCardIds } from "../../../directory/own-package";
 import type { RawDatabase, RawStatement } from "../../../FlashcardSynchronizer";
 
 type Row = Record<string, string | number | Uint8Array>;
@@ -631,3 +634,67 @@ function cardNote(opts: {
     flds: opts.flds.join(SEP),
   };
 }
+
+describe("cloze notes with code", () => {
+  const PLAIN_CLOZE = {
+    id: "m5",
+    name: "Cloze",
+    type: 1,
+    flds: [{ name: "Text" }],
+    tmpls: [{ name: "Cloze", ord: 0, qfmt: "{{cloze:Text}}", afmt: "{{cloze:Text}}" }],
+  };
+  // What the plugin's converter does with a code block and a line break.
+  const htmlToMarkdown = (html: string): string =>
+    html.replace(/<pre><code>/g, "\n```\n").replace(/<\/code><\/pre>/g, "\n```\n").replace(/<br>/g, "\n");
+  const parse = (text: string, ords: number[]) =>
+    AnkiCollectionParser.parse(
+      makeFakeDb({
+        models: { m5: PLAIN_CLOZE },
+        decks: DECKS,
+        cardNotes: ords.map((ord) => cardNote({ cid: ord + 1, nid: 1, did: "10", ord, mid: "m5", flds: [text] })),
+      }),
+      { htmlToMarkdown }
+    ).cards;
+
+  const idsOf = (cards: ReturnType<typeof parse>) => {
+    const [deck] = AnkiDeckRenderer.render(cards, "decks/anki", 2);
+    const parsed = FlashcardParser.parseInNoteOrder(deck.content, { headerLevels: [2], cloze: true, exam: false });
+    return { content: deck.content, types: parsed.map((c) => c.type).sort(), ids: parsedCardIds(parsed).sort() };
+  };
+  const expectedIds = (cards: ReturnType<typeof parse>) => cards.map((c) => AnkiDeckRenderer.decksCardId(c)).sort();
+
+  it("keeps deletions in a code block as clozes", () => {
+    const cards = parse("<pre><code>x = {{c1::5}}\ny = {{c2::6}}</code></pre>", [0, 1]);
+
+    expect(cards.map((c) => [c.kind, c.clozeText, c.clozeOrder])).toEqual([
+      ["cloze", "5", 0],
+      ["cloze", "6", 1],
+    ]);
+    expect(idsOf(cards)).toMatchObject({ types: ["cloze", "cloze"], ids: expectedIds(cards) });
+  });
+
+  it("writes no token into code under a heading", () => {
+    const cards = parse(`Assign a value\n<pre><code>x = {{c1::5}}\n${"y = 1\n".repeat(5)}</code></pre>`, [0]);
+    const { content, types, ids } = idsOf(cards);
+
+    expect(content).toContain("## Assign a value");
+    expect(content).toContain("x = ==5==\n");
+    expect(types).toEqual(["cloze"]);
+    expect(ids).toEqual(expectedIds(cards));
+  });
+
+  it("gives a deletion that is part of a word in code a card with its own blank", () => {
+    const cards = parse("<pre><code>get{{c1::Name}}()</code></pre>It returns {{c2::a string}}.", [0, 1]);
+
+    expect(cards.map((c) => [c.kind, c.front])).toEqual([
+      ["basic", "```\nget[...]()\n```\nIt returns a string."],
+      ["cloze", "```\nget==Name==()\n```\nIt returns ==a string==."],
+    ]);
+    expect(idsOf(cards)).toMatchObject({ types: ["cloze", "table"], ids: expectedIds(cards) });
+  });
+
+  it("leaves comparisons in code as they are written", () => {
+    const [card] = parse("<pre><code>a == b and b == c</code></pre>It is {{c1::true}}.", [0]);
+    expect(card.clozeBody).toContain("a == b and b == c");
+  });
+});

@@ -66,6 +66,24 @@ describe("isTypedAnswerCorrect", () => {
   });
 });
 
+describe("answers in code", () => {
+  const code = (answer: string): string => `\`\`\`python\nx = ==${answer}==\n\`\`\``;
+
+  it.each(["total_count", "*args", "__init__", "a * b", "names[0](x)"])("takes %s as written", (answer) => {
+    expect(getTypeInAnswerLine(code(answer), answer)).toBe(answer);
+    expect(isTypedAnswerCorrect(answer, getTypeInAnswerLine(code(answer), answer), "exact")).toBe(true);
+  });
+
+  it("still takes markdown out of an answer in prose", () => {
+    expect(getTypeInAnswerLine("It is ==**bold**==.", "**bold**")).toBe("bold");
+  });
+
+  it("tells one operator from another", () => {
+    expect(isTypedAnswerCorrect("*", "*", "tolerant")).toBe(true);
+    expect(isTypedAnswerCorrect("/", "*", "tolerant")).toBe(false);
+  });
+});
+
 describe("indexSetsEqual", () => {
   it("compares as sets", () => {
     expect(indexSetsEqual([0, 2], [2, 0])).toBe(true);

@@ -8,6 +8,7 @@
  */
 
 import { convertAnkiLatexMarkup } from "./AnkiLatex";
+import { replaceClozeDeletions } from "../../../utils/cloze-scanner";
 
 const SOUND_TAG = /\[sound:([^\]]+)\]/g;
 // `[[…]]` in an Anki field (incl. Closet `[[tag::content]]`) → keep the inner content,
@@ -141,10 +142,7 @@ export class AnkiSanitizer {
   // runs after the cloze conversion's own trim, so a space can land inside the
   // markers — and Obsidian only renders a highlight when nothing touches the `==`.
   private static normalizeClozeMarkers(text: string): string {
-    return text.replace(/==((?:(?!==).)+)==/g, (whole, inner: string) => {
-      const trimmed = inner.trim();
-      return trimmed ? `==${trimmed}==` : whole;
-    });
+    return replaceClozeDeletions(text, ({ text: inner }) => `==${inner.trim() || inner}==`);
   }
 
   // Percent-decode an `<img>`/media src, tolerating filenames that contain a

@@ -2,6 +2,7 @@ import { applyReverseTag } from "../utils/reverse-tag";
 import { FlashcardParser, type ParsedFlashcard, type ParseOptions } from "./FlashcardParser";
 import { CanvasParser, type CanvasTextEdge, type CanvasTextNode } from "./CanvasParser";
 import { edgeBindingKey, nodeBindingKey, stripAnchorTokens } from "../utils/anchors";
+import { scanClozeDeletions } from "../utils/cloze-scanner";
 
 /**
  * CanvasFlashcardExtractor - Turns a .canvas file into ParsedFlashcards.
@@ -23,8 +24,6 @@ import { edgeBindingKey, nodeBindingKey, stripAnchorTokens } from "../utils/anch
  * Cards are sorted in a deterministic order so re-syncing is a no-op.
  */
 export class CanvasFlashcardExtractor {
-  private static readonly CLOZE_DETECT = /==((?:(?!==).)+)==/;
-
   static extract(rawJson: string, options: ParseOptions, spatialCards?: boolean): ParsedFlashcard[];
   static extract(
     rawJson: string,
@@ -119,16 +118,9 @@ export class CanvasFlashcardExtractor {
     const back = toText;
     const hint = edge.label;
 
-    if (clozeEnabled && CanvasFlashcardExtractor.CLOZE_DETECT.test(back)) {
-      const clozeMatches: { text: string; order: number }[] = [];
-      const re = /==((?:(?!==).)+)==/g;
-      let m: RegExpExecArray | null;
-      let order = 0;
-      while ((m = re.exec(back)) !== null) {
-        clozeMatches.push({ text: m[1], order });
-        order++;
-      }
-      return clozeMatches.map((cm) => ({
+    const deletions = clozeEnabled ? scanClozeDeletions(back) : [];
+    if (deletions.length > 0) {
+      return deletions.map((cm) => ({
         front,
         back,
         notes: "",
@@ -137,10 +129,11 @@ export class CanvasFlashcardExtractor {
         tags: [...tags],
         clozeText: cm.text,
         clozeOrder: cm.order,
+        clozeKeyOrder: cm.keyOrder,
         sourceNodeId: edge.fromNode,
         edgeId: edge.id,
         hint,
-        anchorKey: edgeBindingKey(edge.id, cm.order),
+        anchorKey: edgeBindingKey(edge.id, cm.keyOrder),
       }));
     }
 

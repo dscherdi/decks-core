@@ -159,6 +159,60 @@ describe("planLibraryCopy", () => {
     for (const link of plan.links) expect(synced).toContain(link.to);
   });
 
+  describe("a package made while every highlight in a code block counted", () => {
+    const ref = "u-abcdefghij/x";
+    const code = "```\nget==Name==(==id==)\nok = a == b\n```";
+    const cloze = (id: string, front: string, back: string, text: string, order: number, cells?: string[]) =>
+      card(ref, id, front, back, {
+        type: "cloze",
+        clozeText: text,
+        clozeOrder: order,
+        templateRow: cells ? { headers: ["Text", "Extra"], cells } : null,
+      });
+    const copy = (cards: ReturnType<typeof cloze>[]) => {
+      const plan = planLibraryCopy([{ title: "Code", cards }], [], { folder: "Code", deckTag: "#d", headerLevel: 2 });
+      const deckId = syncNote(db, plan.notes[0].path, plan.notes[0].content);
+      const synced = rows(db, "SELECT id, type, front, back, cloze_text, cloze_order FROM flashcards WHERE deck_id = ?", [deckId]);
+      const target = new Map(plan.links.map((link) => [link.from, link.to]));
+      return { plan, cardFor: (from: string) => synced.find((row) => row.id === target.get(from)) };
+    };
+
+    it("copies every card under a heading, one no note can blank with its own blank", () => {
+      const back = `${code}\n\nThe name is ==text==.`;
+      const cards = [
+        cloze("ccard_a", "Call", back, "Name", 0),
+        cloze("ccard_b", "Call", back, "id", 1),
+        cloze("ccard_c", "Call", back, "text", 2),
+      ];
+      const { plan, cardFor } = copy(cards);
+
+      expect(plan.links.map((link) => link.from).sort()).toEqual(cards.map((c) => c.id).sort());
+      expect(cardFor(cards[0].id)).toMatchObject({
+        type: "table",
+        front: "Call\n\n```\nget[...](id)\nok = a == b\n```\n\nThe name is text.",
+        back: "```\nget==Name==(id)\nok = a == b\n```\n\nThe name is text.",
+      });
+      expect(cardFor(cards[1].id)).toMatchObject({ type: "cloze", cloze_text: "id", cloze_order: 0 });
+      expect(cardFor(cards[2].id)).toMatchObject({ type: "cloze", cloze_text: "text", cloze_order: 1 });
+    });
+
+    it("copies every card of a table row", () => {
+      const text = `${code}\nThe name is ==text==.`;
+      const cells = [text, "more"];
+      const cards = [
+        cloze("ccard_a", text, text, "Name", 0, cells),
+        cloze("ccard_b", text, text, "id", 1, cells),
+        cloze("ccard_c", text, text, "text", 2, cells),
+      ];
+      const { plan, cardFor } = copy(cards);
+
+      expect(plan.links).toHaveLength(3);
+      expect(cardFor(cards[0].id)).toMatchObject({ type: "table", front: "```\nget[...](id)\nok = a == b\n```\nThe name is text." });
+      expect(cardFor(cards[1].id)).toMatchObject({ type: "cloze", cloze_text: "id", cloze_order: 0 });
+      expect(cardFor(cards[2].id)).toMatchObject({ type: "cloze", cloze_text: "text", cloze_order: 1 });
+    });
+  });
+
   it("names each deck's note by its path and keeps two decks apart", () => {
     const ref = "u-abcdefghij/x";
     const plan = planLibraryCopy(

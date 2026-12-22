@@ -7,6 +7,7 @@ import { AnkiTemplateExporter } from "./AnkiTemplateExporter";
 import type { AnkiTemplateFile } from "./AnkiTemplateExporter";
 import { AnkiOcclusionExtractor } from "./AnkiOcclusionExtractor";
 import { readProtoScalars } from "./proto";
+import { scanClozeDeletions, type ClozeDeletion } from "../../../utils/cloze-scanner";
 import { hasBlockMarkdown } from "../../../utils/markdown-table";
 import type { AnkiRevlogRow } from "./AnkiHistoryImporter";
 import type {
@@ -23,6 +24,7 @@ import type { SqlJsValue } from "../../../database/sql-types";
 
 // Anki joins a note's field values with the unit separator.
 const FIELD_SEPARATOR = "\x1f";
+const NUMBERED_CLOZE = /\{\{c(\d+)::((?:(?!::|\}\})[\s\S])*)(?:::(?:(?!\}\})[\s\S])*)?\}\}/g;
 
 // Field-name match for picking a readable header on cloze notes.
 // Field names that are bookkeeping ids, never used as content.
@@ -700,7 +702,8 @@ export class AnkiCollectionParser {
     if (!clozeFieldName) return null;
 
     const media: string[] = [];
-    const bodyResult = AnkiSanitizer.sanitizeField(fieldMap.get(clozeFieldName) ?? "", sanitize);
+    const field = fieldMap.get(clozeFieldName) ?? "";
+    const bodyResult = AnkiSanitizer.sanitizeField(field, sanitize);
     for (const m of bodyResult.media) media.push(m);
     const clozeBody = bodyResult.text;
 
@@ -716,7 +719,43 @@ export class AnkiCollectionParser {
     });
     const hasExtras = extraValues.some((v) => v.trim().length > 0);
 
-    const answers = AnkiCollectionParser.highlightAnswers(clozeBody);
+    // The field with each of its clozes written as `write` says, sanitized like the body.
+    const rewrite = (write: (own: boolean, answer: string, cloze: string) => string): string =>
+      AnkiSanitizer.sanitizeField(
+        field.replace(NUMBERED_CLOZE, (cloze, n: string, answer: string) => write(Number(n) === row.ord + 1, answer, cloze)),
+        sanitize
+      ).text;
+    const deletions = scanClozeDeletions(clozeBody);
+    let own: ClozeDeletion | undefined = deletions[row.ord];
+    let inCode = false;
+    // As many deletions as clozes means every one was read as a deletion, and they pair in order.
+    const allRead = deletions.length === [...field.matchAll(NUMBERED_CLOZE)].length;
+    if (!allRead && /`|~~~/.test(clozeBody) && field.includes(`{{c${row.ord + 1}::`)) {
+      const others = scanClozeDeletions(rewrite((_own, answer) => answer)).map((d) => d.text);
+      const asked = scanClozeDeletions(rewrite((isOwn, answer, cloze) => (isOwn ? cloze : answer)))
+        .find((d) => !others.includes(d.text));
+      own = deletions.find((d) => d.text === asked?.text);
+      inCode = own === undefined;
+    }
+    const extras = extraValues.filter((v) => v.trim()).join("\n\n");
+    if (inCode) {
+      // No deletion can be written there, inline code or part of a word in a block: the question carries its own blank.
+      return {
+        noteId: row.nid,
+        cardId: row.cid,
+        ord: row.ord,
+        kind: "basic",
+        isCloze: false,
+        deckName,
+        front: rewrite((isOwn, answer) => (isOwn ? "[...]" : answer)),
+        back: rewrite((_own, answer) => answer),
+        notes: extras,
+        tags: parseAnkiTags(row.tags),
+        tableLayout: true,
+        media,
+        scheduling: row.scheduling,
+      };
+    }
     const card: AnkiParsedCard = {
       noteId: row.nid,
       cardId: row.cid,
@@ -726,11 +765,11 @@ export class AnkiCollectionParser {
       deckName,
       front: clozeBody, // the cloze sentence drives the card id
       back: clozeBody,
-      notes: extraValues.filter((v) => v.trim()).join("\n\n"),
+      notes: extras,
       tags: parseAnkiTags(row.tags),
       clozeBody,
-      clozeText: answers[row.ord],
-      clozeOrder: row.ord,
+      clozeText: own?.text.trim(),
+      clozeOrder: own?.keyOrder ?? row.ord,
       media,
       scheduling: row.scheduling,
     };
@@ -759,15 +798,6 @@ export class AnkiCollectionParser {
     }
     // Fallback: the first field (cloze models put the text in field 0).
     return model.flds[0]?.name ?? null;
-  }
-
-  // Inner text of each ==highlight== in document order (matches Decks' parser).
-  private static highlightAnswers(clozeBody: string): string[] {
-    const regex = /==((?:(?!==).)+)==/g;
-    const answers: string[] = [];
-    let match: RegExpExecArray | null;
-    while ((match = regex.exec(clozeBody)) !== null) answers.push(match[1].trim());
-    return answers;
   }
 
   // A markdown header must be a single line; collapse newlines so multi-field

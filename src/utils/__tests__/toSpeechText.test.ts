@@ -59,4 +59,14 @@ describe("toSpeechText", () => {
   it("collapses whitespace across lines", () => {
     expect(toSpeechText("line one\n\n   line two")).toBe("line one line two");
   });
+
+  it("reads a comparison in a code block as code, not as a deletion", () => {
+    const text = "```js\na == b && b == c\n```\nIt is ==true==.";
+    expect(toSpeechText(text, { maskCloze: true })).toBe("a == b && b == c It is blank .");
+    expect(toSpeechText(text)).toBe("a == b && b == c It is true.");
+  });
+
+  it("masks a cloze in a code block", () => {
+    expect(toSpeechText("```js\nx = ==5==;\n```", { maskCloze: true })).toBe("x = blank ;");
+  });
 });

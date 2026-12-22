@@ -15,6 +15,7 @@ import {
 } from "../utils/hash";
 import { occlusionV2HashInput, occlusionImageName } from "./occlusion/OcclusionV2";
 import { cardIdForKey, isIdKey, reverseBindingKey } from "../utils/anchors";
+import { hasClozeDeletion } from "../utils/cloze-scanner";
 import { identityOf, wideContentId, type IdentityFields } from "../utils/content-identity";
 import { isDirectoryDeckPath } from "./directory/ids";
 import { SQL_QUERIES } from "../database/schemas";
@@ -26,12 +27,13 @@ export function contentCardId(parsed: ParsedFlashcard): string {
     return generateOcclusionV2FlashcardId(parsed.breadcrumb, occlusionImageName(parsed.imagePath!), parsed.maskId!);
   }
   const isClozeType = parsed.type === "cloze" || parsed.type === "image-occlusion";
+  const clozeOrder = parsed.clozeKeyOrder ?? parsed.clozeOrder!;
   if (parsed.type === "spatial" && parsed.edgeId) return generateSpatialFlashcardId(parsed.front, parsed.edgeId);
   if (isClozeType && parsed.edgeId) {
-    return generateSpatialClozeFlashcardId(parsed.front, parsed.edgeId, parsed.clozeText!, parsed.clozeOrder!);
+    return generateSpatialClozeFlashcardId(parsed.front, parsed.edgeId, parsed.clozeText!, clozeOrder);
   }
   if (isClozeType) {
-    return generateClozeFlashcardId(parsed.front, parsed.clozeText!, parsed.clozeOrder!, parsed.sourceNodeId);
+    return generateClozeFlashcardId(parsed.front, parsed.clozeText!, clozeOrder, parsed.sourceNodeId);
   }
   // A canvas text node is mixed in, so identical fronts in different nodes stay apart.
   if (parsed.isReverse) return generateReverseFlashcardId(parsed.back, parsed.sourceNodeId);
@@ -82,8 +84,9 @@ interface HeldCard extends IdentityFields {
 export interface BatchOperation {
   type: "create" | "update" | "delete" | "migrate" | "bind" | "anchor" | "evict";
   flashcardId?: string;
-  // "anchor" only: the token moved or changed form; nothing a reviewer sees changed.
+  // "anchor" only: the token moved or changed form, or the deletion's number did; its text is the same.
   anchor?: string | null;
+  clozeOrder?: number | null;
   flashcard?: Omit<Flashcard, "created" | "modified">;
   updates?: FlashcardUpdates;
   oldId?: string;
@@ -91,6 +94,26 @@ export interface BatchOperation {
   // Durable anchor->id binding to record with this op (adopt case only —
   // written when the card provably owns the anchor's history).
   bindAnchor?: { anchor: string; flashcardId: string };
+}
+
+/** Where a question stands, whatever kind of card asks it. */
+function questionKey(card: Pick<Flashcard | ParsedFlashcard, "front" | "sourceNodeId" | "edgeId">): string {
+  return JSON.stringify([card.front, card.sourceNodeId ?? null, card.edgeId ?? null]);
+}
+
+/**
+ * Reviewed cloze rows made from a comparison in code, which no note reads as a deletion any more,
+ * by question; of several under one question, the one reviewed last.
+ */
+function misreadClozes(rows: Iterable<Flashcard>, keptIds: ReadonlySet<string>): Map<string, Flashcard> {
+  const misread = new Map<string, Flashcard>();
+  for (const row of rows) {
+    if (row.type !== "cloze" || row.lastReviewed === null || keptIds.has(row.id)) continue;
+    if (hasClozeDeletion(row.front) || hasClozeDeletion(row.back)) continue;
+    const last = misread.get(questionKey(row))?.lastReviewed;
+    if (!last || row.lastReviewed > last) misread.set(questionKey(row), row);
+  }
+  return misread;
 }
 
 // Each card's rank in note order: note cards by the line they start on, then reverse cards in their sources' order.
@@ -502,8 +525,8 @@ export class FlashcardSynchronizer {
         // Reviews another device logged under the new id may be newer than this row.
         this.applyNewerLogState(card.id);
       } else if (op.type === "anchor" && op.flashcardId) {
-        const stmt = this.db.prepare("UPDATE flashcards SET anchor = ? WHERE id = ?");
-        stmt.run([op.anchor ?? null, op.flashcardId]);
+        const stmt = this.db.prepare("UPDATE flashcards SET anchor = ?, cloze_order = ? WHERE id = ?");
+        stmt.run([op.anchor ?? null, op.clozeOrder ?? null, op.flashcardId]);
         stmt.free();
       } else if (op.type === "delete" && op.flashcardId) {
         this.statement("DELETE FROM flashcards WHERE id = ?").run([op.flashcardId]);
@@ -901,6 +924,10 @@ export class FlashcardSynchronizer {
         batchOperations.push({ type: "evict", oldId, newId });
       }
 
+      // The plain card a misread cloze becomes takes over its progress, token or not.
+      const misread = misreadClozes(existingFlashcards, new Set(resolved.map((card) => card.id)));
+      const takeovers: Array<{ card: ParsedCardData; row: Flashcard }> = [];
+
       // Process parsed cards - first pass: identify creates and updates
       for (let cardIndex = 0; cardIndex < resolved.length; cardIndex++) {
         const { parsed, id: flashcardId, anchored, identity } = resolved[cardIndex];
@@ -943,6 +970,13 @@ export class FlashcardSynchronizer {
         processedIds.set(flashcardId, { identity, front: parsed.front, anchored });
         notePositions.set(flashcardId, noteRanks[cardIndex]);
 
+        const misreadRow = isClozeType || isOcclusionV2 || parsed.isReverse ? undefined : misread.get(questionKey(parsed));
+        if (misreadRow) {
+          misread.delete(questionKey(parsed));
+          takeovers.push({ card: { parsed, flashcardId, contentHash }, row: misreadRow });
+          if (!existingCard) continue;
+        }
+
         if (existingCard) {
           // Update if content, breadcrumb, notes, front, type, tags, hint, or
           // anchor changed. Tags/hint/anchor are excluded from contentHash, so
@@ -955,14 +989,16 @@ export class FlashcardSynchronizer {
             existingCard.type !== parsed.type ||
             (existingCard.hint || "") !== (parsed.hint || "") ||
             !tagsEqual(existingCard.tags, parsed.tags);
-          const anchorChanged =
-            (existingCard.anchor ?? null) !== (parsed.anchorKey ?? null);
-          if (!contentChanged && anchorChanged) {
-            // A token-only change leaves `modified` alone, so remote reviews still apply.
+          const placeChanged =
+            (existingCard.anchor ?? null) !== (parsed.anchorKey ?? null) ||
+            (existingCard.clozeOrder ?? null) !== (parsed.clozeOrder ?? null);
+          if (!contentChanged && placeChanged) {
+            // A token or number alone leaves `modified` alone, so remote reviews still apply.
             batchOperations.push({
               type: "anchor",
               flashcardId: existingCard.id,
               anchor: parsed.anchorKey ?? null,
+              clozeOrder: parsed.clozeOrder ?? null,
             });
           } else if (contentChanged) {
             batchOperations.push({
@@ -1022,8 +1058,9 @@ export class FlashcardSynchronizer {
       // parsed ids, so a card the upsert moved into another deck (same front in two
       // files) is never also deleted here — it's relocated (last sync wins), not lost.
       progressCallback?.(60, "Identifying orphaned flashcards...");
+      const takenOver = new Set(takeovers.map(({ row }) => row.id));
       existingById.forEach((existingCard, flashcardId) => {
-        if (!processedIds.has(flashcardId)) {
+        if (!processedIds.has(flashcardId) && !takenOver.has(flashcardId)) {
           cardsToDelete.push(existingCard);
         }
       });
@@ -1082,6 +1119,8 @@ export class FlashcardSynchronizer {
         });
       };
 
+      for (const { card, row } of takeovers) pushMigrate(card, row);
+
       // Id switch: a token now carries a different id for a row this device
       // still holds under another. Identical content means the same card, so merge.
       const sameCard = (row: Flashcard, data: ParsedCardData): boolean =>
@@ -1125,11 +1164,31 @@ export class FlashcardSynchronizer {
         matchedDeletes.add(deleteIdx);
       }
 
+      // Same question and answer, another place: a deletion added or removed before it.
+      const placeKey = (front: string, text: string | null | undefined): string => JSON.stringify([front, text ?? null]);
+      const deletesByPlace = new Map<string, number[]>();
+      cardsToDelete.forEach((row, deleteIdx) => {
+        if (row.type !== "cloze" || row.anchor || matchedDeletes.has(deleteIdx)) return;
+        const key = placeKey(row.front, row.clozeText);
+        const queue = deletesByPlace.get(key);
+        if (queue) queue.push(deleteIdx);
+        else deletesByPlace.set(key, [deleteIdx]);
+      });
+      cardsToCreate.forEach((newCardData, createIdx) => {
+        const { type, front, clozeText } = newCardData.parsed;
+        if (type !== "cloze" || matchedCreates.has(createIdx)) return;
+        const deleteIdx = deletesByPlace.get(placeKey(front, clozeText))?.shift();
+        if (deleteIdx === undefined) return;
+        pushMigrate(newCardData, cardsToDelete[deleteIdx]);
+        matchedCreates.add(createIdx);
+        matchedDeletes.add(deleteIdx);
+      });
+
       // No fuzzy pass. Front similarity was a guess, and a capped guess at
       // that — the budget below turned it off on exactly the large decks where
       // a rename is most likely, so it was never a floor anyone could rely on.
       // Renames are recovered exactly instead: by anchor where a card has one,
-      // and by identical back above where it does not.
+      // and by identical back, or question and answer, above where it does not.
 
       // Process remaining creates (not matched)
       progressCallback?.(70, "Creating new flashcards...");

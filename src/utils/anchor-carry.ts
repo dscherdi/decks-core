@@ -8,9 +8,7 @@ import {
   isIdValue,
   type AnchorToken,
 } from "./anchors";
-import { scanClozeDeletions, scanLineDeletions } from "./cloze-scanner";
-
-const CLOZE_TEST = /==((?:(?!==).)+)==/;
+import { hasClozeDeletion, keyedDeletionTexts, scanDeletionsByLine } from "./cloze-scanner";
 
 /** Refit a packed value to rewritten text: same-text deletions keep their ids, leftovers pair in order. */
 export function refitPackedValue(
@@ -42,7 +40,7 @@ export function refitPackedValue(
 
 /** The text a table row's clozes come from, as the parser picks it. */
 export function tableClozeSource(cells: string[]): string {
-  return CLOZE_TEST.test(cells[0] ?? "") ? cells[0] : cells[1] ?? "";
+  return hasClozeDeletion(cells[0] ?? "") ? cells[0] : cells[1] ?? "";
 }
 
 /** The `t` token a rewritten row keeps, packed ids following their deletions (cells are cleaned). */
@@ -53,8 +51,7 @@ export function carryRowToken(
 ): AnchorToken | null {
   const token = extractAnchorTokens(rowLine).tokens.find((t) => t.role === "t");
   if (!token) return null;
-  const texts = (cells: string[]): string[] =>
-    scanClozeDeletions(tableClozeSource(cells)).map((d) => d.text);
+  const texts = (cells: string[]): string[] => keyedDeletionTexts(tableClozeSource(cells));
   const id = refitPackedValue(token.id, texts(oldCells), texts(newCells));
   return id === null ? null : { role: "t", id };
 }
@@ -76,6 +73,11 @@ export function carryBodyAnchors(oldBody: string[], bodyLines: string[]): void {
     }
   });
 
+  const deletionTexts = (lines: string[]): string[][] =>
+    scanDeletionsByLine(lines).map((onLine) => onLine.map((d) => d.text));
+  const oldTextsByLine = deletionTexts(oldBody.map((line) => extractAnchorTokens(line).cleaned));
+  const newTextsByLine = deletionTexts(bodyLines);
+
   const claimed = new Set<number>();
   const attach = (i: number, token: AnchorToken): void => {
     bodyLines[i] = `${bodyLines[i]} ${formatAnchorToken(token.role, token.id)}`;
@@ -83,20 +85,21 @@ export function carryBodyAnchors(oldBody: string[], bodyLines: string[]): void {
   };
   const unplaced: typeof lineTokens = [];
   for (const entry of lineTokens) {
+    // Left on a comparison in code by a review that read it as a deletion; it names no card.
+    if (entry.token.role === "c" && oldTextsByLine[entry.index].length === 0) continue;
     const i = bodyLines.findIndex((line, idx) => !claimed.has(idx) && line.trim() === entry.cleaned);
     if (i >= 0) attach(i, entry.token);
     else unplaced.push(entry);
   }
 
-  for (const { cleaned, token, index } of unplaced) {
+  for (const { token, index } of unplaced) {
     // Minted values resolve by position through bindings, so a rewritten line drops them.
     if (token.role !== "c" || !isIdValue(token.id)) continue;
-    const oldTexts = scanLineDeletions(cleaned).map((d) => d.text);
+    const oldTexts = oldTextsByLine[index];
     let best = -1;
     let bestShared = 0;
-    bodyLines.forEach((line, i) => {
+    newTextsByLine.forEach((newTexts, i) => {
       if (claimed.has(i)) return;
-      const newTexts = scanLineDeletions(line).map((d) => d.text);
       const shared = newTexts.filter((t) => oldTexts.includes(t)).length;
       if (shared > bestShared) {
         best = i;
@@ -105,8 +108,7 @@ export function carryBodyAnchors(oldBody: string[], bodyLines: string[]): void {
     });
     if (best < 0 && index < bodyLines.length && !claimed.has(index)) best = index;
     if (best < 0) continue;
-    const newTexts = scanLineDeletions(bodyLines[best]).map((d) => d.text);
-    const id = refitPackedValue(token.id, oldTexts, newTexts);
+    const id = refitPackedValue(token.id, oldTexts, newTextsByLine[best]);
     if (id !== null) attach(best, { role: "c", id });
   }
 

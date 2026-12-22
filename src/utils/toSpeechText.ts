@@ -3,6 +3,8 @@
 // plugin. Strips markdown syntax, links/embeds, and HTML, and either keeps or
 // masks cloze deletions (==answer==) depending on the caller.
 
+import { replaceClozeDeletions } from "./cloze-scanner";
+
 export interface ToSpeechOptions {
   // When true, cloze deletions are replaced with a spoken placeholder so the
   // answer is not read aloud (used while the card front is shown). When false,
@@ -12,8 +14,6 @@ export interface ToSpeechOptions {
   clozePlaceholder?: string;
 }
 
-const CLOZE_RE = /==((?:(?!==).)+)==/g;
-
 export function toSpeechText(markdown: string, options: ToSpeechOptions = {}): string {
   if (!markdown) return "";
   const { maskCloze = false, clozePlaceholder = "blank" } = options;
@@ -21,8 +21,8 @@ export function toSpeechText(markdown: string, options: ToSpeechOptions = {}): s
   let text = markdown;
 
   // Cloze deletions first, before emphasis stripping touches the delimiters.
-  text = text.replace(CLOZE_RE, (_m, inner: string) =>
-    maskCloze ? ` ${clozePlaceholder} ` : inner
+  text = replaceClozeDeletions(text, (deletion) =>
+    maskCloze ? ` ${clozePlaceholder} ` : deletion.text
   );
 
   // Embeds (images, audio, transcluded notes) carry no spoken text.

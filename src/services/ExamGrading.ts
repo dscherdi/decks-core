@@ -4,6 +4,7 @@
  * gradability check for type-in questions.
  */
 
+import { scanClozeDeletions } from "../utils/cloze-scanner";
 import { levenshteinDistance, levenshteinSimilarityAbove } from "../utils/string";
 
 const TOLERANT_MIN_LENGTH = 4;
@@ -62,7 +63,8 @@ export function isTypedAnswerCorrect(
   if (mode === "exact") return false;
   const a = tolerantForm(given);
   const b = tolerantForm(expected);
-  if (a === b) return true;
+  // An answer that is all punctuation, such as an operator, has no words to compare.
+  if (a === b && b !== "") return true;
   if (b.length < TOLERANT_MIN_LENGTH) return false;
   if (levenshteinDistance(a, b, 1) <= 1) return true;
   return levenshteinSimilarityAbove(a, b, TOLERANT_SIMILARITY_PCT);
@@ -80,15 +82,21 @@ export function indexSetsEqual(
   return true;
 }
 
+/** Whether a cloze's answer stands in a code block, where `_` and `*` are part of it. */
+export function isCodeCloze(source: string, clozeText: string | null | undefined): boolean {
+  return !!clozeText && scanClozeDeletions(source).some((d) => d.inCode && d.text === clozeText);
+}
+
 /**
  * The graded answer text for a type-in question: the cloze target segment
  * when present, otherwise the first non-empty line of the back, reduced to
- * plain text.
+ * plain text. Code is taken as written.
  */
 export function getTypeInAnswerLine(
   back: string,
   clozeText: string | null | undefined
 ): string {
+  if (clozeText && isCodeCloze(back, clozeText)) return clozeText.trim();
   if (clozeText !== null && clozeText !== undefined && clozeText.trim() !== "") {
     return stripInlineMarkdown(clozeText).trim();
   }

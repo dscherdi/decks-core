@@ -918,11 +918,17 @@ export {
 } from "./utils/anchors";
 export {
   blankClozeDeletions,
+  editProse,
+  hadOtherClozeNumbers,
+  replaceClozeDeletions,
   scanClozeDeletions,
+  keyedDeletionTexts,
+  scanDeletionsByLine,
   scanLineDeletions,
   hasClozeDeletion,
 } from "./utils/cloze-scanner";
-export type { ClozeDeletion } from "./utils/cloze-scanner";
+export type { ClozeDeletion, LineDeletion } from "./utils/cloze-scanner";
+export { decksWithCodeBlockClozes } from "./services/CodeBlockClozes";
 export { fencedLines, findComments, replaceComments } from "./utils/comments";
 export type { CommentSpan } from "./utils/comments";
 export {
@@ -1112,7 +1118,7 @@ export {
   findFlashcardSegment,
 } from "./utils/source-navigator";
 export type { CardFieldDef } from "./utils/card-fields";
-export { prepareClozeMath } from "./utils/clozeMath";
+export { CODE_CLOZE_CLOSE, CODE_CLOZE_OPEN, prepareClozeMath } from "./utils/clozeMath";
 export { clozeActiveOrders, clozeLineOrders, clozeOrderRange, clozeSource, groupClozeRunByLine } from "./utils/cloze-lines";
 export type { PreparedClozeMath } from "./utils/clozeMath";
 export { toSpeechText } from "./utils/toSpeechText";

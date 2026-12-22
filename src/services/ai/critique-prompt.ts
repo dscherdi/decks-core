@@ -6,6 +6,7 @@ import {
   SCENARIO_RUBRIC,
 } from "./prompts";
 import type { GeneratedCard, GenerationForm } from "./generation-prompt";
+import { scanClozeDeletions } from "../../utils/cloze-scanner";
 
 /** Scoring generated cards against a card-authoring rubric. A separate call,
  *  and it never rejects. */
@@ -120,8 +121,6 @@ export function buildCritiqueMessages(req: CritiqueRequest): {
 
 const LABEL_RE = /^\s*(ID|VERDICT|CODES|FIX)\s*:(.*)$/i;
 
-const CLOZE_SPAN = /==((?:(?!==).)+)==/g;
-
 /** A card whose answer already blanks two or more items is the list rule's fix,
  *  not a breach of it, so `enumeration` is dropped there whatever the model said. */
 export function settleVerdicts(
@@ -131,7 +130,7 @@ export function settleVerdicts(
 ): CardVerdict[] {
   const blanked = new Set(
     cards
-      .filter((c) => (c.card.back.match(CLOZE_SPAN) ?? []).length >= 2)
+      .filter((c) => scanClozeDeletions(c.card.back).length >= 2)
       .map((c) => c.id),
   );
   return verdicts.map((v) => {

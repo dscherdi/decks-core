@@ -74,6 +74,8 @@ export interface ParsedFlashcard {
   isReverse?: boolean;
   clozeText?: string;
   clozeOrder?: number;
+  // The deletion's `keyOrder`: ids and position keys derive from it, never what a reviewer sees.
+  clozeKeyOrder?: number;
   // Occlusion V2 only: stable mask id (identity for the card's FSRS history)
   // and the resolved image path, both folded into the card id.
   maskId?: string;
@@ -112,7 +114,6 @@ export class FlashcardParser {
   private static readonly HEADER_REGEX = /^(#{1,6})\s+/;
   private static readonly TABLE_ROW_REGEX = /^\|.*\|$/;
   private static readonly TABLE_SEPARATOR_REGEX = /^\|[\s-]+\|[\s-]+\|(?:[\s-]+\|)?$/;
-  private static readonly CLOZE_REGEX = /==((?:(?!==).)+)==/g;
   private static readonly IMAGE_EMBED_REGEX =
     /^!\[\[[^\]]+\.(png|jpe?g|gif|svg|bmp|webp|avif|heic|heif|tiff?)(\|[^\]]*)?\]\]$|^!\[[^\]]*\]\([^)]+\.(png|jpe?g|gif|svg|bmp|webp|avif|heic|heif|tiff?)(\s+[^)]+)?\)$/i;
   private static readonly NUMBERED_LIST_REGEX = /^\d+\.\s+(.+)$/;
@@ -296,8 +297,8 @@ export class FlashcardParser {
     templateRow?: TemplateRow,
     lineTokenIds?: ReadonlyMap<number, string>
   ): ParsedFlashcard[] {
-    // Code-span highlights are skipped: the renderer never masks them, so a card
-    // made from one could never be answered.
+    // Highlights in inline code are skipped: the renderer never masks them, so a
+    // card made from one could never be answered.
     const matches = scanClozeDeletions(clozeSource);
 
     if (matches.length === 0) {
@@ -325,6 +326,7 @@ export class FlashcardParser {
         tags: [...tags],
         clozeText: m.text,
         clozeOrder: m.order,
+        clozeKeyOrder: m.keyOrder,
         clozeLineIndex: m.indexInLine,
         ...(tokenId ? { anchorKey: clozeBindingKey(tokenId, m.indexInLine) } : {}),
         ...(templateRow ? { templateRow } : {}),
@@ -514,8 +516,8 @@ export class FlashcardParser {
         for (const card of cards) {
           if (card.type !== "cloze") {
             if (headerKey) card.anchorKey = headerKey;
-          } else if (!card.anchorKey && titleId && card.clozeOrder !== undefined) {
-            card.anchorKey = titleClozeBindingKey(titleId, card.clozeOrder);
+          } else if (!card.anchorKey && titleId && card.clozeKeyOrder !== undefined) {
+            card.anchorKey = titleClozeBindingKey(titleId, card.clozeKeyOrder);
           }
         }
         return { cards: [...occlusionCards, ...cards], lines: [...occlusion.cardLines, ...cards.map(() => 0)] };
@@ -687,9 +689,7 @@ export class FlashcardParser {
             const breadcrumb = headerStack.map((h) => h.text).join(" > ");
             const rowNotes = cells.length >= 3 ? (cells[2] || "") : "";
             const rowTags = FlashcardParser.collectStackTags(headerStack);
-            const frontIsCloze =
-              clozeEnabled &&
-              new RegExp(FlashcardParser.CLOZE_REGEX.source).test(cells[0]);
+            const frontIsCloze = clozeEnabled && hasClozeDeletion(cells[0]);
 
             // Capture row data so a tag-bound template can merge it at render
             // time (binding tags come from the header).
@@ -726,8 +726,8 @@ export class FlashcardParser {
             if (rowTokenId) {
               for (const rowCard of rowCards) {
                 rowCard.anchorKey =
-                  rowCard.type === "cloze" && rowCard.clozeOrder !== undefined
-                    ? tableBindingKey(rowTokenId, rowCard.clozeOrder)
+                  rowCard.type === "cloze" && rowCard.clozeKeyOrder !== undefined
+                    ? tableBindingKey(rowTokenId, rowCard.clozeKeyOrder)
                     : tableBindingKey(rowTokenId);
               }
             }
@@ -856,8 +856,8 @@ export class FlashcardParser {
       if (split.bidirectional && card.type !== "cloze") card.bidirectional = true;
       if (tokenId) {
         card.anchorKey =
-          card.type === "cloze" && card.clozeOrder !== undefined
-            ? tableBindingKey(tokenId, card.clozeOrder)
+          card.type === "cloze" && card.clozeKeyOrder !== undefined
+            ? tableBindingKey(tokenId, card.clozeKeyOrder)
             : tableBindingKey(tokenId);
       }
     }

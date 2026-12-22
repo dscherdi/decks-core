@@ -2,9 +2,16 @@ import { CARD_CHILD_STATEMENTS } from "../../database/card-children";
 import type { SqlJsValue } from "../../database/sql-types";
 import type { DeckTemplate, TemplateRow } from "../../database/types";
 import { encodeAnchorValue, formatAnchorToken, type AnchorRole, type AnchorValueKind } from "../../utils/anchors";
-import { scanClozeDeletions } from "../../utils/cloze-scanner";
+import {
+  hadOtherClozeNumbers,
+  keyedDeletionTexts,
+  replaceClozeDeletions,
+  scanClozeDeletions,
+  scanLineDeletions,
+} from "../../utils/cloze-scanner";
 import { hash64 } from "../../utils/hash";
 import { escapeTableCell } from "../../utils/markdown-table";
+import { tableClozeSource } from "../../utils/anchor-carry";
 import { FlashcardParser, type ParsedFlashcard } from "../FlashcardParser";
 import type { RawDatabase } from "../FlashcardSynchronizer";
 import type { HistoryLink } from "../ReviewHistoryRecovery";
@@ -65,6 +72,17 @@ interface Entry {
   rows?: DirectoryCardContent[][];
 }
 
+/** A cloze row's ids at the places its token names them by. */
+function rowIds(cards: DirectoryCardContent[], source: string): (string | null)[] {
+  if (!hadOtherClozeNumbers(source)) return cards.map((card) => noteCardIdFor(card.id));
+  const ids: (string | null)[] = keyedDeletionTexts(source).map(() => null);
+  for (const deletion of scanClozeDeletions(source)) {
+    const card = cards.find((candidate) => candidate.clozeOrder === deletion.order);
+    if (card) ids[deletion.keyOrder] = noteCardIdFor(card.id);
+  }
+  return ids;
+}
+
 function cleanSegment(segment: string): string {
   return segment.replace(ILLEGAL_PATH, " ").replace(/\s+/g, " ").trim();
 }
@@ -95,6 +113,56 @@ function rowOf(card: DirectoryCardContent): TemplateRow {
 
 function byOrder(cards: DirectoryCardContent[]): DirectoryCardContent[] {
   return [...cards].sort((a, b) => (a.clozeOrder ?? 0) - (b.clozeOrder ?? 0));
+}
+
+/** The text a cloze card's deletions are counted in. */
+function clozeSource(card: DirectoryCardContent): string {
+  return card.templateRow ? tableClozeSource(card.templateRow.cells) : card.back;
+}
+
+/** `source` with one highlight, counted with those in code blocks, blanked and no other deletion left. */
+function withOwnBlank(source: string, keyOrder: number): string {
+  let before = 0;
+  const lines = source.split("\n").map((line) => {
+    const onLine = scanLineDeletions(line);
+    const own = onLine[keyOrder - before];
+    before += onLine.length;
+    return own ? `${line.slice(0, own.start)}[...]${line.slice(own.end)}` : line;
+  });
+  return withoutDeletions(lines.join("\n"));
+}
+
+function withoutDeletions(source: string): string {
+  return replaceClozeDeletions(source, (deletion) => deletion.text);
+}
+
+/**
+ * Cards of a package made while every highlight in a code block counted, as a note can hold them:
+ * deletions take today's number, one no note reads as a deletion becomes a card with its own blank.
+ */
+function asNoteCards(cards: readonly DirectoryCardContent[]): DirectoryCardContent[] {
+  return cards.map((card) => {
+    const source = clozeSource(card);
+    if (card.type !== "cloze" || !hadOtherClozeNumbers(source)) return card;
+    const deletions = scanClozeDeletions(source);
+    const siblings = cards.filter(
+      (c) => c.type === "cloze" && c.front === card.front && c.breadcrumb === card.breadcrumb && clozeSource(c) === source
+    );
+    const current = siblings.every((c) => deletions.some((d) => d.order === c.clozeOrder && d.text === c.clozeText));
+    if (current) return card;
+    const own = deletions.find((d) => d.keyOrder === card.clozeOrder);
+    if (own) return { ...card, clozeOrder: own.order };
+    const blanked = withOwnBlank(source, card.clozeOrder ?? 0);
+    return {
+      ...card,
+      type: "table",
+      front: card.front === source ? blanked : `${withoutDeletions(card.front)}\n\n${blanked}`,
+      back: withoutDeletions(source),
+      clozeText: null,
+      clozeOrder: null,
+      templateRow: null,
+    };
+  });
 }
 
 /** A deck's cards grouped as its note lays them out, in the order they first appear. */
@@ -186,10 +254,11 @@ function renderEntry(
   const lines = rows.map((siblings) => {
     const cells = rowOf(siblings[0]).cells.map((cell) => escapeTableCell(media(cell)));
     const cloze = siblings[0].type === "cloze";
+    const source = tableClozeSource(rowOf(siblings[0]).cells);
     const ordered = cloze ? byOrder(siblings) : siblings.slice(0, 1);
     order.push(...ordered);
     const mark = cloze
-      ? token("t", "p", ordered.map((card) => noteCardIdFor(card.id)))
+      ? token("t", "p", rowIds(ordered, source))
       : token("t", "a", [noteCardIdFor(siblings[0].id)]);
     if (cells.length > 0 && mark) cells[0] = `${cells[0]} ${mark}`;
     return `| ${cells.join(" | ")} |`;
@@ -262,7 +331,7 @@ export function planLibraryCopy(
     const leaf = segments[segments.length - 1] ?? "Deck";
     const sections: string[] = [];
     const deckLinks: HistoryLink[] = [];
-    for (const entry of entriesOf(deck.cards)) {
+    for (const entry of entriesOf(asNoteCards(deck.cards))) {
       const { text, order } = renderEntry(entry, level, leaf, media);
       const parsed = parse(text, level);
       const ids = parsedCardIds(parsed);

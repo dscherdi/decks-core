@@ -386,11 +386,12 @@ export class AnkiDeckRenderer {
     ctx: RenderContext,
     role: AnchorRole,
     kind: "a" | "p",
-    ids: string[]
+    ids: (string | null)[]
   ): string {
     const value = encodeAnchorValue(kind, ids);
     if (value === null) return "";
     ids.forEach((id, k) => {
+      if (id === null) return;
       ctx.bindings.push({ anchor: kind === "p" ? `${role}:${value}#${k}` : `${role}:${value}`, flashcardId: id });
     });
     return formatAnchorToken(role, value);
@@ -406,11 +407,11 @@ export class AnkiDeckRenderer {
     return card.decksId;
   }
 
-  /** One id per deletion of a cloze note, handed to each of the note's parsed cards. */
-  private static clozeIds(ctx: RenderContext, card: AnkiParsedCard, source: string): string[] {
-    const siblings = ctx.noteCards.get(card.noteId) ?? [card];
+  /** One id per deletion of a cloze note, by `keyOrder`, handed to each of the note's parsed cards. */
+  private static clozeIds(ctx: RenderContext, card: AnkiParsedCard, orders: number[]): string[] {
+    const siblings = (ctx.noteCards.get(card.noteId) ?? [card]).filter((c) => c.kind === "cloze");
     const legacyValues = siblings.map((c) => AnkiDeckRenderer.legacyAnchorValue(c.noteId, c.ord));
-    const ids = scanClozeDeletions(source).map((_, order) =>
+    const ids = orders.map((order) =>
       AnkiDeckRenderer.importedId(
         ctx,
         "ccard_",
@@ -420,8 +421,8 @@ export class AnkiDeckRenderer {
       )
     );
     for (const sibling of siblings) {
-      const order = sibling.clozeOrder ?? sibling.ord;
-      if (order < ids.length) sibling.decksId = ids[order];
+      const at = orders.indexOf(sibling.clozeOrder ?? sibling.ord);
+      if (at >= 0) sibling.decksId = ids[at];
     }
     return ids;
   }
@@ -568,7 +569,12 @@ export class AnkiDeckRenderer {
       const rows = sub.map((c) => {
         // The parser reads the deletions from the cell as written.
         const cell = cleanCell(c.clozeBody ?? c.back);
-        const token = AnkiDeckRenderer.token(ctx, "t", "p", AnkiDeckRenderer.clozeIds(ctx, c, cell));
+        const orders = scanClozeDeletions(cell).map((d) => d.keyOrder);
+        const packed: (string | null)[] = Array.from({ length: Math.max(-1, ...orders) + 1 }, () => null);
+        AnkiDeckRenderer.clozeIds(ctx, c, orders).forEach((id, k) => {
+          packed[orders[k]] = id;
+        });
+        const token = AnkiDeckRenderer.token(ctx, "t", "p", packed);
         return `| ${escapeTableCell(cell)} ${token} |`;
       });
       sections.push(
@@ -584,18 +590,17 @@ export class AnkiDeckRenderer {
 
   /**
    * Header-hosted cloze: token the line carrying the deletions, only when one body
-   * line holds them all. Multi-line cloze bodies keep content ids and stamp at review.
+   * line holds them all and it is not code, where the token would show. Other bodies keep
+   * content ids, and their prose lines stamp at review.
    */
   private static tokenizeClozeBody(card: AnkiParsedCard, body: string, ctx: RenderContext): string {
     const lines = body.split("\n");
-    const markLines = lines
-      .map((line, index) => ({ line, index }))
-      .filter(({ line }) => scanClozeDeletions(line).length > 0);
-    if (markLines.length !== 1) return body;
+    const deletions = scanClozeDeletions(body);
+    if (new Set(deletions.map((d) => d.lineIndex)).size !== 1 || deletions[0].inCode) return body;
 
-    const target = markLines[0];
-    const token = AnkiDeckRenderer.token(ctx, "c", "p", AnkiDeckRenderer.clozeIds(ctx, card, target.line));
-    lines[target.index] = `${target.line} ${token}`;
+    const ids = AnkiDeckRenderer.clozeIds(ctx, card, deletions.map((d) => d.keyOrder));
+    const token = AnkiDeckRenderer.token(ctx, "c", "p", ids);
+    lines[deletions[0].lineIndex] = `${lines[deletions[0].lineIndex]} ${token}`;
     return lines.join("\n");
   }
 

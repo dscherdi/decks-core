@@ -1,4 +1,4 @@
-import { prepareClozeMath } from "../clozeMath";
+import { CODE_CLOZE_CLOSE, CODE_CLOZE_OPEN, prepareClozeMath } from "../clozeMath";
 
 describe("prepareClozeMath", () => {
   it("blanks an active cloze inside inline math with valid LaTeX", () => {
@@ -69,5 +69,30 @@ describe("prepareClozeMath", () => {
     const src = "==$r = p$==\n\nConique de ==foyer F, $x=\\frac{p}{e}$==";
     expect(prepareClozeMath(src, 0, "hidden", false)).toEqual({ markdown: src, markActiveIndex: 0, markActiveIndices: [0] });
     expect(prepareClozeMath(src, 1, "hidden", false)).toEqual({ markdown: src, markActiveIndex: 1, markActiveIndices: [1] });
+  });
+
+  it("skips highlights in code, so the index points at the right <mark>", () => {
+    const src = "```js\na == b && b == c\n```\nRecall ==plain== then $x = ==y==$";
+    const plain = prepareClozeMath(src, 0, "open", false);
+    expect(plain.markdown).toBe("```js\na == b && b == c\n```\nRecall ==plain== then $x = y$");
+    expect(plain.markActiveIndices).toEqual([0]);
+    const math = prepareClozeMath(src, 1, "open", false);
+    expect(math.markdown).toContain("$x = \\boxed{?}$");
+    expect(math.markActiveIndices).toEqual([]);
+  });
+
+  it("does not take a `$` in code for the start of a formula", () => {
+    const src = "```php\n$total = 1;\n```\nThe ==sum== costs $5.";
+    expect(prepareClozeMath(src, 0, "open", false)).toMatchObject({ markdown: src, markActiveIndices: [0] });
+  });
+
+  it("marks a cloze in a code block for the renderer, which counts it with the others", () => {
+    const src = "```js\nif (a == b) x = ==5==;\n```\nRecall ==plain==.";
+    const five = prepareClozeMath(src, 0, "open", false);
+    expect(five.markdown).toBe(
+      `\`\`\`js\nif (a == b) x = ${CODE_CLOZE_OPEN}5${CODE_CLOZE_CLOSE};\n\`\`\`\nRecall ==plain==.`
+    );
+    expect(five.markActiveIndices).toEqual([0]);
+    expect(prepareClozeMath(src, 1, "open", false).markActiveIndices).toEqual([1]);
   });
 });

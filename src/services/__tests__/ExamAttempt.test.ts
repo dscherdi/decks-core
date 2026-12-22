@@ -361,12 +361,39 @@ describe("front-only cloze questions", () => {
   });
 });
 
-describe("cloze context and inline code", () => {
+describe("cloze context and code", () => {
   it("blanks the deletion the parser counted, leaving a ==x== inside code alone", () => {
     const [card] = parsedCards("## Capitals\n\n| Sentence |\n| --- |\n| `==x==` and ==Paris== is the capital |\n");
     expect(card).toMatchObject({ type: "cloze", clozeText: "Paris" });
     const [question] = buildExamPool([card], EXAM_DECKS, "tolerant").eligible;
     expect(question.clozeContext).toBe(`\`==x==\` and ${EXAM_TARGET_BLANK} is the capital`);
     expect(question.expectedAnswer).toBe("Paris");
+  });
+
+  it("leaves a code block alone and blanks the deletion after it", () => {
+    const code = "```js\nif (a === b && c === d) {}\n```";
+    const [card] = parsedCards(`## Branch\n\n${code}\n\nIt runs when ==both== hold.\n`);
+    expect(card).toMatchObject({ type: "cloze", clozeText: "both", clozeOrder: 0 });
+    const [question] = buildExamPool([card], EXAM_DECKS, "tolerant").eligible;
+    expect(question.clozeContext).toBe(`${code}\n\nIt runs when ${EXAM_TARGET_BLANK} hold.`);
+  });
+
+  it("blanks a deletion in a code block", () => {
+    const [card] = parsedCards("## Assign\n\n```js\nif (a == b) x = ==5==;\n```\n");
+    const [question] = buildExamPool([card], EXAM_DECKS, "tolerant").eligible;
+    expect(question.clozeContext).toBe(`\`\`\`js\nif (a == b) x = ${EXAM_TARGET_BLANK};\n\`\`\``);
+  });
+
+  it("asks for code as written, and says that the answer is code", () => {
+    const [name, meaning] = parsedCards("## Assign\n\n```python\nx = ==total_count==\n```\n\nIt is a ==*sum*==.\n");
+    const [inCode, inProse] = buildExamPool([name, meaning], EXAM_DECKS, "exact").eligible;
+    expect(inCode).toMatchObject({ expectedAnswer: "total_count", answerInCode: true });
+    expect(inProse).toMatchObject({ expectedAnswer: "sum", answerInCode: false });
+  });
+
+  it("shows a line of code as code when context is hidden", () => {
+    const [card] = parsedCards("## Assign\n\n```js\nstart();\n  x = ==5== + ==y==;\n```\n\nIt is ==six==.\n");
+    const [question] = buildExamPool([card], EXAM_DECKS, "tolerant", false).eligible;
+    expect(question.clozeContext).toBe(`\`\`\`js\n  x = ${EXAM_TARGET_BLANK} + ${EXAM_INERT_BLANK};\n\`\`\``);
   });
 });

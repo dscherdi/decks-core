@@ -79,6 +79,16 @@ describe("carryBodyAnchors", () => {
   });
 });
 
+describe("carryBodyAnchors around code blocks", () => {
+  it("drops the token a review left on a code line and keeps the real one", () => {
+    const real = `%%dk:c:${packed(["ccard_aaa"])}%%`;
+    const old = ["```", `a == b and b == c %%dk:c:${packed(["ccard_code"])}%%`, "```", `The ==heart==. ${real}`];
+    const body = ["```", "a == b and b == c", "```", "The ==heart== beats."];
+    carryBodyAnchors(old, body);
+    expect(body).toEqual(["```", "a == b and b == c", "```", `The ==heart== beats. ${real}`]);
+  });
+});
+
 describe("carryRowToken", () => {
   it("refits a packed row token to the edited cloze cell", () => {
     const value = packed(["ccard_aaa", "ccard_bbb"]);
@@ -95,5 +105,12 @@ describe("carryRowToken", () => {
     const value = encodeAnchorValue("a", ["card_abc"])!;
     const token = carryRowToken(`| chat %%dk:t:${value}%% | cat |`, ["chat", "cat"], ["chien", "dog"]);
     expect(token).toEqual({ role: "t", id: value });
+  });
+
+  it("keeps the place of an id behind a code block's highlight in the cell", () => {
+    const cell = "```<br>a == b and b == c<br>```<br>The ==heart==".replace(/<br>/g, "\n");
+    const value = packed(["ccard_code", "ccard_aaa"]);
+    const token = carryRowToken(`| ${cell} %%dk:t:${value}%% |`, [cell], [`${cell} beats`]);
+    expect(token && ids(token.id)).toEqual(["ccard_code", "ccard_aaa"]);
   });
 });

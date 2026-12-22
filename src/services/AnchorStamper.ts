@@ -25,7 +25,13 @@ import {
   generateFlashcardId,
   generateReverseFlashcardId,
 } from "../utils/hash";
-import { hasClozeDeletion, scanClozeDeletions } from "../utils/cloze-scanner";
+import {
+  codeBlockLines,
+  hasClozeDeletion,
+  scanClozeDeletions,
+  scanDeletionsByLine,
+  scanLineDeletions,
+} from "../utils/cloze-scanner";
 import { splitTableLine, unescapeTableCell } from "../utils/markdown-table";
 import { parseHeaderLevels } from "../database/types";
 import { findFlashcardSegment } from "../utils/source-navigator";
@@ -95,7 +101,6 @@ const HOLDER_KEY = "\u0000holder:";
 
 const HEADER_LINE_REGEX = /^(#{1,6})\s+(.*)$/;
 const TABLE_ROW_REGEX = /^\|.*\|$/;
-const CLOZE_SOURCE = "==((?:(?!==).)+)==";
 
 /** The frontmatter block's lines, without its fences; empty when there is none. */
 function frontmatterLines(lines: string[]): string[] {
@@ -152,7 +157,7 @@ export class AnchorStamper {
     if (card.edgeId) {
       const key = edgeBindingKey(
         card.edgeId,
-        card.type === "cloze" ? card.clozeOrder ?? 0 : undefined
+        card.type === "cloze" ? this.keyOrderOf(card) : undefined
       );
       return this.bindExistingKey(card, key);
     }
@@ -181,6 +186,11 @@ export class AnchorStamper {
     const titleMode = parseHeaderLevels(deck.profile).includes(0);
     const stamped = await this.stampFileBatch(card.sourceFile, [card], titleMode);
     return stamped.outcomes[0] ?? { ok: false, reason: "write_failed" };
+  }
+
+  private keyOrderOf(card: Flashcard): number {
+    const order = card.clozeOrder ?? 0;
+    return scanClozeDeletions(card.back).find((d) => d.order === order)?.keyOrder ?? order;
   }
 
   /** Canvas cards: their key comes from the canvas itself, so only the binding is kept. */
@@ -435,6 +445,7 @@ export class AnchorStamper {
     if (cleanBack.trim() !== hostBack.trim()) {
       return unchanged({ ok: false, reason: "stale" });
     }
+    this.dropCodeTokens(lines, bodyStart, segment.end);
 
     if (card.type === "cloze") {
       const deletions = scanClozeDeletions(cleanBack);
@@ -449,16 +460,18 @@ export class AnchorStamper {
       const existing = anchors
         .filter((a) => a.role === "c" && a.lineIndex === target.lineIndex)
         .pop()?.id;
+      // A token would show in the code, so only one already there is kept up.
+      if (target.inCode && existing === undefined) return unchanged({ ok: false, reason: "not_stampable" });
       const onLine = deletions.filter((d) => d.lineIndex === target.lineIndex);
       const host = this.packedHost(
         "c",
         onLine.map((d) => ({
-          content: contentRef(generateClozeFlashcardId(hostFront, d.text, d.order), {
+          content: contentRef(generateClozeFlashcardId(hostFront, d.text, d.keyOrder), {
             front: hostFront,
             clozeText: d.text,
             clozeOrder: d.order,
           }),
-          suffix: `#${d.indexInLine}`,
+          position: d.indexInLine,
         })),
         target.indexInLine,
         card,
@@ -567,29 +580,30 @@ export class AnchorStamper {
         return unchanged({ ok: false, reason: "not_stampable" });
       }
       const lineValue = view.clozeLineTokens.get(target.lineIndex);
+      if (target.inCode && lineValue === undefined) return unchanged({ ok: false, reason: "not_stampable" });
       const onLine = deletions.filter((d) => d.lineIndex === target.lineIndex);
       const trusted = this.trustedValue(content, "c", lineValue, `#${target.indexInLine}`, card);
       if (trusted === STALE) return unchanged({ ok: false, reason: "stale" });
       // Without a line token the line's cards resolve through `decks-id`.
-      const keyFor = (d: { order: number; indexInLine: number }): string | null =>
+      const keyFor = (d: { keyOrder: number; indexInLine: number }): string | null =>
         trusted !== null
           ? `${trusted.base}#${d.indexInLine}`
           : lineValue === undefined && decksId
-          ? `p:${decksId}#${d.order}`
+          ? `p:${decksId}#${d.keyOrder}`
           : null;
       const ids = onLine.map((d) =>
         d.indexInLine === target.indexInLine
           ? card.id
           : resolve(
               keyFor(d),
-              contentRef(generateClozeFlashcardId(hostFront, d.text, d.order), {
+              contentRef(generateClozeFlashcardId(hostFront, d.text, d.keyOrder), {
                 front: hostFront,
                 clozeText: d.text,
                 clozeOrder: d.order,
               })
             )
       );
-      const host = this.encodePacked("c", ids, onLine.map((d) => `#${d.indexInLine}`), target.indexInLine);
+      const host = this.encodePacked("c", ids, onLine.map((d) => d.indexInLine), target.indexInLine);
       if (!host) return unchanged({ ok: false, reason: "not_stampable" });
       lines[lineIndex] = this.writeLineToken(lines[lineIndex], "c", host.value);
       return this.done(content, lines, host);
@@ -672,7 +686,7 @@ export class AnchorStamper {
     let host: HostToken | { ok: false; reason: "stale" | "not_stampable" };
     if (card.type === "cloze") {
       // Mirrors the parser's cell choice: a cloze in the front cell wins.
-      const frontIsCloze = new RegExp(CLOZE_SOURCE).test(dataCells[0]);
+      const frontIsCloze = hasClozeDeletion(dataCells[0]);
       const source = frontIsCloze ? dataCells[0] : dataCells[1] ?? "";
       const deletions = scanClozeDeletions(source);
       const slot = card.clozeOrder ?? 0;
@@ -680,16 +694,16 @@ export class AnchorStamper {
       host = this.packedHost(
         "t",
         deletions.map((d) => ({
-          content: contentRef(generateClozeFlashcardId(hostFront, d.text, d.order), {
+          content: contentRef(generateClozeFlashcardId(hostFront, d.text, d.keyOrder), {
             front: hostFront,
             clozeText: d.text,
             clozeOrder: d.order,
           }),
-          suffix: `#${d.order}`,
+          position: d.keyOrder,
         })),
         slot,
         card,
-        this.trustedValue(content, "t", existing, `#${slot}`, card),
+        this.trustedValue(content, "t", existing, `#${deletions[slot].keyOrder}`, card),
         resolve
       );
     } else {
@@ -753,16 +767,16 @@ export class AnchorStamper {
       host = this.packedHost(
         "t",
         deletions.map((d) => ({
-          content: contentRef(generateClozeFlashcardId(hostFront, d.text, d.order), {
+          content: contentRef(generateClozeFlashcardId(hostFront, d.text, d.keyOrder), {
             front: hostFront,
             clozeText: d.text,
             clozeOrder: d.order,
           }),
-          suffix: `#${d.order}`,
+          position: d.keyOrder,
         })),
         slot,
         card,
-        this.trustedValue(content, "t", existing, `#${slot}`, card),
+        this.trustedValue(content, "t", existing, `#${deletions[slot].keyOrder}`, card),
         resolve
       );
     } else {
@@ -897,7 +911,7 @@ export class AnchorStamper {
   /** A host with one cloze card per deletion; the reviewed card keeps its own id. */
   private packedHost(
     role: AnchorRole,
-    slots: Array<{ content: ContentRef; suffix: string }>,
+    slots: Array<{ content: ContentRef; position: number }>,
     cardSlot: number,
     card: Flashcard,
     existing: { base: string } | null | typeof STALE,
@@ -907,22 +921,27 @@ export class AnchorStamper {
     const ids = slots.map((slot, k) =>
       k === cardSlot
         ? card.id
-        : resolve(existing === null ? null : `${existing.base}${slot.suffix}`, slot.content)
+        : resolve(existing === null ? null : `${existing.base}#${slot.position}`, slot.content)
     );
-    const host = this.encodePacked(role, ids, slots.map((s) => s.suffix), cardSlot);
+    const host = this.encodePacked(role, ids, slots.map((s) => s.position), cardSlot);
     return host ?? { ok: false, reason: "not_stampable" };
   }
 
   private encodePacked(
     role: AnchorRole,
     ids: string[],
-    suffixes: string[],
+    positions: number[],
     cardSlot: number
   ): HostToken | null {
-    const value = encodeAnchorValue("p", ids);
+    // A place no deletion takes, a comparison in code, stays empty so the others keep theirs.
+    const packed: (string | null)[] = Array.from({ length: Math.max(...positions) + 1 }, () => null);
+    ids.forEach((id, k) => {
+      packed[positions[k]] = id;
+    });
+    const value = encodeAnchorValue("p", packed);
     if (value === null) return null;
     const cards = ids.map((id, k) => ({
-      anchor: `${role}:${value}${suffixes[k]}`,
+      anchor: `${role}:${value}#${positions[k]}`,
       flashcardId: id,
     }));
     return { role, value, cards, cardKey: cards[cardSlot].anchor };
@@ -953,6 +972,18 @@ export class AnchorStamper {
       }
     }
     return false;
+  }
+
+  /** Take back the `c` tokens reviews wrote on a comparison in code while it was read as a deletion. */
+  private dropCodeTokens(lines: string[], from: number, to: number): void {
+    const body = lines.slice(from, to);
+    const code = codeBlockLines(body);
+    const deletions = scanDeletionsByLine(body);
+    body.forEach((line, i) => {
+      if (code[i] && deletions[i].length === 0 && scanLineDeletions(line).length > 0) {
+        lines[from + i] = line.replace(roleTokenPattern("c"), "");
+      }
+    });
   }
 
   private lastNonBlank(lines: string[], from: number, to: number): number {

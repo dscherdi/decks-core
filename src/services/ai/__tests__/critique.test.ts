@@ -140,6 +140,12 @@ describe("settleVerdicts", () => {
     expect(v).toEqual({ id: "c", verdict: "pass", codes: [], fix: "" });
   });
 
+  it("does not take comparisons in a code block for blanks", () => {
+    const back = "```js\na === b && c === d\ne === f && g === h\n```";
+    const [v] = settleVerdicts([flagged("k", ["enumeration"])], [{ id: "k", card: { front: "Checks", back, notes: "" } }]);
+    expect(v.codes).toEqual(["enumeration"]);
+  });
+
   it("keeps the card's other faults", () => {
     const [v] = settleVerdicts([flagged("c", ["enumeration", "answer_leak"])], [cloze]);
     expect(v.verdict).toBe("flagged");

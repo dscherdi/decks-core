@@ -7,8 +7,8 @@ const MAX_CELL_LINES = 4;
 /**
  * Decide how a pure-cloze sentence renders. A compact sentence stays a 1-col
  * table cell; a multi-paragraph/long one becomes header-paragraph — but only
- * when its first line carries no `==highlight==`, so that line can serve as a
- * plain header. Returns the `{ header, body }` split, or `null` to keep the
+ * when its first line carries no `==highlight==` and opens no code block, so it
+ * can serve as a plain header. Returns the `{ header, body }` split, or `null` to keep the
  * compact table layout.
  *
  * Shared by the renderer (to emit the markdown) and the history importer (to
@@ -25,7 +25,7 @@ export function splitClozeHeader(text: string): { header: string; body: string }
 
   const nl = trimmed.indexOf("\n");
   const header = (nl === -1 ? trimmed : trimmed.slice(0, nl)).trim();
-  if (!header || header.includes("==")) return null;
+  if (!header || header.includes("==") || /^(`{3}|~{3})/.test(header)) return null;
   const body = nl === -1 ? "" : trimmed.slice(nl + 1).trim();
   if (!body) return null;
   return { header, body };
