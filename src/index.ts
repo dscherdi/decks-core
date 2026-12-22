@@ -28,6 +28,7 @@ export { remapCardIdsToDeckIndependent } from "./database/remapCardIds";
 export * from "./database/note-order";
 export * from "./database/added-columns";
 export * from "./services/deck-archive";
+export * from "./services/untagged-decks";
 export * from "./services/card-tags";
 export * from "./services/profile-merge";
 export * from "./utils/block-insertion";
