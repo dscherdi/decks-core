@@ -20,6 +20,7 @@ import type { ILogger as Logger } from "../database/DatabaseService.interface";
 import type { SyncLogEntry } from "./SyncLog.types";
 import { applyCardTags } from "./card-tags";
 import { UPSERT_DECK_ARCHIVE_SQL } from "./deck-archive";
+import { applyStudyGoal } from "./study-goal";
 import { SQL_QUERIES } from "../database/schemas";
 import { REMOVE_DIRECTORY_CONTENT_SQL, UPSERT_DIRECTORY_PROFILE_SETTINGS_SQL } from "./directory/DirectoryStore";
 import { isDirectoryProfileId } from "./directory/profiles";
@@ -89,6 +90,9 @@ const HANDLERS: Partial<Record<SyncLogEntry["o"], OpHandler>> = {
   ai_concepts_save: handleAiConceptsSave,
   directory_deck_remove: handleDirectoryDeckRemove,
   deck_archive: handleDeckArchive,
+  study_goal: async (db, _sourceDeviceId, entry) => {
+    if (entry.o === "study_goal") await applyStudyGoal(db, entry);
+  },
   card_tags: async (db, _sourceDeviceId, entry) => {
     if (entry.o === "card_tags") await applyCardTags(db, entry);
   },

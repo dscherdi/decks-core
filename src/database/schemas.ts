@@ -68,6 +68,18 @@ export const DECK_ARCHIVES_SQL = `
   );
 `;
 
+/** Study goals by statistics scope; a removed goal keeps its row with no date, so the newer change wins. */
+export const STUDY_GOALS_SQL = `
+  CREATE TABLE IF NOT EXISTS study_goals (
+    scope TEXT PRIMARY KEY,
+    target_date TEXT,
+    study_days TEXT NOT NULL DEFAULT '',
+    minutes INTEGER,
+    cards INTEGER,
+    modified TEXT NOT NULL
+  );
+`;
+
 /** Tags put on cards in the app, kept apart from `flashcards.tags`, which a sync rewrites from the note. */
 export const CARD_TAGS_SQL = `
   CREATE TABLE IF NOT EXISTS card_tags (
@@ -644,6 +656,7 @@ export const CREATE_TABLES_SQL = `
   CREATE INDEX IF NOT EXISTS idx_fsrs_weight_sets_trained_at ON fsrs_weight_sets(trained_at);
 
   ${DECK_ARCHIVES_SQL}
+  ${STUDY_GOALS_SQL}
 
   ${CARD_TAGS_SQL}
 

@@ -27,6 +27,7 @@ import {
   getLocalDateSQL,
   getLocalHourSQL,
   getStudyDaySQL,
+  studyDayKey,
   studyDayStart,
   studyDayStartAfter,
   toLocalDateString,
@@ -48,6 +49,8 @@ import {
   type SimulatedDay,
   type SimulationCard,
 } from "./study-simulation";
+import { EVERY_WEEKDAY } from "./study-goal";
+import { MAX_GOAL_DAYS, weekdayOf, type GoalStudy } from "./goal-planner";
 import { fsrs7Recall, type Fsrs7MemoryState } from "../algorithm/fsrs7";
 import { activeModelSets, deckModel, type ActiveModelSets, type DeckModel } from "../algorithm/deck-model";
 import { fsrs7FromS90, fsrs7MemoryFromHistory, type Fsrs7Memory, type MemoryReview } from "../algorithm/fsrs7-memory";
@@ -95,6 +98,21 @@ export interface StudySimulation {
   totalCards: number;
   newCards: number;
 }
+
+/** A scope's cards ready to simulate, each deck with its unseen cards apart. */
+interface SimulationInputs {
+  decks: { deckId: string; profile: Omit<DeckProfile, "id" | "created" | "modified">; newCards: number; deck: AnySimulationDeck }[];
+  grades: GradeSplit;
+  secondsPerReview: number | null;
+  totalCards: number;
+  /** The local date of each study day, today's first. */
+  dates: string[];
+  /** Days from the first study day's start to now. */
+  now: number;
+}
+
+/** How far back a learner's usual study days are read from. */
+const STUDY_HABIT_DAYS = 28;
 
 interface SimulationCardRow {
   id: string;
@@ -2226,6 +2244,89 @@ export class StatisticsService {
     const empty: StudySimulation = { days: [], secondsPerReview: null, totalCards: 0, newCards: 0 };
     if (scoped.all || days <= 0) return empty;
     const rollover = this.settings.review.nextDayStartsAt;
+    const inputs = await this.simulationInputs(scoped, days, now);
+    if (!inputs) return empty;
+
+    const [pace, studied] = await Promise.all([
+      this.getNewCardPace(scoped, 30, now),
+      this.db.getDailyReviewCountsBatch(rollover),
+    ]);
+    const studiedToday = new Map(studied.map((row) => [row.deckId, row]));
+    const decks = inputs.decks.map(({ deckId, profile, newCards, deck }): AnySimulationDeck => {
+      const today = studiedToday.get(deckId);
+      // A custom deck takes on no new cards of its own; only its cards' reviews are simulated.
+      const newPerDay: number[] = scoped.custom ? [] : planNewCards([{ remaining: newCards, profile, pace: pace.get(deckId) ?? 0 }], days);
+      if (newPerDay.length > 0) {
+        newPerDay[0] = Math.min(newPerDay[0], Math.max(0, newCardLimit(profile) - (today?.newCount ?? 0)));
+      }
+      const reviewLimit =
+        profile.hasReviewCardsLimitEnabled && profile.reviewCardsPerDay > 0 ? profile.reviewCardsPerDay : Infinity;
+      return { ...deck, newPerDay, reviewLimit, firstDayReviewLimit: Math.max(0, reviewLimit - (today?.reviewCount ?? 0)) };
+    });
+
+    // One run at a time, so the screen stays responsive between them.
+    const simulated: SimulatedDay[][] = [];
+    for (let run = 0; run < Math.max(1, runs); run++) {
+      await yieldToUI();
+      simulated.push(runSimulation(decks, inputs.grades, days, { seed: run + 1, now: inputs.now }));
+    }
+    const mean = (i: number, key: keyof SimulatedDay) =>
+      simulated.reduce((sum, result) => sum + result[i][key], 0) / simulated.length;
+    return {
+      days: inputs.dates.map((date, i) => ({
+        date,
+        reviews: mean(i, "reviews"),
+        repeats: mean(i, "repeats"),
+        learned: mean(i, "learned"),
+        backlog: mean(i, "backlog"),
+        remembered: mean(i, "remembered"),
+      })),
+      secondsPerReview: inputs.secondsPerReview,
+      totalCards: inputs.totalCards,
+      newCards: inputs.decks.reduce((sum, deck) => sum + deck.newCards, 0),
+    };
+  }
+
+  /** What planning a goal over these decks needs: their cards, how they are graded, and what today already took. */
+  async getGoalStudy(deckIds: readonly string[], now: Date = new Date()): Promise<GoalStudy | null> {
+    if (deckIds.length === 0) return null;
+    const inputs = await this.simulationInputs(await this.scopeOf(deckIds), MAX_GOAL_DAYS + 1, now);
+    if (!inputs) return null;
+    const wanted = new Set(deckIds);
+    const today = { fresh: 0, reviews: 0 };
+    for (const row of await this.db.getDailyReviewCountsBatch(this.settings.review.nextDayStartsAt)) {
+      if (!wanted.has(row.deckId)) continue;
+      today.fresh += row.newCount;
+      today.reviews += row.reviewCount;
+    }
+    const unseen = inputs.decks.reduce((sum, deck) => sum + deck.newCards, 0);
+    return {
+      today: inputs.dates[0],
+      now: inputs.now,
+      decks: inputs.decks.map(({ deck, newCards }) => ({ deck, unseen: newCards })),
+      grades: inputs.grades,
+      secondsPerReview: inputs.secondsPerReview,
+      total: inputs.totalCards,
+      seen: inputs.totalCards - unseen,
+      learnedToday: today.fresh,
+      studiedToday: today.fresh + today.reviews > 0,
+    };
+  }
+
+  /** Weekdays (`Date.getDay()`) studied on in at least two of the last four weeks; none without enough history. */
+  async getStudyWeekdays(now: Date = new Date()): Promise<number[]> {
+    const counts = await this.getReviewCountsByDate(STUDY_HABIT_DAYS, [], now);
+    const today = studyDayKey(now, this.settings.review.nextDayStartsAt);
+    const weeks = new Array<number>(7).fill(0);
+    for (const [date, count] of counts) {
+      if (count > 0 && date < today) weeks[weekdayOf(date)]++;
+    }
+    return EVERY_WEEKDAY.filter((day) => weeks[day] >= 2);
+  }
+
+  /** The scope's studied cards as decks to simulate for `days` study days, with no limits and no new cards yet. */
+  private async simulationInputs(scoped: CardScope, days: number, now: Date): Promise<SimulationInputs | null> {
+    const rollover = this.settings.review.nextDayStartsAt;
     const bounds = Array.from({ length: days + 1 }, (_, i) => studyDayStartAfter(now, rollover, i).getTime());
     const start = bounds[0];
     const rows = await this.db.querySql<SimulationCardRow>(
@@ -2234,7 +2335,7 @@ export class StatisticsService {
       scoped.params,
       { asObject: true }
     );
-    if (rows.length === 0) return empty;
+    if (rows.length === 0) return null;
 
     const byDeck = new Map<string, { rows: SimulationCardRow[]; newCards: number }>();
     for (const row of rows) {
@@ -2265,69 +2366,40 @@ export class StatisticsService {
       return cards;
     };
 
-    const [pace, studied, split] = await Promise.all([
-      this.getNewCardPace(scoped, 30, now),
-      this.db.getDailyReviewCountsBatch(rollover),
-      this.gradeSplit(scoped),
-    ]);
-    const studiedToday = new Map(studied.map((row) => [row.deckId, row]));
-    const decks: AnySimulationDeck[] = [];
-    for (const [deckId, deck] of byDeck) {
+    const split = await this.gradeSplit(scoped);
+    const open = { newPerDay: [], reviewLimit: Infinity, firstDayReviewLimit: Infinity };
+    const decks: SimulationInputs["decks"] = [];
+    for (const [deckId, { rows: deckRows, newCards }] of byDeck) {
       const profile = (await this.db.getDeckWithProfile(deckId))?.profile ?? DEFAULT_DECK_PROFILE;
-      const today = studiedToday.get(deckId);
-      // A custom deck takes on no new cards of its own; only its cards' reviews are simulated.
-      const newPerDay: number[] = scoped.custom ? [] : planNewCards([{ remaining: deck.newCards, profile, pace: pace.get(deckId) ?? 0 }], days);
-      if (newPerDay.length > 0) {
-        newPerDay[0] = Math.min(newPerDay[0], Math.max(0, newCardLimit(profile) - (today?.newCount ?? 0)));
-      }
-      const reviewLimit =
-        profile.hasReviewCardsLimitEnabled && profile.reviewCardsPerDay > 0 ? profile.reviewCardsPerDay : Infinity;
-      const limits = { newPerDay, reviewLimit, firstDayReviewLimit: Math.max(0, reviewLimit - (today?.reviewCount ?? 0)) };
       const { model, weights } = await models.of(profile);
+      let deck: AnySimulationDeck;
       if (model === "fsrs-7") {
         const config = profile.fsrs;
         const retention = validateRequestRetention(config.requestRetention)
           ? config.requestRetention
           : DEFAULT_FSRS_PARAMETERS.requestRetention;
-        decks.push({
-          ...limits,
+        deck = {
+          ...open,
           model: fsrs7SimulationModel(
             weights,
             retention,
             getMinMinutesForProfile(config.profile),
             getMaxIntervalDaysForProfile(config.profile)
           ),
-          cards: await fsrs7Cards(deck.rows, weights),
-        });
+          cards: await fsrs7Cards(deckRows, weights),
+        };
       } else {
-        decks.push({
-          ...limits,
-          model: fsrs6SimulationModel(this.trainedFsrs6(profile, weights)),
-          cards: fsrs6Cards(deck.rows),
-        });
+        deck = { ...open, model: fsrs6SimulationModel(this.trainedFsrs6(profile, weights)), cards: fsrs6Cards(deckRows) };
       }
+      decks.push({ deckId, profile, newCards, deck });
     }
-
-    // One run at a time, so the screen stays responsive between them.
-    const simulated: SimulatedDay[][] = [];
-    for (let run = 0; run < Math.max(1, runs); run++) {
-      await yieldToUI();
-      simulated.push(runSimulation(decks, split.grades, days, { seed: run + 1, now: (now.getTime() - start) / 86400000 }));
-    }
-    const mean = (i: number, key: keyof SimulatedDay) =>
-      simulated.reduce((sum, result) => sum + result[i][key], 0) / simulated.length;
     return {
-      days: bounds.slice(0, days).map((ms, i) => ({
-        date: toLocalDateString(new Date(ms)),
-        reviews: mean(i, "reviews"),
-        repeats: mean(i, "repeats"),
-        learned: mean(i, "learned"),
-        backlog: mean(i, "backlog"),
-        remembered: mean(i, "remembered"),
-      })),
+      decks,
+      grades: split.grades,
       secondsPerReview: split.secondsPerReview,
       totalCards: rows.length,
-      newCards: [...byDeck.values()].reduce((sum, deck) => sum + deck.newCards, 0),
+      dates: bounds.slice(0, days).map((ms) => toLocalDateString(new Date(ms))),
+      now: (now.getTime() - start) / 86400000,
     };
   }
 

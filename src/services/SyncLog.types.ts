@@ -52,6 +52,7 @@ export type SyncOpV1 =
   | AiConceptsSaveOp
   | DirectoryDeckRemoveOp
   | DeckArchiveOp
+  | StudyGoalOp
   | CardTagsOp
   | DirectoryProfileSettingsOp
   | ClientHelloOp;
@@ -112,6 +113,20 @@ export interface DeckArchiveOp {
   p: {
     deckId: string;
     archivedAt: string | null;
+    at: string;
+  };
+}
+
+/** A scope's study goal was set or changed, or removed when `targetDate` is null, as of `at`. */
+export interface StudyGoalOp {
+  o: "study_goal";
+  p: {
+    scope: string;
+    targetDate: string | null;
+    /** Weekday numbers from 0 for Sunday, as in "12345". */
+    studyDays: string;
+    minutes: number | null;
+    cards: number | null;
     at: string;
   };
 }
@@ -501,6 +516,7 @@ export const KNOWN_OP_TYPES_V1: ReadonlySet<SyncOpV1["o"]> = new Set([
   "ai_concepts_save",
   "directory_deck_remove",
   "deck_archive",
+  "study_goal",
   "card_tags",
   "directory_profile_settings",
   "client_hello",

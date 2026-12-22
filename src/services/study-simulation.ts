@@ -50,6 +50,8 @@ export interface SimulationDeck<S = ReviewState> {
   reviewLimit: number;
   /** The same for the first day, after what was reviewed on it already. */
   firstDayReviewLimit: number;
+  /** Per simulated day, false for a day off: its due cards wait for the next day studied. Every day when absent. */
+  studied?: readonly boolean[];
 }
 
 export interface SimulatedDay {
@@ -249,7 +251,8 @@ function simulateDeck<S>(
   for (let day = 0; day < days; day++) {
     const today = arriving[day];
     arriving[day] = [];
-    const limit = day === 0 ? deck.firstDayReviewLimit : deck.reviewLimit;
+    const open = day === 0 ? deck.firstDayReviewLimit : deck.reviewLimit;
+    const limit = deck.studied?.[day] === false ? 0 : open;
     const reviews = Math.min(waiting.length + today.length, Math.max(0, Math.floor(limit)));
     // Oldest first: the cards already waiting, then today's, whose order only matters when some must wait.
     if (reviews < waiting.length + today.length) today.sort(byDue);

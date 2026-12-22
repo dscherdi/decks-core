@@ -17,6 +17,7 @@ export {
   ARCHIVED_DECK_IDS,
   NOT_ARCHIVED,
   DECK_ARCHIVES_SQL,
+  STUDY_GOALS_SQL,
   CARD_TAGS_SQL,
   CREATE_TABLES_SQL,
   DIRECTORY_TABLES_SQL,
@@ -28,6 +29,12 @@ export { remapCardIdsToDeckIndependent } from "./database/remapCardIds";
 export * from "./database/note-order";
 export * from "./database/added-columns";
 export * from "./services/deck-archive";
+export * from "./services/study-goal";
+export * from "./services/goal-planner";
+export * from "./services/goal-progress";
+export * from "./services/goal-plans";
+export * from "./services/goal-search";
+export * from "./utils/goal-view";
 export * from "./services/untagged-decks";
 export * from "./services/card-tags";
 export * from "./services/profile-merge";
