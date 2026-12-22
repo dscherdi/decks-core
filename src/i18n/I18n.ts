@@ -7,6 +7,9 @@ import {
 } from "./locales";
 import { formatMessage } from "./message";
 
+/** Chinese tags written in the traditional script, unless they name the simplified one. */
+const TRADITIONAL_CHINESE = /^zh-(?!.*\bhans\b).*\b(hant|tw|hk|mo)\b/i;
+
 export class I18n {
   private static current: Translations = LOCALES.en;
   private static currentCode: LanguageCode = "en";
@@ -26,6 +29,7 @@ export class I18n {
   private static resolveFromSystem(raw: string | undefined): LanguageCode {
     try {
       if (!raw) return "en";
+      if (TRADITIONAL_CHINESE.test(raw)) return "zh-TW";
       const base = raw.split("-")[0];
       return this.isSupported(base) ? base : "en";
     } catch {
