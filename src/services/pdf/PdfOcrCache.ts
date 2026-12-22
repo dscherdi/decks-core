@@ -54,6 +54,9 @@ export interface OcrDebugEntry {
  * tier caches separately and a repeat run reads from disk without a model call.
  */
 export class PdfOcrCache {
+  /** Pages being transcribed now, so a second reader waits instead of asking again. */
+  private readonly reading = new Map<string, Promise<string>>();
+
   constructor(
     private readonly files: FileStore,
     private readonly resolveFolder: () => string,
@@ -162,12 +165,28 @@ export class PdfOcrCache {
     pageNum: number,
     signal?: AbortSignal,
   ): Promise<{ text: string; fromCache: boolean; image?: RefactorImage }> {
-    const cached = await this.get(pdfHash, ocrModel, pageNum);
-    if (cached !== null) return { text: cached, fromCache: true };
-    const image = await this.render(doc, pageNum);
-    const text = await this.ocrImage(image, ocrModel, signal);
-    await this.set(pdfHash, ocrModel, pageNum, text);
-    return { text, fromCache: false, image };
+    const key = `${pdfHash}|${ocrModel}|${pageNum}`;
+    // Only a finished read is shared; one that stopped or failed leaves the page to this caller.
+    for (let theirs = this.reading.get(key); theirs; theirs = this.reading.get(key)) {
+      const text = await theirs.catch(() => null);
+      if (text !== null) return { text, fromCache: true };
+    }
+    let image: RefactorImage | undefined;
+    const run = (async (): Promise<string> => {
+      const cached = await this.get(pdfHash, ocrModel, pageNum);
+      if (cached !== null) return cached;
+      image = await this.render(doc, pageNum);
+      const text = await this.ocrImage(image, ocrModel, signal);
+      await this.set(pdfHash, ocrModel, pageNum, text);
+      return text;
+    })();
+    this.reading.set(key, run);
+    try {
+      const text = await run;
+      return { text, fromCache: image === undefined, image };
+    } finally {
+      if (this.reading.get(key) === run) this.reading.delete(key);
+    }
   }
 
   /**
@@ -246,7 +265,7 @@ export class PdfOcrCache {
           }
           // Not a bad page but an unfinished run — blanking it would hand back a
           // chapter with holes and no sign any were made.
-          if (isRateLimit(e)) throw e;
+          if (isRateLimit(e) || (e instanceof AiError && e.code === "no_credits")) throw e;
           this.logger?.debug(`OCR page ${pageNum} failed, skipping: ${String(e)}`);
           out.set(pageNum, "");
           onProgress?.({

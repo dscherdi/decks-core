@@ -1,6 +1,7 @@
 /** The session thread's shape rules, testable without rendering anything. */
 
-import type { AiSessionTurn, AiTurnAction, AiTurnRound } from "../../database/types";
+import type { AiCitedCard, AiSessionTurn, AiTurnAction, AiTurnRound } from "../../database/types";
+import type { ChatRead } from "./chat-reading";
 import type { GeneratedCard } from "./generation-prompt";
 import { checkCardFormat, type FormatIssue } from "./format-check";
 
@@ -21,7 +22,9 @@ export type ThreadBlock =
       /** Set on an answer an action asked for, such as the overview. */
       action?: AiTurnAction;
       /** Over long sources: the pages and sections read in full. */
-      read?: { pages: number[]; sections: string[] };
+      read?: ChatRead;
+      /** Cards of a ticked deck the answer cites. */
+      cards?: AiCitedCard[];
       /** Help the sources don't contain, and a tutor answer's question back. */
       beyond?: string;
       check?: string;
@@ -194,6 +197,7 @@ function blockForTurn(turn: AiSessionTurn, id: string): ThreadBlock {
     gaps: turn.gaps ?? [],
     ...(turn.action ? { action: turn.action } : {}),
     ...(turn.read ? { read: turn.read } : {}),
+    ...(turn.cards ? { cards: turn.cards } : {}),
     ...(turn.beyond ? { beyond: turn.beyond } : {}),
     ...(turn.check ? { check: turn.check } : {}),
   };
@@ -220,6 +224,7 @@ export function turnsFromThread(
       gaps: b.gaps,
       ...(b.action ? { action: b.action } : {}),
       ...(b.read ? { read: b.read } : {}),
+      ...(b.cards ? { cards: b.cards } : {}),
       ...(b.beyond ? { beyond: b.beyond } : {}),
       ...(b.check ? { check: b.check } : {}),
       rounds: rounds[i],

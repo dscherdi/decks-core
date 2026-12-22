@@ -29,6 +29,8 @@ export const RUBRIC_CODES = [
   // Scenario faults: questions that share a case can fail together.
   "case_not_needed",
   "cross_cue",
+  // From the check against the page, never from the rubric; see card-check.ts.
+  "wrong_fact",
 ] as const;
 
 /** The codes that only apply to a question, not an ordinary card. */
@@ -174,7 +176,8 @@ export function parseVerdicts(text: string): CardVerdict[] {
       .join(",")
       .split(",")
       .map((c) => c.trim().toLowerCase().replace(/[\s-]+/g, "_"))
-      .filter(isRubricCode);
+      .filter(isRubricCode)
+      .filter((c) => c !== "wrong_fact");
 
     // Codes win over the verdict line: a model listing them has found a fault.
     const said = buf.verdict.join(" ").trim().toLowerCase();

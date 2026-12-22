@@ -1,17 +1,7 @@
 import type { HttpClient, HttpRequest } from "../HttpClient";
 import { AiGenerationService } from "../AiGenerationService";
 import { createProvider } from "../providers";
-import {
-  buildGenerationMessages,
-  COVERED_MARKER,
-  GenerationStreamParser,
-  parseGeneratedCards,
-  serializeCards,
-  CARD_DELIMITER,
-  PRIOR_CARD_LIMIT,
-} from "../generation-prompt";
-import { GENERATION_FORMAT } from "../prompts";
-import { pageMarker } from "../../pdf/pdf";
+import { buildGenerationMessages, COVERED_MARKER, PRIOR_CARD_LIMIT } from "../generation-prompt";
 import type { GeneratedCard } from "../generation-prompt";
 import type { AiProviderConfig } from "../types";
 
@@ -22,136 +12,7 @@ const card = (front: string, back: string, notes = ""): GeneratedCard => ({
 });
 
 const block = (front: string, back: string, notes?: string): string =>
-  `FRONT: ${front}\nBACK: ${back}\n${notes !== undefined ? `NOTES: ${notes}\n` : ""}${CARD_DELIMITER}\n`;
-
-describe("parseGeneratedCards", () => {
-  it("parses multiple cards with and without notes", () => {
-    const text = block("Q1", "A1", "n1") + block("Q2", "A2");
-    expect(parseGeneratedCards(text)).toEqual([
-      card("Q1", "A1", "n1"),
-      card("Q2", "A2"),
-    ]);
-  });
-
-  it("treats an empty NOTES label as empty notes", () => {
-    expect(parseGeneratedCards(block("Q", "A", ""))).toEqual([card("Q", "A")]);
-  });
-
-  it("supports multi-line field values", () => {
-    const text = `FRONT: line1\nline2\nBACK: ans\nmore\n${CARD_DELIMITER}\n`;
-    expect(parseGeneratedCards(text)).toEqual([
-      card("line1\nline2", "ans\nmore"),
-    ]);
-  });
-
-  it("ignores trailing prose / a card with no front", () => {
-    const text = block("Q1", "A1") + "Here are your cards!\n";
-    expect(parseGeneratedCards(text)).toEqual([card("Q1", "A1")]);
-  });
-
-  it("reads PAGE alongside SECTION", () => {
-    const text = `FRONT: Q\nBACK: A\nSECTION: 2\nPAGE: 70\n${CARD_DELIMITER}\n`;
-    expect(parseGeneratedCards(text)).toEqual([
-      { front: "Q", back: "A", notes: "", section: 2, page: 70 },
-    ]);
-  });
-
-  it("leaves the page unset when the label is absent or not a positive number", () => {
-    const absent = parseGeneratedCards(block("Q", "A"));
-    expect(absent[0].page).toBeUndefined();
-
-    for (const bad of ["0", "-3", "n/a", "unknown", ""]) {
-      const text = `FRONT: Q\nBACK: A\nPAGE: ${bad}\n${CARD_DELIMITER}\n`;
-      expect(parseGeneratedCards(text)[0].page).toBeUndefined();
-    }
-  });
-
-  it("reads a PAGE value that echoes the source's page label", () => {
-    const text = `FRONT: Q\nBACK: A\nPAGE: [p. 70]\n${CARD_DELIMITER}\n`;
-    expect(parseGeneratedCards(text)[0].page).toBe(70);
-  });
-
-  it("writes a prior card's page back, so a rewrite keeps it", () => {
-    const out = serializeCards([{ ...card("Q1", "A1"), page: 4 }, card("Q2", "A2")]);
-    expect(parseGeneratedCards(out).map((c) => c.page)).toEqual([4, undefined]);
-  });
-
-  it("does not mistake a page label inside a field for the PAGE field", () => {
-    // Source text carries "[p. 70]" markers, so a card quoting the source must not
-    // have that read back as provenance — only a line-leading PAGE: label counts.
-    const text = `FRONT: What does [p. 70] show?\nBACK: A figure\n${CARD_DELIMITER}\n`;
-    const [c] = parseGeneratedCards(text);
-    expect(c.front).toBe("What does [p. 70] show?");
-    expect(c.page).toBeUndefined();
-  });
-});
-
-describe("the page-provenance contract", () => {
-  it("describes the exact label the source builder writes", () => {
-    // The prompt teaches the model a label shape; pageMarker() is what actually
-    // gets written into the source. If these drift the model is told to look for
-    // something that is not there, and every card comes back without a page.
-    expect(GENERATION_FORMAT).toContain(pageMarker(70));
-    expect(GENERATION_FORMAT).toContain("PAGE: 70");
-  });
-
-  it("asks for the number alone, and forbids guessing", () => {
-    expect(GENERATION_FORMAT).toContain("Use the number only");
-    expect(GENERATION_FORMAT).toContain("Never guess a page.");
-  });
-});
-
-describe("GenerationStreamParser", () => {
-  it("emits completed cards as ===END=== boundaries arrive", () => {
-    const p = new GenerationStreamParser();
-    const r1 = p.push("FRONT: Q1\nBACK: A1\n");
-    expect(r1.completed).toEqual([]);
-    expect(r1.partial).toEqual(card("Q1", "A1"));
-    const r2 = p.push(`NOTES: n1\n${CARD_DELIMITER}\nFRONT: Q2\n`);
-    expect(r2.completed).toEqual([card("Q1", "A1", "n1")]);
-    expect(r2.partial).toEqual(card("Q2", ""));
-  });
-
-  it("handles a delimiter split across two deltas", () => {
-    const p = new GenerationStreamParser();
-    p.push("FRONT: Q\nBACK: A\n===EN");
-    const r = p.push("D===\n");
-    expect(r.completed).toEqual([card("Q", "A")]);
-    expect(r.partial).toBeNull();
-  });
-
-  it("flushes a trailing unterminated card on finish", () => {
-    const p = new GenerationStreamParser();
-    p.push("FRONT: Q\nBACK: A");
-    expect(p.finish()).toEqual([card("Q", "A")]);
-  });
-
-  it("exposes a front-only partial while the back streams", () => {
-    const p = new GenerationStreamParser();
-    const r = p.push("FRONT: Capital of Fra");
-    expect(r.partial).toEqual(card("Capital of Fra", ""));
-  });
-
-  it("keeps a half-arrived label out of the partial card", () => {
-    const p = new GenerationStreamParser();
-    expect(p.push("FRONT: Q\nBACK: The standard deviation.\nNOT").partial).toEqual(card("Q", "The standard deviation."));
-    expect(p.push("ES: in the unit of the data\n").partial).toEqual(
-      card("Q", "The standard deviation.", "in the unit of the data"),
-    );
-  });
-
-  it("keeps a half-arrived delimiter or bold mark out of the partial card", () => {
-    const p = new GenerationStreamParser();
-    expect(p.push("FRONT: Q\nBACK: A\n===EN").partial).toEqual(card("Q", "A"));
-    const q = new GenerationStreamParser();
-    expect(q.push("FRONT: Q\nBACK: A\n**").partial).toEqual(card("Q", "A"));
-  });
-
-  it("shows a last line that cannot become a label", () => {
-    const p = new GenerationStreamParser();
-    expect(p.push("FRONT: Q\nBACK: line one\nNothing").partial).toEqual(card("Q", "line one\nNothing"));
-  });
-});
+  `## ${front}\n\n${back}\n\n${notes ? `---\n\n${notes}\n\n` : ""}`;
 
 describe("buildGenerationMessages", () => {
   it("sends the round being refined and asks for its replacement, with or without a source", () => {
@@ -171,10 +32,9 @@ describe("buildGenerationMessages", () => {
         prompt: "Make cards about France",
         sourceContext: "Paris is the capital.",
       });
-    expect(system).toContain(CARD_DELIMITER);
-    expect(system).toContain("FRONT:");
-    // Output contract: card blocks + sentence-case fronts.
-    expect(system).toContain("FRONT:");
+    // Output contract: a heading per card, and sentence-case fronts.
+    expect(system).toContain("## <the question or prompt, on one line>");
+    expect(system).not.toContain("FRONT:");
     expect(system).toContain("normal sentence case");
     // Source notes live in the (static) first user message...
     expect(user).toContain("Paris is the capital.");
@@ -340,6 +200,7 @@ describe("Decks Pro server-side prompt", () => {
     expect(body.prompt).toBe("go");
     expect(body.generatedSoFar).toEqual([{ front: "Q1", back: "A1", notes: "" }]);
     expect(body.category).toBe("stem");
+    expect(body.format).toBe("markdown");
     expect(body.stream).toBe(true);
   });
 
@@ -464,8 +325,8 @@ describe("provider completeStream (SSE parsing)", () => {
 describe("AiGenerationService", () => {
   it("streams cards and reports completed + partial via handlers", async () => {
     const sse =
-      'data: {"choices":[{"delta":{"content":"FRONT: Q1\\nBACK: A1\\n===END===\\n"}}]}\n\n' +
-      'data: {"choices":[{"delta":{"content":"FRONT: Q2\\nBACK: A2\\n===END===\\n"}}]}\n\n' +
+      'data: {"choices":[{"delta":{"content":"## Q1\\n\\nA1\\n\\n"}}]}\n\n' +
+      'data: {"choices":[{"delta":{"content":"## Q2\\n\\nA2\\n"}}]}\n\n' +
       "data: [DONE]\n\n";
     const http = new StreamHttp([sse]);
     const service = new AiGenerationService(http);
@@ -479,9 +340,9 @@ describe("AiGenerationService", () => {
     expect(emitted).toEqual(result.cards);
   });
 
-  it("flags truncated and drops the cut-off trailing card on finish_reason length", async () => {
+  it("flags a cut-off reply, keeping its last card when that has a front and a back", async () => {
     const sse =
-      'data: {"choices":[{"delta":{"content":"FRONT: Q1\\nBACK: A1\\n===END===\\nFRONT: Q2\\nBACK: A2 (cut"},"finish_reason":null}]}\n\n' +
+      'data: {"choices":[{"delta":{"content":"## Q1\\n\\nA1\\n\\n## Q2\\n\\nA2 (cut"},"finish_reason":null}]}\n\n' +
       'data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\n' +
       "data: [DONE]\n\n";
     const service = new AiGenerationService(new StreamHttp([sse]));
@@ -491,8 +352,34 @@ describe("AiGenerationService", () => {
       { onCard: () => {} },
     );
     expect(result.truncated).toBe(true);
-    // The completed card is kept; the truncated Q2 (no ===END===) is dropped.
-    expect(result.cards).toEqual([card("Q1", "A1")]);
+    expect(result.cards).toEqual([card("Q1", "A1"), card("Q2", "A2 (cut")]);
+  });
+
+  it("drops the last card when the reply stopped before its answer or inside a formula", async () => {
+    for (const tail of ["## Q2", "## Q2\n\n", "## Q2\n\nThe sum\n$$\n\\sum_{i=1", "## Q2\n\n```python\nx = 1"]) {
+      const sse =
+        `data: ${JSON.stringify({ choices: [{ delta: { content: `## Q1\n\nA1\n\n${tail}` } }] })}\n\n` +
+        'data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\n';
+      const result = await new AiGenerationService(new StreamHttp([sse])).generateStream(config, { prompt: "go" }, { onCard: () => {} });
+      expect(result.cards).toEqual([card("Q1", "A1")]);
+    }
+  });
+
+  it("keeps a usable last card when the connection breaks, and still reports the failure", async () => {
+    const http: HttpClient = {
+      async request() {
+        throw new Error("not retried");
+      },
+      async stream(_req, onChunk) {
+        onChunk(`data: ${JSON.stringify({ choices: [{ delta: { content: "## Q1\n\nA1\n\n## Q2\n\nA2" } }] })}\n\n`);
+        throw new Error("gone");
+      },
+    };
+    const seen: string[] = [];
+    await expect(
+      new AiGenerationService(http).generateStream(config, { prompt: "go" }, { onCard: (c) => seen.push(c.front) }),
+    ).rejects.toMatchObject({ code: "network_error" });
+    expect(seen).toEqual(["Q1", "Q2"]);
   });
 
   it("falls back to non-streaming complete() when streaming fails before any card", async () => {
@@ -541,13 +428,13 @@ describe("AiGenerationService", () => {
   it("returns the partial cards + debug when the stream is aborted (Stop)", async () => {
     const controller = new AbortController();
     const cardSse =
-      'data: {"choices":[{"delta":{"content":"FRONT: Q1\\nBACK: A1\\n===END===\\n"}}]}\n\n';
+      'data: {"choices":[{"delta":{"content":"## Q1\\n\\nA1\\n\\n## Q2\\n\\nA2"}}]}\n\n';
     const http: HttpClient = {
       async request() {
         return { status: 200, text: "{}" };
       },
       async stream(_req, onChunk) {
-        onChunk(cardSse); // one card streams in...
+        onChunk(cardSse); // one card and the start of a second stream in...
         controller.abort(); // ...then the user clicks Stop
         throw new Error("aborted");
       },
@@ -560,86 +447,18 @@ describe("AiGenerationService", () => {
       { onCard: (c) => emitted.push(c) },
       controller.signal,
     );
-    expect(result.cards).toEqual([card("Q1", "A1")]);
-    expect(emitted).toEqual([card("Q1", "A1")]);
+    expect(result.cards).toEqual([card("Q1", "A1"), card("Q2", "A2")]);
+    expect(emitted).toEqual(result.cards);
     expect(result.debug).toBeTruthy();
     expect(result.debug?.provider).toBe("openai");
-    expect(result.debug?.raw).toContain("FRONT: Q1");
+    expect(result.debug?.raw).toContain("## Q1");
   });
 });
 
 describe("the source-covered marker", () => {
-  // It rides on the same channel as the cards, so it must never be mistaken for
-  // one — a card whose front reads "===COVERED===" would be a visible bug.
-  it("is stripped rather than parsed as a card", () => {
-    const text = block("Q1", "A1") + `\n${COVERED_MARKER}\n`;
-    expect(parseGeneratedCards(text)).toEqual([card("Q1", "A1")]);
-  });
-
-  it("is detected mid-stream and does not leak into the card text", () => {
-    const parser = new GenerationStreamParser();
-    parser.push(block("Q1", "A1"));
-    expect(parser.covered).toBe(false);
-    const { completed } = parser.push(`${COVERED_MARKER}\n`);
-    expect(parser.covered).toBe(true);
-    expect(completed.every((c) => !c.front.includes("COVERED"))).toBe(true);
-  });
-
-  it("stays false when the model says nothing", () => {
-    const parser = new GenerationStreamParser();
-    parser.push(block("Q1", "A1"));
-    expect(parser.covered).toBe(false);
-  });
-});
-
-describe("replies that drift from the format", () => {
-  const drifted = [
-    "```",
-    "**FRONT:** What does variance measure?",
-    "**BACK:** The spread of a random variable around its mean.",
-    "**===END===**",
-    "- FRONT: Define the median.",
-    "- BACK: The middle value of an ordered sample.",
-    "=== END ===",
-    "> FRONT: What is a quantile?",
-    "> BACK: A cut point dividing a distribution.",
-    "FRONT: What is a mode?",
-    "BACK: The most frequent value.",
-    "FRONT: Name a measure of location.",
-    "BACK: The mean.",
-    "```",
-  ].join("\n");
-
-  it("reads bold, listed and quoted labels and delimiters, and closes a card a new FRONT starts", () => {
-    expect(parseGeneratedCards(drifted).map((c) => [c.front, c.back])).toEqual([
-      ["What does variance measure?", "The spread of a random variable around its mean."],
-      ["Define the median.", "The middle value of an ordered sample."],
-      ["What is a quantile?", "A cut point dividing a distribution."],
-      ["What is a mode?", "The most frequent value."],
-      ["Name a measure of location.", "The mean.\n```"],
-    ]);
-  });
-
-  it("does not take card text in another case for a label", () => {
-    const [only] = parseGeneratedCards("FRONT: Q\nBACK: Parts of a bone:\n- **front** view: anterior\n===END===\n");
-    expect(only.back).toBe("Parts of a bone:\n- **front** view: anterior");
-  });
-
-  it("streams to the same cards however the reply is cut into deltas", () => {
-    const whole = parseGeneratedCards(drifted);
-    for (let seed = 1; seed <= 40; seed++) {
-      const parser = new GenerationStreamParser();
-      const streamed: GeneratedCard[] = [];
-      let i = 0;
-      let step = seed;
-      while (i < drifted.length) {
-        step = (step * 7 + 3) % 11;
-        const size = 1 + step;
-        streamed.push(...parser.push(drifted.slice(i, i + size)).completed);
-        i += size;
-      }
-      streamed.push(...parser.finish());
-      expect(streamed).toEqual(whole);
-    }
+  it("ends the run as covered, through the service", async () => {
+    const sse = `data: ${JSON.stringify({ choices: [{ delta: { content: `${block("Q1", "A1")}${COVERED_MARKER}\n` } }] })}\n\n`;
+    const result = await new AiGenerationService(new StreamHttp([sse])).generateStream(config, { prompt: "go" }, { onCard: () => {} });
+    expect(result).toMatchObject({ covered: true, cards: [card("Q1", "A1")] });
   });
 });

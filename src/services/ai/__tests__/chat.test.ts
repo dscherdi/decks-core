@@ -75,6 +75,33 @@ describe("parseChatAnswer", () => {
   });
 });
 
+describe("answers over a deck", () => {
+  it("reads cards from the text, and never takes a card number for a page", () => {
+    const got = parseChatAnswer("ANSWER: It bursts [card 34]. The wall holds [card 35, card 31].\nPAGES: card 34, card 35, 4", "mixed");
+    expect(got.cards).toEqual([34, 35, 31]);
+    expect(got.pages).toEqual([4]);
+  });
+
+  it("takes bare numbers as cards when only decks were sent, and only as a fallback", () => {
+    expect(parseChatAnswer("ANSWER: It bursts.\nPAGES: 34, 35", "cards")).toMatchObject({ pages: [], cards: [34, 35] });
+    expect(parseChatAnswer("ANSWER: It bursts [card 3].\nPAGES: 3, 9", "cards").cards).toEqual([3]);
+    expect(parseChatAnswer("ANSWER: Nothing here.\nPAGES:", "cards")).toEqual({ text: "Nothing here.", pages: [], gaps: [] });
+  });
+
+  it("brackets cards named without brackets, and leaves a source without decks alone", () => {
+    const raw = "ANSWER: The cell in card 4 bursts (cards 3 and 5).\nBEYOND: As in card 9.\nPAGES:";
+    const got = parseChatAnswer(raw, "cards");
+    expect(got).toMatchObject({ text: "The cell in [card 4] bursts [cards 3 and 5].", beyond: "As in [card 9].", cards: [4, 3, 5, 9] });
+    expect(parseChatAnswer("ANSWER: Draw card 4 first.\nPAGES: 2")).toEqual({ text: "Draw card 4 first.", pages: [2], gaps: [] });
+  });
+
+  it("adds the rules for cards only when the source holds them", () => {
+    const withDeck = buildChatMessages({ question: "Why?", source: "## Cells\n\n[card 1] What is a cell?\nAnswer: A unit" });
+    expect(withDeck.system).toContain("Cite a card as [card N]");
+    expect(buildChatMessages({ question: "Why?", source: "[p. 1]\nCells" }).system).not.toContain("[card N]");
+  });
+});
+
 describe("recentTurns", () => {
   const history = Array.from({ length: 10 }, (_, i) => ({
     question: `q${i}`,

@@ -186,6 +186,16 @@ describe("scopePickerGroups", () => {
     ]);
   });
 
+  it("leaves out all decks and whole sections when one part is picked", () => {
+    const root = build();
+    const first = scopePickerGroups(root, { path: [], query: "", recent: ["section:files", "deck:stetig"], parts: true });
+    expect(first[0].rows.map((r) => r.node.scope)).toEqual(["deck:stetig"]);
+    expect(first[1].rows.map((r) => r.node.scope)).toEqual(["section:files", "section:tags", "section:directory"]);
+    expect(scopePickerGroups(root, { path: ["section:tags"], query: "", recent: [], parts: true }).map((g) => g.key)).toEqual(["inside"]);
+    const tag = scopePickerGroups(root, { path: ["section:tags", "tag:#decks"], query: "", recent: [], parts: true });
+    expect(tag.map((g) => g.key)).toEqual(["everything", "inside"]);
+  });
+
   it("lists matches with their place while searching", () => {
     const groups = scopePickerGroups(build(), { path: ["section:tags"], query: "vocab", recent: [] });
     expect(groups).toHaveLength(1);

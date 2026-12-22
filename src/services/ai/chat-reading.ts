@@ -13,12 +13,16 @@ export interface ReadingUnit {
   text: string;
   /** Concept terms the ledger found on it. */
   concepts?: readonly string[];
+  /** A part of a deck: its card numbers there, and its text and fronts with the numbers they are sent under. */
+  cards?: { first: number; last: number; offset: number; text: string; fronts: readonly string[] };
 }
 
 /** What an answer was read from, for the line under it. */
 export interface ChatRead {
   pages: number[];
   sections: string[];
+  /** Cards of ticked decks, as ranges of their numbers. */
+  cards?: Array<[number, number]>;
 }
 
 export interface ChatReading {
@@ -111,8 +115,36 @@ export function rankUnits(
     .sort((a, b) => b.score - a.score || a.index - b.index);
 }
 
-function unitName(u: ReadingUnit): string {
-  return u.pdf ? `p. ${u.n}` : `§${u.n}`;
+/** Parts from `first` to `last` by name; one part when they are the same. */
+function spanName(first: ReadingUnit, last: ReadingUnit = first): string {
+  if (first.cards && last.cards) {
+    const from = first.cards.offset + first.cards.first;
+    const to = last.cards.offset + last.cards.last;
+    return from === to ? `[card ${from}]` : `[cards ${from}–${to}]`;
+  }
+  if (first === last) return first.pdf ? `p. ${first.n}` : `§${first.n}`;
+  return `${first.pdf ? "pp." : "§§"} ${first.n}–${last.n}`;
+}
+
+/** A part as it is sent in full. */
+function fullText(u: ReadingUnit): string {
+  return u.cards?.text ?? u.text;
+}
+
+/** How much text these parts come to when sent whole. */
+export function readingLength(units: readonly ReadingUnit[]): number {
+  return units.reduce((n, u) => n + fullText(u).length, 0);
+}
+
+/** Ranges that follow on from each other as one. */
+function joinedRanges(ranges: ReadonlyArray<[number, number]>): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  for (const [first, last] of ranges) {
+    const before = out[out.length - 1];
+    if (before && first === before[1] + 1) before[1] = last;
+    else out.push([first, last]);
+  }
+  return out;
 }
 
 function snippet(text: string): string {
@@ -120,18 +152,30 @@ function snippet(text: string): string {
   return line.length > SNIPPET_CHARS ? `${line.slice(0, SNIPPET_CHARS)}…` : line;
 }
 
-/** One line per part under its source; parts of one chapter are folded together when that is too long. */
-function buildMap(units: readonly ReadingUnit[], budget: number): string {
+function mapLine(u: ReadingUnit): string {
+  return `${spanName(u)}${u.heading ? ` · ${u.heading}` : ""} — ${snippet(u.text)}`;
+}
+
+/** Every card's question under its heading. */
+function cardLines(u: ReadingUnit): string[] {
+  return u.cards ? [...(u.heading ? [`### ${u.heading}`] : []), ...u.cards.fronts.map(snippet)] : [mapLine(u)];
+}
+
+/**
+ * One line per part under its source; parts of one chapter are folded together
+ * when that is too long. A `whole` question gets every card's question while they fit.
+ */
+export function sourceMap(units: readonly ReadingUnit[], budget: number, whole: boolean): string {
   const bySource = new Map<string, ReadingUnit[]>();
   for (const u of units) bySource.set(u.sourceKey, [...(bySource.get(u.sourceKey) ?? []), u]);
 
-  const detailed = [...bySource.values()]
-    .map((list) => [
-      `## ${list[0].sourceTitle}`,
-      ...list.map((u) => `${unitName(u)}${u.heading ? ` · ${u.heading}` : ""} — ${snippet(u.text)}`),
-    ])
-    .flat()
-    .join("\n");
+  const listed = (lines: (u: ReadingUnit) => string[]): string =>
+    [...bySource.values()].flatMap((list) => [`## ${list[0].sourceTitle}`, ...list.flatMap(lines)]).join("\n");
+  if (whole && units.some((u) => u.cards)) {
+    const every = listed(cardLines);
+    if (every.length <= budget) return every;
+  }
+  const detailed = listed((u) => [mapLine(u)]);
   if (detailed.length <= budget) return detailed;
 
   const folded: string[] = [];
@@ -142,8 +186,7 @@ function buildMap(units: readonly ReadingUnit[], budget: number): string {
       if (run.length === 0) return;
       const first = run[0];
       const last = run[run.length - 1];
-      const span = run.length === 1 ? unitName(first) : `${first.pdf ? "pp." : "§§"} ${first.n}–${last.n}`;
-      folded.push(`${span}${first.heading ? ` · ${first.heading}` : ""}`);
+      folded.push(`${spanName(first, last)}${first.heading ? ` · ${first.heading}` : ""}`);
       run = [];
     };
     for (const u of list) {
@@ -167,23 +210,29 @@ export function mapReading(
   options: {
     budget?: number;
     cited?: ReadonlyArray<{ sourceKey: string; n: number }>;
+    /** Parts the question names, given in full before any other. */
+    asked?: ReadonlyArray<{ sourceKey: string; n: number }>;
     whole?: boolean;
     /** The question's vector and the units' vectors, in one space. */
     vectors?: ReadingVectorSet;
   } = {},
 ): ChatReading {
   const budget = options.budget ?? CHAT_SOURCE_CHARS;
-  const map = buildMap(units, Math.floor(budget * (options.whole ? 1 : MAP_SHARE)));
+  const map = sourceMap(units, Math.floor(budget * (options.whole ? 1 : MAP_SHARE)), options.whole === true);
   let room = budget - map.length;
   const picked = new Set<number>();
   const take = (index: number): boolean => {
-    const size = units[index].text.length + 40;
+    const size = fullText(units[index]).length + 40;
     if (picked.has(index) || (size > room && (picked.size > 0 || size > budget))) return false;
     picked.add(index);
     room -= size;
     return true;
   };
   let byVectors = false;
+  const askedSet = new Set((options.asked ?? []).map((a) => `${a.sourceKey}#${a.n}`));
+  units.forEach((u, index) => {
+    if (askedSet.has(`${u.sourceKey}#${u.n}`) && room > 0) take(index);
+  });
   if (!options.whole) {
     const vectorRank = options.vectors ? vectorRanking(options.vectors, units) : null;
     let order: number[];
@@ -210,20 +259,25 @@ export function mapReading(
   const full: string[] = [];
   let lastSource = "";
   const read: ChatRead = { pages: [], sections: [] };
+  const cards: Array<[number, number]> = [];
   units.forEach((u, index) => {
     if (!picked.has(index)) return;
     if (u.sourceKey !== lastSource) full.push(`## ${u.sourceTitle}`);
     lastSource = u.sourceKey;
-    if (u.pdf) {
+    if (u.cards) {
+      full.push([u.heading ? `### ${u.heading}` : "", u.cards.text].filter(Boolean).join("\n"));
+      cards.push([u.cards.first, u.cards.last]);
+    } else if (u.pdf) {
       full.push(`${pageMarker(u.n)}\n${u.text}`);
       read.pages.push(u.n);
     } else {
-      const label = `${unitName(u)}${u.heading ? ` · ${u.heading}` : ""}`;
+      const label = `${spanName(u)}${u.heading ? ` · ${u.heading}` : ""}`;
       full.push(`[${label}]\n${u.text}`);
       read.sections.push(label);
     }
   });
   read.pages = [...new Set(read.pages)].sort((a, b) => a - b);
+  if (cards.length > 0) read.cards = joinedRanges(cards);
 
   const source = [
     "The sources are long, so here is a map of every part, one line each.",

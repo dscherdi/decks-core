@@ -26,10 +26,11 @@ export interface ChunkPlanOptions {
 /** What an unread page is taken to hold when planning before reading. */
 export const ESTIMATED_PAGE_CHARS = 2_000;
 const FIRST_CHUNK_CHARS = 6_000;
-const CHUNK_CHARS = 24_000;
+/** Kept small: on longer stretches a model leaves more of the material out. */
+const CHUNK_CHARS = 8_000;
 /** Selections above either limit are generated chunk by chunk. */
 export const CHUNK_MIN_PAGES = 8;
-export const CHUNK_MIN_CHARS = 30_000;
+export const CHUNK_MIN_CHARS = 12_000;
 
 /** Whether a selection is large enough to generate in chunks. */
 export function shouldChunk(units: readonly ChunkUnit[]): boolean {

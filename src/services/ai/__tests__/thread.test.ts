@@ -255,3 +255,14 @@ describe("a round's summary", () => {
     });
   });
 });
+
+describe("cards an answer cites", () => {
+  it("come back with the answer", () => {
+    const cards = [{ n: 34, id: "card_a", key: "deck:bio" }, { n: 71, id: "card_b", key: "deck:chem", at: 7 }];
+    const read = { pages: [], sections: [], cards: [[1, 40]] as Array<[number, number]> };
+    const turns = turnsFromThread([{ kind: "answer", id: "a", text: "It bursts [card 34].", pages: [], gaps: [], cards, read }], () => "t", "t");
+    expect(turns[0]).toMatchObject({ role: "assistant", cards, read });
+    let n = 0;
+    expect(threadFromTurns(turns, [], () => `b${n++}`)[0]).toMatchObject({ kind: "answer", cards, read });
+  });
+});

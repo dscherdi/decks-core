@@ -2,7 +2,7 @@
 
 import type { ChatAnswerOptions, ChatLength } from "./chat";
 
-/** Delimiter the model emits after each card block. */
+/** Ends each block of a labelled reply: rewrites and extracted concepts. */
 export const CARD_DELIMITER = "===END===";
 
 /**
@@ -13,7 +13,7 @@ export const CARD_DELIMITER = "===END===";
  * Continue? Treated as a hint — it stops the loop early, it does not disable
  * anything.
  */
-export const COVERED_MARKER = "===COVERED===";
+export const COVERED_MARKER = "%%covered%%";
 
 /** Short explanation of how Decks cards work. */
 export const DECKS_OVERVIEW = [
@@ -23,25 +23,29 @@ export const DECKS_OVERVIEW = [
   "Write math as LaTeX in $…$ inline and $$…$$ for display, with no space just inside the dollar signs; never use \\( \\) or \\[ \\]. Write a literal dollar sign as \\$. Close every **, `, == and code fence inside the field that opens it.",
 ].join("\n");
 
-/** Generation output contract — the streaming parser depends on this format. */
-export const GENERATION_FORMAT = [
-  "Output flashcards as plain text in EXACTLY this format, one block per card:",
-  "FRONT: <the prompt/question>",
-  "BACK: <the answer>",
-  "NOTES: <optional extra detail, or leave empty>",
-  CARD_DELIMITER,
+/** Generation output contract: the markdown a saved note holds, read back by the note parser's rules. */
+export const generationFormat = (scenario = false): string => [
+  "Write the flashcards as Markdown, one after another, each in exactly this form:",
+  "## <the question or prompt, on one line>",
+  "",
+  "<the answer>",
+  "",
+  "---",
+  "",
+  "<optional extra detail; leave out this part and the --- line when there is nothing to add>",
+  "",
+  "%%p. <page>%%",
   "",
   "Rules for the output:",
-  `- End every card with a line containing only ${CARD_DELIMITER}.`,
-  `- When the source holds nothing substantive left to turn into a card, end your reply with a line containing only ${COVERED_MARKER}. Emit it only when the material is genuinely exhausted, not merely because the batch is full.`,
-  '- Start each field on its own line with the label "FRONT:", "BACK:", or "NOTES:".',
-  "- A field value may span multiple lines and may contain Markdown and $LaTeX$.",
-  '- "NOTES:" is optional; include it empty or omit it when there is nothing to add.',
-  '- When the source is split into numbered sections like "# [2] Title", add a "SECTION: 2" line naming the section the card came from. Use the number only, and omit the line if the source has no such headings.',
-  '- When the source labels pages like "[p. 70]", add a "PAGE: 70" line naming the page the card was drawn from. Use the number only, copy it from the nearest label above the material you used, and omit the line if the source has no page labels. Never guess a page.',
-  "- Output only the card blocks — no JSON, numbering, prose, or code fences.",
-  `- Write the labels and the ${CARD_DELIMITER} line exactly as shown, with no bold, list or quote marks, and never inside a field's text.`,
-  "- Write the FRONT in normal sentence case.",
+  '- Every card starts with its own "## " heading, which holds one question and stays on one line.',
+  scenario
+    ? '- Everything under a heading, up to the next "## ", belongs to that card. The only other headings are the "### " questions of a scenario.'
+    : '- Everything under a heading, up to the next "## ", belongs to that card. Write no other headings of any level; use **bold** to structure a long answer.',
+  "- Every heading has an answer under it.",
+  '- When the source labels pages like "[p. 70]", end each card with a line like "%%p. 70%%", copied from the nearest label above the material you used. Leave the line out when the source has no labels. Never guess a page.',
+  `- When the source holds nothing that can become a card, or nothing new is left in it, write a last line containing only ${COVERED_MARKER}. Never write a card about that, and never write the line merely because the batch is full.`,
+  "- Write only the cards: no title, introduction or closing remark, and no code fence around them.",
+  "- Write headings in normal sentence case, and the cards in the language of the source.",
 ].join("\n");
 
 /** Discourages repeats across continuation batches. */
@@ -60,9 +64,9 @@ export const REFINE_TRIGGER =
  *  already parses — a heading with a task list under it. */
 export const MCQ_FORMAT = [
   "Write multiple-choice questions, not ordinary flashcards.",
-  'Put the question stem in "FRONT:".',
-  'Put the options in "BACK:", one per line, as a markdown task list: "- [ ] wrong option" and "- [x] the correct one".',
-  'Put the reason the answer is right in "NOTES:".',
+  "Put the question stem in the heading.",
+  'Put the options under it, one per line, as a markdown task list: "- [ ] wrong option" and "- [x] the correct one".',
+  "Put the reason the answer is right after the --- line.",
 ].join("\n");
 
 /** What makes options fair, for single questions and scenarios alike. */
@@ -82,9 +86,10 @@ export const MCQ_OPTION_RULES = [
 export const SCENARIO_FORMAT = [
   "Write scenarios, not ordinary flashcards: each one a short case with two to four multiple-choice questions about it.",
   "The single-fact rule applies to each question, not to the scenario: a scenario holds several questions by design.",
-  'Put a short title for the scenario in "FRONT:".',
-  'Start "BACK:" with the scenario: a few sentences, numbers or a small table, written new for the exam rather than copied from the source.',
-  'Then give each question as a "### " heading holding the question, its options under it as a markdown task list ("- [ ] wrong option", "- [x] the correct one"), and a line "WHY: <the reason the answer is right>" after the options.',
+  "Put a short title for the scenario in the heading.",
+  'Start the text under it with the scenario: a few sentences, numbers or a small table, written new for the exam rather than copied from the source.',
+  'Then give each question as a "### " heading holding the question, its options under it as a markdown task list ("- [ ] wrong option", "- [x] the correct one"), and a line "%%<the reason the answer is right>%%" after the options.',
+  "Leave out the --- part. A page line goes after the case, before the first question.",
   "",
   "Rules for the scenarios:",
   "- Every question must need the scenario: someone who skipped it could not answer.",
@@ -95,7 +100,7 @@ export const SCENARIO_FORMAT = [
 
 /** Added to a change asked of a scenario, so the rewrite keeps the form the exam reads. */
 export const SCENARIO_KEEP_FORM =
-  'This card is a scenario: keep its form. The case comes first, then each question as a "### " heading with its options as a task list and a "WHY:" line giving the reason.';
+  'This card is a scenario: keep its form. The case comes first, then each question as a "### " heading with its options as a task list and the line after them giving the reason, written the way it is now.';
 
 /** Minimal concept-extraction prompt for bring-your-own-key providers. */
 export const CONCEPT_RUBRIC = [
@@ -150,6 +155,16 @@ export const CHAT_FORMAT = [
   "- Output GAP lines only when naming what has no card yet; omit them otherwise.",
   CHAT_MATH_RULE,
   "- Output only these labels — no JSON, headings, prose outside ANSWER, or code fences.",
+].join("\n");
+
+/** Added when the source holds a deck's cards, numbered `[card N]`. */
+export const CHAT_DECK_RULES = [
+  "The source holds flashcards the reader studies. Each begins with its number, as [card N], then its question and its answer.",
+  "- Cite a card as [card N], copied from its label, right after the claim it supports; several as [card 3, card 7]. Cite only cards you were given.",
+  "- Explain what the cards mean and how they connect; do not just repeat them.",
+  "- A side given as (picture) cannot be seen: say so when the question depends on it.",
+  "- When the question ends with card numbers in brackets, it is about those cards: cover each of them.",
+  "- PAGES holds page numbers only, never card numbers. Do not use GAP for a deck's own cards.",
 ].join("\n");
 
 const CHAT_LENGTH_RULES: Record<ChatLength, string> = {

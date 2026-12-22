@@ -17,7 +17,7 @@ export type FixAction =
   | "type_in"
   | "fix_format";
 
-const ACTION_BY_CODE: Record<RubricCode, FixAction> = {
+const ACTION_BY_CODE: Record<Exclude<RubricCode, "wrong_fact">, FixAction> = {
   // Two distractor faults have a fix of their own; the rest rewrite the options.
   length_cue: "even_out",
   implausible_distractor: "replace_distractor",
@@ -38,16 +38,19 @@ const ACTION_BY_CODE: Record<RubricCode, FixAction> = {
 };
 
 /** One action for a set of codes: split, cloze, add context, a lone option fix, else
- *  rewrite. A question cannot become a cloze, so it splits instead. */
+ *  rewrite. A question cannot become a cloze, so it splits instead. A possible mistake
+ *  has none: its text is compared with the page and decided by hand. */
 export function fixActionFor(
   codes: readonly RubricCode[],
   cardType: GeneratedCardType = "basic",
 ): FixAction | null {
   if (codes.length === 0) return null;
-  const actions = codes.map((c) => {
+  const actions: FixAction[] = [];
+  for (const c of codes) {
+    if (c === "wrong_fact") return null;
     const action = ACTION_BY_CODE[c];
-    return action === "cloze" && cardType === "mcq" ? "split" : action;
-  });
+    actions.push(action === "cloze" && cardType === "mcq" ? "split" : action);
+  }
   if (actions.includes("split")) return "split";
   if (actions.includes("cloze")) return "cloze";
   if (actions.includes("add_context")) return "add_context";

@@ -2,11 +2,9 @@ import type { ILogger } from "../../database/DatabaseService.interface";
 import type { HttpClient } from "./HttpClient";
 import { createProvider } from "./providers";
 import type { ProviderCompleteRequest } from "./providers/AiProvider";
+import { GenerationStreamParser } from "./card-markdown";
 import {
   buildGenerationMessages,
-  GenerationStreamParser,
-  COVERED_MARKER,
-  parseGeneratedCards,
   PRIOR_CARD_LIMIT,
   type GeneratedCard,
   type GenerateRequest,
@@ -15,6 +13,12 @@ import type { AiProviderConfig } from "./types";
 import { AiError } from "./types";
 import { SILENT_THINKING_MS, type GenerationStage } from "./stages";
 import { repairCardFormat } from "./format-check";
+import { DocumentContext, labelledPages, type ChunkContext } from "./document-context";
+import { DECKS_DOCUMENT_MAP } from "./models";
+import type { PageText } from "../pdf/pdf";
+import { ReadingIndex } from "./ReadingIndex";
+import { completeKept } from "./providers/complete-kept";
+import { relatedCards } from "./known-cards";
 
 /** Callbacks invoked as cards stream in. */
 export interface GenerateHandlers {
@@ -27,6 +31,9 @@ export interface GenerateHandlers {
   /** Thinking text, where the model streams it. */
   onReasoning?: (text: string) => void;
 }
+
+/** How providers name a reply that ended on its own; anything else may have stopped mid-card. */
+const ENDED_NORMALLY = /^(?:stop|end_turn|stop_sequence)$/i;
 
 /** Thinking kept for the debug view, so a long trace cannot grow without bound. */
 const DEBUG_REASONING_CHARS = 50_000;
@@ -62,6 +69,8 @@ export interface GenerateResult {
 export interface GenerateRoundsRequest extends Omit<GenerateRequest, "generatedSoFar"> {
   /** Cards already on the table: fed back so the model continues, never re-emitted. */
   existingCards?: GeneratedCard[];
+  /** Cards of a deck beside the source: never made again, and the ones nearest the text are named as covered. */
+  knownCards?: GeneratedCard[];
   /** Upper bound on rounds; a refinement always runs one. */
   maxBatches?: number;
 }
@@ -70,8 +79,15 @@ export interface GenerateRoundsRequest extends Omit<GenerateRequest, "generatedS
 export interface SourceChunk {
   pages: number[];
   label: string;
-  /** The chunk's source text; "" when its pages hold none. */
-  load: () => Promise<string>;
+  /** The chunk's pages as text; a page that holds none is left out. */
+  load: () => Promise<PageText[]>;
+}
+
+/** Lets each chunk be written with the whole document in view; the hosted provider only. */
+export interface WholeSource {
+  index: ReadingIndex;
+  /** The source's vector file id, shared with chat. */
+  id: string;
 }
 
 export interface GenerateChunkedRequest
@@ -79,6 +95,7 @@ export interface GenerateChunkedRequest
   chunks: SourceChunk[];
   /** Other source text, such as an attached note, sent with the first chunk only, as are images. */
   extraContext?: string;
+  whole?: WholeSource;
 }
 
 export interface GenerateChunkedResult extends GenerateResult {
@@ -90,15 +107,43 @@ export interface GenerateChunkedResult extends GenerateResult {
   error?: unknown;
 }
 
+/** A chunk goes without its context after this, so a slow document map never holds the cards up for long. */
+const CONTEXT_WAIT_MS = 30_000;
+/** Chunks read at once for the document map. */
+const READ_AHEAD = 2;
+
 /** Normalized key for in-run dedup (no deck exists yet to hash against). */
 function cardKey(card: GeneratedCard): string {
   return card.front.trim().toLowerCase();
 }
 
+/** What a round is told is covered: a deck's cards nearest the text, then the run's own, which keep at least half the room. */
+function coveredCards(known: readonly GeneratedCard[], prior: readonly GeneratedCard[], text: string): GeneratedCard[] | undefined {
+  const room = Math.max(PRIOR_CARD_LIMIT - prior.length, Math.floor(PRIOR_CARD_LIMIT / 2));
+  const related = relatedCards(known, text, room);
+  const covered = [...related, ...prior.slice(-(PRIOR_CARD_LIMIT - related.length))];
+  return covered.length > 0 ? covered : undefined;
+}
+
+/** The value once it is there; undefined when it fails, is stopped or takes longer than `ms`. */
+function settledWithin<T>(work: Promise<T>, ms: number, signal?: AbortSignal): Promise<T | undefined> {
+  return new Promise((resolve) => {
+    const done = (value: T | undefined): void => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", stop);
+      resolve(value);
+    };
+    const stop = (): void => done(undefined);
+    const timer = setTimeout(stop, ms);
+    signal?.addEventListener("abort", stop);
+    work.then(done, stop);
+  });
+}
+
 /**
  * Provider-agnostic orchestrator for AI flashcard generation. Streams cards via
- * the provider's `completeStream` when available, parsing the delimited
- * `FRONT:/BACK:/NOTES:/===END===` format incrementally; falls back to a single
+ * the provider's `completeStream` when available, reading the markdown cards as
+ * they arrive; falls back to a single
  * non-streaming `complete()` call (then parses the whole response) when the
  * provider has no streaming or browser streaming fails before any card arrives.
  */
@@ -131,6 +176,7 @@ export class AiGenerationService {
           user: "",
           rawSource: req.sourceContext,
           rawPrompt: req.prompt,
+          rawContext: req.context,
           rawGeneratedSoFar: req.generatedSoFar,
           rawRefining: req.refining,
           rawCardType: req.cardType,
@@ -184,6 +230,7 @@ export class AiGenerationService {
     });
 
     if (provider.completeStream) {
+      const parser = new GenerationStreamParser(req.cardType);
       // Declared outside the try so the catch can surface what streamed so far.
       let streamedRaw = "";
       let reasoning = "";
@@ -198,7 +245,6 @@ export class AiGenerationService {
       const silentThinking = setTimeout(think, SILENT_THINKING_MS);
       handlers.onStage?.({ kind: "sending" });
       try {
-        const parser = new GenerationStreamParser();
         const streamRes = await provider.completeStream(
           { ...baseReq, signal },
           (delta) => {
@@ -225,11 +271,7 @@ export class AiGenerationService {
         );
         clearTimeout(silentThinking);
         const truncated = streamRes?.finishReason === "length";
-        // When the response was cut off by the output-token limit, the trailing
-        // card (no closing ===END===) is incomplete — drop it; the next batch
-        // re-generates it cleanly.
-        const tail = parser.finish();
-        for (const c of truncated ? tail.slice(0, -1) : tail) emit(c);
+        for (const c of parser.finish(!ENDED_NORMALLY.test(streamRes?.finishReason ?? ""))) emit(c);
         handlers.onPartial?.(null);
         return {
           cards,
@@ -239,6 +281,8 @@ export class AiGenerationService {
         };
       } catch (e) {
         clearTimeout(silentThinking);
+        // The card being written when the reply broke off stays if it is whole enough to use.
+        for (const c of parser.finish()) emit(c);
         // User pressed Stop: surface what streamed so far (incl. debug) rather
         // than failing, so the debug panel can show the partial exchange.
         if (signal?.aborted || (e instanceof AiError && e.code === "aborted")) {
@@ -274,11 +318,12 @@ export class AiGenerationService {
       }
       throw e;
     }
-    for (const c of parseGeneratedCards(raw)) emit(c);
+    const parser = new GenerationStreamParser(req.cardType);
+    for (const c of [...parser.push(raw).completed, ...parser.finish()]) emit(c);
     handlers.onPartial?.(null);
     return {
       cards,
-      covered: raw.includes(COVERED_MARKER),
+      covered: parser.covered,
       debug: req.debug ? makeDebug(raw) : undefined,
     };
   }
@@ -294,12 +339,12 @@ export class AiGenerationService {
     handlers: GenerateHandlers,
     signal?: AbortSignal,
   ): Promise<GenerateResult> {
-    const { existingCards, maxBatches: cap, ...base } = req;
+    const { existingCards, knownCards = [], maxBatches: cap, ...base } = req;
     // A refinement returns one replacement set; another round would only repeat it.
     const maxBatches = req.refining?.length ? 1 : Math.max(1, cap ?? 1);
     const priorContext: GeneratedCard[] = [...(existingCards ?? [])];
     const newCards: GeneratedCard[] = [];
-    const seen = new Set<string>(priorContext.map(cardKey).filter(Boolean));
+    const seen = new Set<string>([...knownCards, ...priorContext].map(cardKey).filter(Boolean));
     const dedupHandlers: GenerateHandlers = {
       onCard: (card) => {
         const key = cardKey(card);
@@ -323,7 +368,7 @@ export class AiGenerationService {
       try {
         const result = await this.generateStream(
           config,
-          { ...base, generatedSoFar: priorContext.length ? priorContext.slice(-PRIOR_CARD_LIMIT) : undefined },
+          { ...base, generatedSoFar: coveredCards(knownCards, priorContext, req.sourceContext ?? "") },
           dedupHandlers,
           signal,
         );
@@ -342,10 +387,50 @@ export class AiGenerationService {
     return { cards: newCards, debug, truncated, covered };
   }
 
+  /** A document in brief, for its parts to be written against. */
+  private async documentMap(config: AiProviderConfig, source: string, signal?: AbortSignal): Promise<string> {
+    const provider = createProvider({ ...config, model: DECKS_DOCUMENT_MAP }, this.http);
+    const text = await completeKept(provider, { system: "", user: "", rawDocumentMap: source, json: false, signal });
+    return text.trim();
+  }
+
+  /** What `whole` asks for, or undefined where the provider cannot give it or one chunk is everything. */
+  private contextOver(
+    config: AiProviderConfig,
+    chunks: readonly SourceChunk[],
+    whole: WholeSource | undefined,
+    load: (i: number) => Promise<PageText[]>,
+    signal?: AbortSignal,
+  ): DocumentContext | undefined {
+    if (!whole || chunks.length < 2 || !ReadingIndex.supports(config)) return undefined;
+    const readAll = async (): Promise<PageText[]> => {
+      const parts: PageText[][] = [];
+      let next = 0;
+      const worker = async (): Promise<void> => {
+        while (next < chunks.length && !signal?.aborted) {
+          const i = next++;
+          parts[i] = await load(i);
+        }
+      };
+      await Promise.all(Array.from({ length: READ_AHEAD }, worker));
+      return parts.flat();
+    };
+    return new DocumentContext(
+      readAll,
+      (source) => this.documentMap(config, source, signal),
+      async (pages) => {
+        const units = pages.map((p) => ({ sourceKey: whole.id, sourceTitle: "", n: p.page, pdf: true, text: p.text }));
+        const vectors = await whole.index.index(config, { id: whole.id, units, keepOthers: true }, signal);
+        return vectors?.units ?? null;
+      },
+    );
+  }
+
   /**
    * Generate a large source a chunk at a time, so the first cards come from the
    * first chunk rather than after the whole source. The next chunk is read while
-   * the current one generates; cards are deduplicated across chunks.
+   * the current one generates; cards are deduplicated across chunks. With `whole`,
+   * every chunk after the first is also told what it needs of the rest.
    */
   async generateChunked(
     config: AiProviderConfig,
@@ -353,49 +438,64 @@ export class AiGenerationService {
     handlers: GenerateHandlers,
     signal?: AbortSignal,
   ): Promise<GenerateChunkedResult> {
-    const { chunks, existingCards, extraContext, images, ...base } = req;
+    const { chunks, existingCards, knownCards = [], extraContext, images, whole, ...base } = req;
     const prior: GeneratedCard[] = [...(existingCards ?? [])];
-    const seen = new Set<string>(prior.map(cardKey).filter(Boolean));
+    const seen = new Set<string>([...knownCards, ...prior].map(cardKey).filter(Boolean));
     const result: GenerateChunkedResult = { cards: [], doneChunks: 0, emptyChunks: 0 };
     let extra = extraContext?.trim() ?? "";
     let pictures = images;
     let allCovered = true;
 
-    let next: Promise<string> | null = chunks[0]?.load() ?? null;
-    for (let i = 0; i < chunks.length && next !== null; i++) {
+    const loads: Array<Promise<PageText[]>> = [];
+    const load = (i: number): Promise<PageText[]> => {
+      loads[i] ??= chunks[i].load();
+      // Awaited when its turn comes; this only keeps an early failure from going unhandled.
+      loads[i].catch(() => {});
+      return loads[i];
+    };
+    if (chunks.length > 0) void load(0);
+    const context = this.contextOver(config, chunks, whole, load, signal);
+    void context?.forPages(chunks[1].pages).catch(() => {});
+    for (let i = 0; i < chunks.length; i++) {
       if (signal?.aborted) break;
       const chunk = chunks[i];
       const section = { kind: "section" as const, index: i + 1, total: chunks.length, label: chunk.label };
       handlers.onStage?.(section);
       let text: string;
       try {
-        text = (await next).trim();
+        text = labelledPages(await load(i)).trim();
       } catch (e) {
         if (signal?.aborted) break;
         if (result.cards.length === 0) throw e;
         result.error = e;
         break;
       }
-      next = chunks[i + 1]?.load() ?? null;
-      // Awaited on the next pass; this only keeps an early failure from going unhandled.
-      next?.catch(() => {});
+      if (i + 1 < chunks.length) void load(i + 1);
       if (!text) {
         result.emptyChunks += 1;
         continue;
       }
 
+      let told: ChunkContext | undefined;
+      if (context && i > 0) {
+        handlers.onStage?.({ ...section, inner: { kind: "server", step: "context" } });
+        told = await settledWithin(context.forPages(chunk.pages), CONTEXT_WAIT_MS, signal);
+        if (signal?.aborted) break;
+      }
+
       // The chunk's own pages last, so the cap keeps them over cards from elsewhere.
       const pages = new Set(chunk.pages);
       const own = (c: GeneratedCard): boolean => c.page !== undefined && pages.has(c.page);
-      const covered = [...prior.filter((c) => !own(c)), ...prior.filter(own)].slice(-PRIOR_CARD_LIMIT);
+      const covered = coveredCards(knownCards, [...prior.filter((c) => !own(c)), ...prior.filter(own)], text);
       try {
         const round = await this.generateStream(
           config,
           {
             ...base,
             sourceContext: [extra, text].filter(Boolean).join("\n\n"),
+            context: told,
             images: pictures,
-            generatedSoFar: covered.length ? covered : undefined,
+            generatedSoFar: covered,
           },
           {
             onCard: (card) => {

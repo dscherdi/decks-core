@@ -63,6 +63,12 @@ export class DecksProProvider extends OpenAiProvider {
     if (req.rawConceptSource !== undefined) {
       return { model: this.config.model, concepts: { source: req.rawConceptSource } };
     }
+    if (req.rawDocumentMap !== undefined) {
+      return { model: this.config.model, documentMap: { source: req.rawDocumentMap } };
+    }
+    if (req.rawCardCheck) {
+      return { model: this.config.model, cardCheck: req.rawCardCheck };
+    }
     // Grading: send the typed answers; the backend judges them.
     if (req.rawGrade) {
       return { model: this.config.model, grade: { items: req.rawGrade } };
@@ -124,6 +130,7 @@ export class DecksProProvider extends OpenAiProvider {
         model: this.config.model,
         source: req.rawSource ?? "",
         prompt: req.rawPrompt ?? "",
+        context: req.rawContext,
         generatedSoFar: req.rawGeneratedSoFar,
         refining: req.rawRefining,
         images: req.images?.map((im) => ({
@@ -132,6 +139,7 @@ export class DecksProProvider extends OpenAiProvider {
         })),
         category: req.category,
         cardType: req.rawCardType,
+        format: "markdown",
       };
     }
     return super.buildBody(req);

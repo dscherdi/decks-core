@@ -38,12 +38,8 @@ export const PROVIDER_MODELS: Record<AiProviderId, AiModelOption[]> = {
     { id: "gemini-3.1-flash-lite", name: "Gemini 3.1 Flash-Lite" },
   ],
   "openai-compatible": [],
-  // Decks Pro exposes generation *tiers*, not raw models. The client stores/sends
-  // a tier sentinel that the backend resolves.
-  "decks-pro": [
-    { id: DECKS_TIER_FAST, name: "Flash" },
-    { id: DECKS_TIER_QUALITY, name: "Thinking" },
-  ],
+  // Decks Pro has one option: a sentinel that the backend resolves.
+  "decks-pro": [{ id: DECKS_TIER_FAST, name: "DecksMD Pro" }],
 };
 
 /** Sent by the client for PDF page OCR; the backend resolves it. */
@@ -69,6 +65,12 @@ export const DECKS_CRITIQUE_QUALITY = "decks-critique-quality";
 
 /** Sent by the client for concept extraction; the backend resolves it. */
 export const DECKS_CONCEPTS = "decks-concepts";
+
+/** Sent by the client for a long document in brief; the backend resolves it. */
+export const DECKS_DOCUMENT_MAP = "decks-document-map";
+
+/** Sent by the client to compare finished cards with their pages; the backend resolves it. */
+export const DECKS_CARD_CHECK = "decks-card-check";
 
 /** Sent by the client for a question about the source; the backend resolves it. */
 export const DECKS_CHAT = "decks-chat";

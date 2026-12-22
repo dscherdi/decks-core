@@ -5,7 +5,7 @@ import type { HttpClient, HttpRequest, HttpResponse } from "../HttpClient";
 
 function sseFor(cards: Array<[string, string, number?]>): string {
   const content = cards
-    .map(([front, back, page]) => `FRONT: ${front}\nBACK: ${back}\n${page ? `PAGE: ${page}\n` : ""}===END===\n`)
+    .map(([front, back, page]) => `## ${front}\n\n${back}\n\n${page ? `%%p. ${page}%%\n\n` : ""}`)
     .join("");
   return `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\ndata: [DONE]\n\n`;
 }
@@ -35,23 +35,23 @@ const lastUser = (req: HttpRequest): string => {
 
 describe("planning chunks", () => {
   it("leaves a short selection whole", () => {
-    expect(shouldChunk(units(8))).toBe(false);
-    expect(shouldChunk(units(9))).toBe(true);
-    expect(shouldChunk(units(3, 12_000))).toBe(true);
+    expect(shouldChunk(units(6))).toBe(false);
+    expect(shouldChunk(units(7))).toBe(true);
+    expect(shouldChunk(units(9, 300))).toBe(true);
   });
 
-  it("starts small so the first cards come early, then takes bigger steps", () => {
+  it("starts small so the first cards come early, and stays small after", () => {
     const chunks = planChunks(units(30));
     expect(chunks[0].pages).toEqual([1, 2, 3]);
-    expect(chunks[1].pages).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+    expect(chunks[1].pages).toEqual([4, 5, 6, 7]);
     expect(chunks.flatMap((c) => c.pages)).toEqual(units(30).map((u) => u.page));
   });
 
   it("breaks at a section once a chunk is half full, and never splits a page", () => {
     const section = (p: number) => (p <= 2 ? "Intro" : p <= 9 ? "Variance" : "Tests");
     const chunks = planChunks(units(14, 2_000, section));
-    expect(chunks.map((c) => c.pages)).toEqual([[1, 2], [3, 4, 5, 6, 7, 8, 9], [10, 11, 12, 13, 14]]);
-    expect(chunks.map((c) => c.sections)).toEqual([["Intro"], ["Variance"], ["Tests"]]);
+    expect(chunks.map((c) => c.pages)).toEqual([[1, 2], [3, 4, 5, 6], [7, 8, 9], [10, 11, 12, 13], [14]]);
+    expect(chunks.map((c) => c.sections)).toEqual([["Intro"], ["Variance"], ["Variance"], ["Tests"], ["Tests"]]);
     // A page larger than the limit is still one chunk on its own.
     expect(planChunks([{ page: 1, chars: 50_000 }, { page: 2, chars: 10 }]).map((c) => c.pages)).toEqual([[1], [2]]);
   });
@@ -70,7 +70,7 @@ describe("generating chunk by chunk", () => {
     label: `pp. ${pages[0]}`,
     load: async () => {
       log?.push(`load ${pages[0]}`);
-      return text;
+      return text ? [{ page: pages[0], text }] : [];
     },
   });
 

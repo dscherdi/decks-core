@@ -72,7 +72,10 @@ export function httpFailure(status: number, text: string): AiError {
   }
   // 402 carries a machine-readable reason from the hosted backend, which decides
   // whether the user should wait until tomorrow or subscribe.
-  if (status === 402) return new AiError("quota_exceeded", quotaMessage(text), status);
+  if (status === 402) {
+    if (bodyCode(text) === "no_credits") return new AiError("no_credits", I18n.t.credits.notEnough, status);
+    return new AiError("quota_exceeded", quotaMessage(text), status);
+  }
   return new AiError(
     "provider_error",
     hostedMessage(text, status) ?? `Provider returned ${status}: ${truncate(text)}`,

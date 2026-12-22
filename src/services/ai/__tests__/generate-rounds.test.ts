@@ -2,10 +2,10 @@ import { AiGenerationService } from "../AiGenerationService";
 import { continuationCards, offersContinue } from "../thread";
 import type { HttpClient, HttpRequest, HttpResponse } from "../HttpClient";
 
-// OpenAI-style SSE carrying the delimited card format the parser expects.
+// OpenAI-style SSE carrying cards as the markdown the parser reads.
 function sseFor(cards: Array<[string, string]>, finish?: "length"): string {
   const content = cards
-    .map(([front, back]) => `FRONT: ${front}\nBACK: ${back}\n===END===\n`)
+    .map(([front, back]) => `## ${front}\n\n${back}\n\n`)
     .join("");
   const done = finish
     ? `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: finish }] })}\n\n`
@@ -107,5 +107,33 @@ describe("continuing a pile", () => {
     expect(offersContinue({ cards: [], truncated: true })).toBe(true);
     expect(offersContinue({ cards: [] })).toBe(false);
     expect(offersContinue({ cards: [1], covered: true })).toBe(false);
+  });
+});
+
+describe("cards a deck beside the source already has", () => {
+  const known = [...Array.from({ length: 200 }, (_, i) => card(`Verb ${i}`)), card("What drives osmosis?")];
+  const run = async (http: RoundsHttp, existingCards?: Array<ReturnType<typeof card>>) =>
+    new AiGenerationService(http).generateRounds(
+      openai,
+      { prompt: "", sourceContext: "Osmosis is water moving to more solute.", knownCards: known, existingCards },
+      { onCard: () => {} },
+    );
+
+  it("drops them and tells the model about the ones nearest the text", async () => {
+    const http = new RoundsHttp([sseFor([["what drives osmosis?", "Solute"], ["What is a solute?", "What is dissolved"]])]);
+    const result = await run(http);
+    expect(result.cards.map((c) => c.front)).toEqual(["What is a solute?"]);
+    const sent = JSON.stringify(http.requests[0].body);
+    expect(sent).toContain("- What drives osmosis?");
+    expect(sent).not.toContain("- Verb 199");
+  });
+
+  it("leaves at least half the room to the run's own cards", async () => {
+    const http = new RoundsHttp([]);
+    await run(http, Array.from({ length: 80 }, (_, i) => card(`Own ${i}`)));
+    const sent = JSON.stringify(http.requests[0].body);
+    expect(sent).toContain("- Own 79");
+    expect(sent).toContain("- Own 50");
+    expect(sent).toContain("- What drives osmosis?");
   });
 });

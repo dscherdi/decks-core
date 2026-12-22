@@ -773,14 +773,14 @@ export function isCardAvailable(
 
 /* --- AI workbench -------------------------------------------------------- */
 
-export type AiSourceKind = "pdf" | "note" | "selection" | "photos";
+export type AiSourceKind = "pdf" | "note" | "selection" | "photos" | "deck";
 
 /** One source in a notebook. `key` is what its cards and concepts are filed
- *  under: a PDF's hash, `note:<path>`, or `photos:<id>`. */
+ *  under: a PDF's hash, `note:<path>`, `photos:<id>`, or a deck's scope such as `deck:<id>`. */
 export interface AiNotebookSource {
   key: string;
   kind: AiSourceKind;
-  /** Vault path for a note, the file name for a PDF, a label for photos. */
+  /** Vault path for a note, the file name for a PDF, a label for photos, a deck's name. */
   ref: string;
   hash: string | null;
   /** PDF chapter ids in use; empty means the whole document. */
@@ -876,6 +876,17 @@ export interface AiSession {
   modified: string;
 }
 
+/** A card an answer cites, kept with the answer so the link outlives a change to the deck. */
+export interface AiCitedCard {
+  /** The number the answer's text names it by. */
+  n: number;
+  id: string;
+  /** The source it was read from. */
+  key: string;
+  /** Its number in its own deck, when that differs. */
+  at?: number;
+}
+
 export interface AiSessionTurn {
   role: "user" | "assistant";
   text: string;
@@ -889,7 +900,9 @@ export interface AiSessionTurn {
   pages?: number[];
   gaps?: Array<{ term: string; page: number | null }>;
   /** Answers over long sources: the pages and sections read in full. */
-  read?: { pages: number[]; sections: string[] };
+  read?: { pages: number[]; sections: string[]; cards?: Array<[number, number]> };
+  /** Answers: the cards of ticked decks it cites. */
+  cards?: AiCitedCard[];
   /** Answers: help the sources don't contain, and a tutor answer's question back. */
   beyond?: string;
   check?: string;

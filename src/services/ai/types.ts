@@ -96,6 +96,8 @@ export type AiErrorCode =
   | "invalid_output"
   | "rate_limited"
   | "quota_exceeded"
+  /** The account has no credits left for this request. */
+  | "no_credits"
   | "aborted"
   /** The connection went quiet: no first byte, or no byte for too long mid-stream. */
   | "timeout";

@@ -16,4 +16,8 @@ describe("session names", () => {
     expect(sessionName({ sourceRef: "Stats.pdf", turns })).toBe("Stats");
     expect(sessionName({ sourceRef: "", turns: [] })).toBeNull();
   });
+
+  it("keeps a deck's name whole", () => {
+    expect(sessionName({ sourceKind: "deck", sourceRef: "#bio/cells", turns: [] })).toBe("#bio/cells");
+  });
 });

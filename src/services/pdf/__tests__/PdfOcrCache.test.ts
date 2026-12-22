@@ -131,6 +131,69 @@ describe("PdfOcrCache.runOcr", () => {
     }
   });
 
+  const drawn: PageRenderer = async () => ({ mimeType: "image/jpeg", dataBase64: "AAAA" }) as RefactorImage;
+
+  it("stops when the credits run out instead of leaving the page blank", async () => {
+    const { files, store } = fakeFiles();
+    let calls = 0;
+    const refused = {
+      request: async () => {
+        calls++;
+        return { status: 402, text: '{"error":"no credits left","code":"no_credits"}', headers: {} };
+      },
+    } as unknown as HttpClient;
+    const cache = new PdfOcrCache(files, () => "pdf-ocr", noConfig, refused, drawn);
+
+    await expect(cache.runOcr({} as PdfDoc, "h", OCR, [1])).rejects.toMatchObject({ code: "no_credits" });
+    expect(calls).toBe(1);
+    expect(store.size).toBe(0);
+  });
+
+  it("transcribes a page once when two readers want it at the same time", async () => {
+    const { files } = fakeFiles();
+    let calls = 0;
+    const slow = {
+      request: async () => {
+        calls++;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return { status: 200, text: JSON.stringify({ choices: [{ message: { content: "the page" } }] }), headers: {} };
+      },
+    } as unknown as HttpClient;
+    const cache = new PdfOcrCache(files, () => "pdf-ocr", noConfig, slow, drawn);
+
+    const both = await Promise.all([
+      cache.runOcr({} as PdfDoc, "h", OCR, [1]),
+      cache.runOcr({} as PdfDoc, "h", OCR, [1]),
+    ]);
+    expect(both.map((r) => r.get(1))).toEqual(["the page", "the page"]);
+    expect(calls).toBe(1);
+  });
+
+  it("reads a page itself when the reader it waited for was stopped", async () => {
+    const { files } = fakeFiles();
+    const stop = new AbortController();
+    let calls = 0;
+    const http = {
+      request: async (req: { signal?: AbortSignal }) => {
+        calls++;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        if (req.signal?.aborted) throw new Error("aborted");
+        return { status: 200, text: JSON.stringify({ choices: [{ message: { content: "the page" } }] }), headers: {} };
+      },
+    } as unknown as HttpClient;
+    const cache = new PdfOcrCache(files, () => "pdf-ocr", noConfig, http, drawn);
+
+    const first = cache.runOcr({} as PdfDoc, "h", OCR, [1], undefined, stop.signal).catch(() => "stopped");
+    const second = cache.runOcr({} as PdfDoc, "h", OCR, [1]);
+    const third = cache.runOcr({} as PdfDoc, "h", OCR, [1]);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    stop.abort();
+    expect(await first).toBe("stopped");
+    expect((await second).get(1)).toBe("the page");
+    expect((await third).get(1)).toBe("the page");
+    expect(calls).toBe(2);
+  });
+
   it("returns every page (keyed by page number) for a large cached set", async () => {
     const { files } = fakeFiles();
     const cache = make("pdf-ocr", files);

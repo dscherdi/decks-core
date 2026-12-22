@@ -3,7 +3,11 @@ import { parseNotebook } from "../../../database/ai-rows";
 import { addedColumnStatements } from "../../../database/added-columns";
 import type { CardOrigin } from "../fixes";
 import {
+  deckNotebookSource,
+  isDeckSource,
+  studioDeckLine,
   readLabel,
+  sourceTitle,
   actionInstruction,
   actionLabel,
   cardSourceKey,
@@ -229,10 +233,20 @@ describe("sets and chat", () => {
   });
 });
 
+describe("a deck as a source", () => {
+  it("is filed under its scope and keeps its name whole", () => {
+    const source = deckNotebookSource("tag:#bio/cells", "#bio/cells", "2026-12-22T00:00:00.000Z");
+    expect(source).toMatchObject({ key: "tag:#bio/cells", kind: "deck", ref: "#bio/cells", ticked: true, selectedIds: [] });
+    expect(isDeckSource(source)).toBe(true);
+    expect(sourceTitle(source)).toBe("#bio/cells");
+  });
+});
+
 describe("readLabel", () => {
   it("names the pages and sections an answer read", () => {
     expect(readLabel({ pages: [61, 62, 63, 70], sections: [] })).toBe("Read pp. 61–63, 70");
     expect(readLabel({ pages: [], sections: ["§3 · Methods"] })).toBe("Read §3 · Methods");
+    expect(readLabel({ pages: [4], sections: [], cards: [[1, 24], [31, 31]] })).toBe("Read p. 4 · cards 1–24, 31");
   });
 });
 
@@ -247,5 +261,21 @@ describe("withoutChat", () => {
       { kind: "result" as const, id: "r2", rowIds: ["row-2"] },
     ];
     expect(withoutChat(blocks).map((b) => b.id)).toEqual(["ov", "r1", "p2", "r2"]);
+  });
+});
+
+describe("Studio beside ticked decks", () => {
+  const deck = deckNotebookSource("deck:bio", "Cell biology", "2026-12-22");
+  const note = (ref: string) => ({ ...deck, key: ref, kind: "note" as const, ref });
+
+  it("names what it makes cards from, asks for a source when only decks are ticked, and is silent without one", () => {
+    expect(studioDeckLine([deck, note("Uni/Lecture 3.md"), note("Lab.md")])).toBe(
+      "Studio makes cards from Lecture 3 and Lab. The deck is there for the chat, and its cards aren't made again.",
+    );
+    expect(studioDeckLine([deck, { ...deck, key: "deck:chem" }, note("Lab.md")])).toContain(
+      "The decks are there for the chat, and their cards aren't made again.",
+    );
+    expect(studioDeckLine([deck])).toContain("Tick one of those");
+    expect(studioDeckLine([note("Lab.md")])).toBe("");
   });
 });

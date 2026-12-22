@@ -6,10 +6,12 @@ import {
   parseChatAnswer,
   chatHistoryChars,
   selectChatHistory,
+  type AnswerSource,
   type ChatAnswer,
   type ChatRequest,
   deckForChat,
   CHAT_MAX_IMAGES,
+  sourceHasCards,
 } from "./chat";
 import type { AiProviderConfig } from "./types";
 import { AiError } from "./types";
@@ -17,6 +19,11 @@ import { AiError } from "./types";
 export interface ChatResult {
   answer: ChatAnswer;
   debug?: { provider: string; model: string; system: string; user: string; raw: string };
+}
+
+function answerSource(req: ChatRequest): AnswerSource {
+  if (!sourceHasCards(req.source)) return "pages";
+  return /^\[(?:p\. \d|§)/m.test(req.source) || req.images?.length ? "mixed" : "cards";
 }
 
 /** One question against the attached source. The answer is grounded in what the
@@ -76,7 +83,7 @@ export class AiChatService {
     });
 
     return {
-      answer: parseChatAnswer(raw),
+      answer: parseChatAnswer(raw, answerSource(req)),
       debug: req.debug
         ? { provider: config.provider, model: config.model, system, user, raw }
         : undefined,

@@ -262,6 +262,8 @@ export interface ScopePickerState {
   path: readonly string[];
   query: string;
   recent: readonly string[];
+  /** Leaves out "all decks" and a whole section, for a picker that adds one deck, folder, tag or package. */
+  parts?: boolean;
 }
 
 function pickRow(root: ScopeNode, node: ScopeNode, key: string): ScopeRow {
@@ -277,9 +279,9 @@ export function scopePickerGroups(root: ScopeNode, state: ScopePickerState): Sco
   if (!level) {
     const recent = state.recent
       .map((scope) => findScope(root, scope))
-      .filter((node): node is ScopeNode => node !== null && node.scope !== ALL_SCOPE)
+      .filter((node): node is ScopeNode => node !== null && node.scope !== ALL_SCOPE && !(state.parts && node.kind === "section"))
       .map((node) => pickRow(root, node, `recent:${node.scope}`));
-    const choose: ScopeRow[] = [root, ...root.children].map((node) => ({
+    const choose: ScopeRow[] = (state.parts ? root.children : [root, ...root.children]).map((node) => ({
       key: node.scope,
       node,
       label: "name",
@@ -301,7 +303,7 @@ export function scopePickerGroups(root: ScopeNode, state: ScopePickerState): Sco
     })),
   };
   // Custom decks select cards and cannot be read together, so their section only lists them.
-  if (level.scope === "section:custom") return [inside];
+  if (level.scope === "section:custom" || (state.parts && level.kind === "section")) return [inside];
   return [
     { key: "everything", rows: [{ key: `every:${level.scope}`, node: level, label: "everything", location: "", opens: false, strong: true }] },
     inside,

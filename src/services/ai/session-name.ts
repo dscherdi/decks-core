@@ -10,10 +10,11 @@ export function sourceDisplayName(ref: string): string | null {
 
 /** What to call a session: its source, or for a prompt-only session what was first asked. */
 export function sessionName(
-  session: Pick<AiSession, "sourceRef" | "turns">,
+  session: Pick<AiSession, "sourceRef" | "turns"> & Partial<Pick<AiSession, "sourceKind">>,
   maxPromptChars = 60,
 ): string | null {
-  const fromSource = sourceDisplayName(session.sourceRef);
+  // A deck's name is kept whole: a tag such as "#bio/cells" is not a path.
+  const fromSource = session.sourceKind === "deck" ? session.sourceRef : sourceDisplayName(session.sourceRef);
   if (fromSource) return fromSource;
   const asked = session.turns.find((t) => t.role === "user")?.text.trim();
   if (!asked) return null;

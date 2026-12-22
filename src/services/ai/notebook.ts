@@ -9,7 +9,9 @@ import type {
 } from "../../database/types";
 import { isChatOrigin, type CardOrigin } from "./fixes";
 import { I18n } from "../../i18n/I18n";
+import type { ChatRead } from "./chat-reading";
 import { formatPageList } from "./coverage";
+import { joinedNames, readCardsLabel } from "./deck-source";
 import { scenarioSizes } from "./exam-blueprint";
 import type { GenerationForm } from "./generation-prompt";
 import { supersededIds, type ThreadBlock } from "./thread";
@@ -20,6 +22,8 @@ import { supersededIds, type ThreadBlock } from "./thread";
 export function sourceKeyFor(kind: AiSourceKind, ref: string, hash: string | null): string {
   if (kind === "pdf" && hash) return hash;
   if (kind === "photos") return `photos:${hash ?? ref}`;
+  // A deck's own key is its scope, which the ref (its name) does not hold.
+  if (kind === "deck") return hash ?? ref;
   return `note:${ref}`;
 }
 
@@ -51,6 +55,16 @@ export function primarySourceColumns(
   return { sourceKind: first.kind, sourceRef: first.ref, sourceHash: first.hash, selectedIds: first.selectedIds };
 }
 
+/** Whether a source is a deck, which the chat reads and Studio does not make cards from. */
+export function isDeckSource(source: Pick<AiNotebookSource, "kind">): boolean {
+  return source.kind === "deck";
+}
+
+/** A deck as a source: the scope it was picked by, and its name then. */
+export function deckNotebookSource(scope: string, name: string, now: string): AiNotebookSource {
+  return { key: scope, kind: "deck", ref: name, hash: null, selectedIds: [], ticked: true, added: now };
+}
+
 export function tickedSources(sources: readonly AiNotebookSource[]): AiNotebookSource[] {
   return sources.filter((s) => s.ticked);
 }
@@ -63,10 +77,26 @@ export function cardSourceKey(
   return card.sourceKey ?? sources[0]?.key ?? null;
 }
 
-/** A source's name for lists: the file or note name without its extension. */
-export function sourceTitle(source: Pick<AiNotebookSource, "ref">): string {
+/** A source's name for lists: the file or note name without its extension, a deck's whole name. */
+export function sourceTitle(source: Pick<AiNotebookSource, "ref"> & Partial<Pick<AiNotebookSource, "kind">>): string {
+  if (source.kind === "deck") return source.ref;
   const name = source.ref.split("/").pop() ?? source.ref;
   return name.replace(/\.(md|markdown|pdf)$/i, "");
+}
+
+/** The sources Studio makes cards from; decks are there for the chat. */
+export function studioSourcesOf(sources: readonly AiNotebookSource[]): AiNotebookSource[] {
+  return sources.filter((s) => !isDeckSource(s));
+}
+
+/** What Studio says about ticked decks; "" when none is ticked. */
+export function studioDeckLine(ticked: readonly AiNotebookSource[]): string {
+  const others = studioSourcesOf(ticked);
+  if (others.length === ticked.length) return "";
+  const t = notebookStrings();
+  return others.length === 0
+    ? t.studioOnlyDecks
+    : I18n.format(t.studioDeckNote, { sources: joinedNames(others.map(sourceTitle)), count: ticked.length - others.length });
 }
 
 // --- Actions ---------------------------------------------------------------
@@ -171,6 +201,10 @@ export const OVERVIEW_QUESTION =
 /** The overview's question before any card exists, so the answer doesn't remark on missing cards. */
 export const OVERVIEW_QUESTION_NO_CARDS =
   "Give a short overview of the source in two or three sentences: what it covers. No lists.";
+
+/** The overview's question when only decks are read. */
+export const OVERVIEW_QUESTION_DECK =
+  "Give a short overview of these flashcards in two or three sentences: what they cover and how they are grouped. Cite one card for each topic you name. No lists.";
 
 /** Questions actions make exam questions; every other action makes flashcards. */
 export function actionCardType(action: AiTurnAction | null): "basic" | "mcq" {
@@ -321,12 +355,13 @@ export function newTurnId(now: Date = new Date()): string {
 }
 
 /** The line under an answer over long sources: "Read pp. 61–64 · §3 · Methods". */
-export function readLabel(read: { pages: readonly number[]; sections: readonly string[] }): string {
+export function readLabel(read: ChatRead): string {
   const t = I18n.t.modals.aiGenerator;
   const parts: string[] = [];
   if (read.pages.length === 1) parts.push(I18n.format(t.pageChip, { page: read.pages[0] }));
   else if (read.pages.length > 1) parts.push(I18n.format(t.hub.pages, { range: formatPageList(read.pages) }));
   parts.push(...read.sections.slice(0, 3));
   if (read.sections.length > 3) parts.push("…");
+  if (read.cards?.length) parts.push(readCardsLabel(read.cards));
   return I18n.format(t.notebook.read, { pages: parts.join(" · ") });
 }

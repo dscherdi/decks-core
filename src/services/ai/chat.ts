@@ -1,5 +1,6 @@
-import { chatFormat, chatRubric } from "./prompts";
+import { CHAT_DECK_RULES, chatFormat, chatRubric } from "./prompts";
 import { rankUnits } from "./chat-reading";
+import { bracketCards, citedCardNumbers } from "./page-citations";
 import type { AiProviderId, RefactorImage } from "./types";
 import type { AiNotebookAnswers } from "../../database/types";
 
@@ -13,6 +14,8 @@ export interface ChatAnswer {
   text: string;
   /** Pages the answer draws on, for the chips under it. */
   pages: number[];
+  /** Cards of a ticked deck it cites, by the numbers they were sent under. */
+  cards?: number[];
   gaps: AnswerGap[];
   /** Help the sources don't contain, shown apart and never cited. */
   beyond?: string;
@@ -226,9 +229,17 @@ export function buildChatMessages(req: ChatRequest): {
   }
   parts.push(`Question: ${req.question}`);
   return {
-    system: `${chatRubric(req.answers)}\n\n${chatFormat(req.answers)}`,
+    system: [chatRubric(req.answers), ...(sourceHasCards(req.source) ? [CHAT_DECK_RULES] : []), chatFormat(req.answers)].join("\n\n"),
     user: parts.join("\n\n---\n\n"),
   };
+}
+
+/** What an answer was read from: no deck, a deck beside pages or notes, or decks alone. */
+export type AnswerSource = "pages" | "mixed" | "cards";
+
+/** Whether a chat source holds a deck's numbered cards. */
+export function sourceHasCards(source: string): boolean {
+  return /^\[cards? \d+(?:–\d+)?\] /m.test(source);
 }
 
 const LABEL_RE = /^\s*(ANSWER|BEYOND|CHECK|PAGES|GAP)\s*:(.*)$/;
@@ -251,13 +262,16 @@ const GAP_PAGE_RE = /p\.?\s*(\d{1,5})\s*$/i;
 
 /**
  * Parse an answer. Forgiving in the same way the other parsers are: a reply
- * with no labels at all is taken as the answer rather than thrown away.
+ * with no labels at all is taken as the answer rather than thrown away. With
+ * `sent` "cards" only decks were read, so a bare number is a card, not a page.
  */
-export function parseChatAnswer(raw: string): ChatAnswer {
+export function parseChatAnswer(raw: string, sent: AnswerSource = "pages"): ChatAnswer {
   const answer: string[] = [];
   const beyond: string[] = [];
   const check: string[] = [];
   const pages: number[] = [];
+  /** Cards named on the PAGES line. */
+  const listed: number[] = [];
   const gaps: AnswerGap[] = [];
   let current: "answer" | "beyond" | "check" | "pages" | null = null;
   let sawLabel = false;
@@ -283,31 +297,46 @@ export function parseChatAnswer(raw: string): ChatAnswer {
         continue;
       }
       current = label === "ANSWER" ? "answer" : label === "BEYOND" ? "beyond" : label === "CHECK" ? "check" : "pages";
-      if (current === "pages") pages.push(...readPages(m[2]));
+      if (current === "pages") readPagesLine(m[2]);
       else partOf(current).push(m[2]);
       continue;
     }
-    if (current === "pages") pages.push(...readPages(line));
+    if (current === "pages") readPagesLine(line);
     else if (current) partOf(current).push(line);
+  }
+  function readPagesLine(line: string): void {
+    const cards = line.match(CARD_REFS_RE) ?? [];
+    listed.push(...cards.flatMap(readNumbers));
+    const rest = readNumbers(line.replace(CARD_REFS_RE, " "));
+    if (sent === "cards") listed.push(...rest);
+    else pages.push(...rest);
   }
   function partOf(part: "answer" | "beyond" | "check"): string[] {
     return part === "answer" ? answer : part === "beyond" ? beyond : check;
   }
+  const withCards = (text: string): string => (sent === "pages" ? text : bracketCards(text));
   const extra = (lines: string[]): string => {
     const text = withoutRemoteImages(lines.join("\n")).trim();
-    return EMPTY_PART_RE.test(text) ? "" : text;
+    return EMPTY_PART_RE.test(text) ? "" : withCards(text);
   };
   const outside = extra(beyond);
   const back = extra(check);
+  const text = withCards(withoutRemoteImages(sawLabel ? answer.join("\n") : raw).trim());
+  const inText = sent === "pages" ? [] : citedCardNumbers([text, outside, back].join("\n"));
+  const cards = inText.length > 0 ? inText : sent === "pages" ? [] : [...new Set(listed)];
   return {
-    text: withoutRemoteImages(sawLabel ? answer.join("\n") : raw).trim(),
-    pages: [...new Set(pages)].sort((a, b) => a - b),
+    text,
+    pages: sent === "cards" ? [] : [...new Set(pages)].sort((a, b) => a - b),
+    ...(cards.length > 0 ? { cards } : {}),
     gaps: gaps.filter((g) => g.term !== ""),
     ...(outside ? { beyond: outside } : {}),
     ...(back ? { check: back } : {}),
   };
 }
 
-function readPages(text: string): number[] {
+/** "card 3", or a list after the plural: "cards 3, 4 and 7". */
+const CARD_REFS_RE = /\bcards\s*\d{1,5}(?:\s*(?:[,;–-]|and)\s*\d{1,5})*|\bcard\s*\d{1,5}/gi;
+
+function readNumbers(text: string): number[] {
   return (text.match(/\d{1,5}/g) ?? []).map((n) => Number.parseInt(n, 10));
 }

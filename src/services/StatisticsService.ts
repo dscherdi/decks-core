@@ -1367,17 +1367,24 @@ export class StatisticsService {
     return { due: row?.due ?? 0, fresh: row?.fresh ?? 0 };
   }
 
-  /** The tree the statistics picker browses, grouped as in the Decks panel, with each scope's card count. */
-  async getScopeTree(): Promise<ScopeNode> {
+  /** The tree the statistics picker browses, grouped as in the Decks panel, with each scope's card count unless left out. */
+  async getScopeTree(options: { counts?: boolean } = {}): Promise<ScopeNode> {
+    const counted = options.counts !== false;
     const decks = await this.db.getAllDecks();
-    const counts = await this.db.querySql<{ deck_id: string; n: number }>(
-      "SELECT deck_id, COUNT(*) AS n FROM flashcards GROUP BY deck_id",
-      [],
-      { asObject: true }
-    );
+    const counts = counted
+      ? await this.db.querySql<{ deck_id: string; n: number }>(
+          "SELECT deck_id, COUNT(*) AS n FROM flashcards GROUP BY deck_id",
+          [],
+          { asObject: true }
+        )
+      : [];
     const installed = decks.some((deck) => isDirectoryDeckPath(deck.filepath)) ? await this.db.listDirectoryDecks() : [];
     const customDecks = [];
     for (const custom of await this.db.getAllCustomDecks()) {
+      if (!counted) {
+        customDecks.push({ id: custom.id, name: custom.name, cards: 0 });
+        continue;
+      }
       const scoped = await this.scopeOf({ customDeckId: custom.id });
       const [row] = await this.db.querySql<{ n: number }>(`SELECT COUNT(*) AS n FROM flashcards WHERE ${scoped.on("")}`, scoped.params, {
         asObject: true,

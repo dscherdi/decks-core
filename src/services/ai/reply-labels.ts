@@ -28,17 +28,8 @@ export function labelReader(names: readonly string[]): (line: string) => LabelLi
 const DELIMITER_LINE_RE = /^\s*(?:[-*+>]\s*)*(?:\*\*|__)?\s*={2,}\s*END\s*={2,}\s*(?:\*\*|__)?\s*$/i;
 
 /** Whether a whole line is a drifted spelling of the card delimiter. */
-export function isDelimiterLine(line: string): boolean {
+function isDelimiterLine(line: string): boolean {
   return DELIMITER_LINE_RE.test(line);
-}
-
-/** Whether an unfinished last line could still become a label or the delimiter, so it is not shown yet. */
-export function mayBecomeMarker(line: string, names: readonly string[]): boolean {
-  const body = line.replace(/^\s*(?:(?:[-*+>]|#{1,6})\s+)?(?:\*\*|__|\*|_)?/, "");
-  if (body === "") return line.trim() !== "";
-  if (/^=+\s*(?:E|EN|END)?\s*=*$/i.test(body)) return true;
-  const upper = body.toUpperCase();
-  return names.some((name) => name.startsWith(upper));
 }
 
 /** Replace drifted delimiter lines with the delimiter itself. */

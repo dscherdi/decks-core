@@ -66,7 +66,7 @@ describe("thinking text", () => {
   });
 
   it("goes to onReasoning and never into the answer", async () => {
-    const http = new ScriptedHttp([sse({ choices: [{ delta: { reasoning: "hmm " } }] }, content("FRONT: Q\nBACK: A\n===END===\n"))]);
+    const http = new ScriptedHttp([sse({ choices: [{ delta: { reasoning: "hmm " } }] }, content("## Q\n\nA\n\n"))]);
     const thoughts: string[] = [];
     let answer = "";
     await createProvider(openai, http).completeStream!({ system: "s", user: "u" }, (d) => (answer += d), {
@@ -135,7 +135,7 @@ describe("refusals are not mistaken for a transport without streaming", () => {
   });
 
   it("does not run the request again after a refusal", async () => {
-    const http = new ScriptedHttp([], new HttpStatusError(502, "bad gateway"), "FRONT: Q\nBACK: A\n===END===\n");
+    const http = new ScriptedHttp([], new HttpStatusError(502, "bad gateway"), "## Q\n\nA\n\n");
     const service = new AiGenerationService(http);
     await expect(service.generateStream(openai, { prompt: "go" }, { onCard: () => {} })).rejects.toMatchObject({
       code: "provider_error",
@@ -144,7 +144,7 @@ describe("refusals are not mistaken for a transport without streaming", () => {
   });
 
   it("never runs the hosted request twice, even when streaming itself failed", async () => {
-    const http = new ScriptedHttp([], new Error("CORS blocked"), "FRONT: Q\nBACK: A\n===END===\n");
+    const http = new ScriptedHttp([], new Error("CORS blocked"), "## Q\n\nA\n\n");
     await expect(new AiGenerationService(http).generateStream(pro, { prompt: "go" }, { onCard: () => {} })).rejects.toMatchObject({
       code: "network_error",
     });
@@ -152,7 +152,7 @@ describe("refusals are not mistaken for a transport without streaming", () => {
   });
 
   it("still falls back for a BYO transport that cannot stream, and says so", async () => {
-    const http = new ScriptedHttp([], new Error("CORS blocked"), "FRONT: Q\nBACK: A\n===END===\n");
+    const http = new ScriptedHttp([], new Error("CORS blocked"), "## Q\n\nA\n\n");
     const stages: GenerationStage["kind"][] = [];
     const result = await new AiGenerationService(http).generateStream(openai, { prompt: "go" }, {
       onCard: () => {},
@@ -169,8 +169,8 @@ describe("stages", () => {
     const http = new ScriptedHttp([
       sse(
         { choices: [{ delta: { reasoning: "Let me see" } }] },
-        content("FRONT: Q1\nBACK: A1\n===END===\n"),
-        content("FRONT: Q2\nBACK: A2\n===END===\n"),
+        content("## Q1\n\nA1\n\n"),
+        content("## Q2\n\nA2\n\n"),
       ),
     ]);
     const stages: GenerationStage[] = [];
@@ -180,15 +180,15 @@ describe("stages", () => {
       onStage: (s) => stages.push(s),
       onReasoning: (t) => thoughts.push(t),
     });
-    expect(stages.map((s) => s.kind)).toEqual(["sending", "thinking", "writing", "writing", "writing"]);
-    expect(stages.filter((s) => s.kind === "writing").map((s) => (s.kind === "writing" ? s.card : 0))).toEqual([1, 2, 3]);
+    expect(stages.map((s) => s.kind)).toEqual(["sending", "thinking", "writing", "writing"]);
+    expect(stages.filter((s) => s.kind === "writing").map((s) => (s.kind === "writing" ? s.card : 0))).toEqual([1, 2]);
     expect(thoughts).toEqual(["Let me see"]);
   });
 
   it("reports a silent model as thinking once it has kept quiet a while", async () => {
     jest.useFakeTimers();
     try {
-      const http = new ScriptedHttp([{ wait: 4000 }, sse(content("FRONT: Q\nBACK: A\n===END===\n"))]);
+      const http = new ScriptedHttp([{ wait: 4000 }, sse(content("## Q\n\nA\n\n"))]);
       const stages: GenerationStage["kind"][] = [];
       const run = new AiGenerationService(http).generateStream(openai, { prompt: "go" }, {
         onCard: () => {},

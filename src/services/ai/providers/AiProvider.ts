@@ -3,6 +3,7 @@ import type { CritiqueCard } from "../critique-prompt";
 import type { GeneratedCard } from "../generation-prompt";
 import type { ExamJudgeItem } from "../../ExamAttempt";
 import type { ChatAnswerOptions } from "../chat";
+import type { ChunkContext } from "../document-context";
 
 /** Transport-level request: the built messages plus optional image attachments. */
 export interface ProviderCompleteRequest {
@@ -46,6 +47,12 @@ export interface ProviderCompleteRequest {
   rawCritique?: CritiqueCard[];
   /** What the run is producing, for the server-side prompt. */
   rawCardType?: string;
+  /** What a part of a long document is told about the rest of it. */
+  rawContext?: ChunkContext;
+  /** A page-labelled document for the backend to put in brief. */
+  rawDocumentMap?: string;
+  /** Finished cards and their pages, for the backend to compare. */
+  rawCardCheck?: { source: string; cards: Array<{ front: string; back: string; notes: string; page?: number }> };
   /** Page-labelled source for the server-side concept extraction. */
   rawConceptSource?: string;
   /** A question and its grounding, for the server-side answer. */

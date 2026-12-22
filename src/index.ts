@@ -452,6 +452,8 @@ export {
   DECKS_OVERLAP,
   DECKS_EMBED,
   DECKS_CONCEPTS,
+  DECKS_DOCUMENT_MAP,
+  DECKS_CARD_CHECK,
   DECKS_OCCLUSION,
 } from "./services/ai/models";
 export type { AiModelOption } from "./services/ai/models";
@@ -465,7 +467,13 @@ export type {
   GenerateChunkedRequest,
   GenerateChunkedResult,
   SourceChunk,
+  WholeSource,
 } from "./services/ai/AiGenerationService";
+export { AiCardCheckService } from "./services/ai/AiCardCheckService";
+export type { CardCheckResult } from "./services/ai/AiCardCheckService";
+export { checkBatches, checkBatchesOver, findingOf, findingVerdict, joinVerdicts, mayBeWrong, parseCardCheck, suggestedCard } from "./services/ai/card-check";
+export type { CardFinding, CheckBatch, CheckedCard } from "./services/ai/card-check";
+export type { ChunkContext } from "./services/ai/document-context";
 export {
   planChunks,
   shouldChunk,
@@ -480,10 +488,9 @@ export {
 export {
   buildGenerationMessages,
   cardTypeOfForm,
-  parseGeneratedCards,
-  GenerationStreamParser,
   CARD_DELIMITER,
 } from "./services/ai/generation-prompt";
+export { parseGeneratedCards, GenerationStreamParser } from "./services/ai/card-markdown";
 export type {
   GeneratedCard,
   GeneratedCardType,
@@ -539,11 +546,38 @@ export {
   CHAT_SOURCE_CHARS,
   mapReading,
   rankUnits,
+  readingLength,
   readingTerms,
 } from "./services/ai/chat-reading";
 export type { ChatRead, ChatReading, ReadingUnit } from "./services/ai/chat-reading";
-export { splitPageCitations } from "./services/ai/page-citations";
-export type { CitationPart } from "./services/ai/page-citations";
+export { citedCardNumbers, splitCitations, splitPageCitations } from "./services/ai/page-citations";
+export {
+  DECK_SOURCE_MAX_CARDS,
+  MISSED_MOST_CARDS,
+  askedDecks,
+  cardDueLabel,
+  cardListLine,
+  cardPlace,
+  cardStudyLine,
+  citedCards,
+  citedNumber,
+  deckChatSource,
+  deckKnownCards,
+  deckOverviewSource,
+  deckReadingUnits,
+  deckReadLine,
+  deckSourceCards,
+  fromCardsLabel,
+  missedMost,
+  questionAboutCards,
+  readDeckSource,
+  renumberCards,
+  unitsOfCards,
+  withoutCardCitations,
+} from "./services/ai/deck-source";
+export type { AskedDeck, DeckSource, DeckSourceCard } from "./services/ai/deck-source";
+export { NotebookHolds } from "./services/ai/notebook-holds";
+export type { CitationPart, CitationSpan } from "./services/ai/page-citations";
 export {
   VECTORS_SUFFIX,
   decodeVector,
@@ -591,10 +625,12 @@ export {
   isDefaultChatAnswers,
   parseChatAnswer,
   recentTurns,
+  sourceHasCards,
   turnAnswerText,
 } from "./services/ai/chat";
 export type {
   AnswerGap,
+  AnswerSource,
   ChatAnswer,
   ChatAnswerOptions,
   ChatHistory,
@@ -754,8 +790,13 @@ export {
   notebookSources,
   primarySourceColumns,
   tickedSources,
+  deckNotebookSource,
+  isDeckSource,
+  OVERVIEW_QUESTION_DECK,
   cardSourceKey,
   sourceTitle,
+  studioDeckLine,
+  studioSourcesOf,
   actionLabel,
   actionInstruction,
   actionCardType,
@@ -1134,3 +1175,30 @@ export type { MessageParams, MessageSegment } from "./i18n/message";
 export { SUPPORTED_LANGUAGES } from "./i18n/locales";
 export type { LanguageCode, LanguagePreference, Translations } from "./i18n/locales";
 export { choiceCounts, choiceServes, splitDue, type SessionCards, type SessionCardCounts } from "./utils/session-choice";
+export {
+  addReading,
+  cardsCredits,
+  creditDays,
+  freeCreditsLow,
+  ideaCredits,
+  isShortOf,
+  lectureCredits,
+  lecturesFor,
+  NOTHING_TO_READ,
+  pagesCovered,
+  pdfReading,
+  photoReading,
+  questionCredits,
+  textReading,
+  topicCredits,
+} from "./services/ai/credits";
+export type {
+  CreditBalance,
+  CreditDay,
+  CreditEstimates,
+  CreditGrant,
+  CreditHistory,
+  CreditSpend,
+  CreditSpendKind,
+  ReadingSize,
+} from "./services/ai/credits";
