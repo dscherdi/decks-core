@@ -1,3 +1,4 @@
+import { applyReverseTag } from "../utils/reverse-tag";
 import { FlashcardParser, type ParsedFlashcard, type ParseOptions } from "./FlashcardParser";
 import { CanvasParser, type CanvasTextEdge, type CanvasTextNode } from "./CanvasParser";
 import { edgeBindingKey, nodeBindingKey, stripAnchorTokens } from "../utils/anchors";
@@ -75,7 +76,10 @@ export class CanvasFlashcardExtractor {
     const nodeOptions: ParseOptions = { ...options, exam: false, baseTag: undefined };
     for (const node of sortedStandaloneNodes) {
       const inline = options.inline
-        ? FlashcardParser.wholeTextInlineCards(node.text, options.inline, clozeEnabled, false).cards
+        ? applyReverseTag(
+            FlashcardParser.wholeTextInlineCards(node.text, options.inline, clozeEnabled, false).cards,
+            options.reverseTag
+          )
         : [];
       const standaloneCards =
         inline.length > 0 ? inline : FlashcardParser.parseFlashcardsFromContent(node.text, nodeOptions);

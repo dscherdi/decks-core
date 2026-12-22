@@ -74,6 +74,7 @@ describe("profileParsingChanged", () => {
       exam: false,
       inline: { oneWay: ";;", twoWay: ";;;" },
       baseTag: "#decks",
+      reverseTag: "reverse",
     });
   });
 });

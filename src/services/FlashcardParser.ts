@@ -23,6 +23,7 @@ import {
   type InlineCardSplit,
   type InlineDelimiters,
 } from "../utils/inline-cards";
+import { applyReverseTag } from "../utils/reverse-tag";
 import { deckSectionRanges, noteHeadings, type DeckSectionScope } from "../utils/section-decks";
 import { TAG_SOURCE } from "../utils/tag-syntax";
 import { OcclusionV2Parser } from "./occlusion/OcclusionV2Parser";
@@ -40,6 +41,8 @@ export interface ParseOptions {
   inline?: InlineDelimiters;
   /** With a base deck tag, a deck tag on a heading limits the deck to that heading's section. */
   baseTag?: string;
+  /** Heading tag, lowercase without `#`, whose section's cards also get a reverse. */
+  reverseTag?: string;
 }
 
 /** One section that gave inline cards, for the counts shown before a change. */
@@ -94,8 +97,9 @@ export interface ParsedFlashcard {
   // content hash are taken as given instead of derived from the content.
   fixedId?: string;
   fixedContentHash?: string;
-  // Inline cards only: written on one `Question::Answer` line; two-way ones also make their reverse.
+  // Written on one `Question::Answer` line.
   inline?: boolean;
+  // Also makes its reverse: a two-way inline line, or a card under a heading with the reverse tag.
   bidirectional?: boolean;
 }
 
@@ -445,6 +449,16 @@ export class FlashcardParser {
   }
 
   private static parseNote(
+    content: string,
+    options: ParseOptions,
+    stats?: InlineSectionStat[]
+  ): { cards: ParsedFlashcard[]; lines: number[] } {
+    const parsed = FlashcardParser.readNote(content, options, stats);
+    applyReverseTag(parsed.cards, options.reverseTag);
+    return parsed;
+  }
+
+  private static readNote(
     content: string,
     options: ParseOptions,
     stats?: InlineSectionStat[]

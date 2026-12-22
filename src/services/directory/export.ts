@@ -87,6 +87,7 @@ export interface NoteOrderOptions {
   examEnabled?: boolean;
   inline?: InlineDelimiters;
   baseTag?: string;
+  reverseTag?: string;
 }
 
 type NoteCard = Pick<ParsedFlashcard, "type" | "front" | "back" | "breadcrumb" | "clozeOrder" | "anchorKey">;
@@ -129,6 +130,7 @@ export function sortCardsInNoteOrder(cards: Flashcard[], content: string, option
     exam: options.examEnabled === true,
     inline: options.inline,
     baseTag: options.baseTag,
+    reverseTag: options.reverseTag,
   });
   const byId = new Map<string, Flashcard>();
   const byAnchor = new Map<string, Flashcard>();

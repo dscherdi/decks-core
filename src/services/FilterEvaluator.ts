@@ -8,6 +8,7 @@ import {
   DEFAULT_DENSE_CHAR_THRESHOLD,
   type FilterCompileOptions,
 } from "./FilterEngine";
+import { allCardTags } from "./card-tags";
 import { isCardDense } from "./CardHealth";
 
 export interface FilterEvaluationContext {
@@ -37,7 +38,7 @@ function fieldValue(card: Flashcard, field: string, ctx: FilterEvaluationContext
     case "breadcrumb":
       return card.breadcrumb;
     case "tags":
-      return card.tags;
+      return allCardTags(card);
     case "state":
       return card.state;
     case "dueDate":

@@ -29,6 +29,7 @@ import { hasClozeDeletion, scanClozeDeletions } from "../utils/cloze-scanner";
 import { splitTableLine, unescapeTableCell } from "../utils/markdown-table";
 import { parseHeaderLevels } from "../database/types";
 import { findFlashcardSegment } from "../utils/source-navigator";
+import { hasReverseTag, reverseTagFrom, underReverseHeading, type ReverseTagSettings } from "../utils/reverse-tag";
 import { wantsReverseCards } from "../utils/frontmatter";
 import { isDirectoryDeckPath } from "./directory/ids";
 import { identityOf, wideContentId, type IdentityFields } from "../utils/content-identity";
@@ -127,7 +128,7 @@ export class AnchorStamper {
     private db: IDatabaseService,
     private logger?: ILogger,
     // The global parsing settings, read at stamp time; inline cards need their delimiters.
-    private parsing?: () => (InlineDelimiterSettings & { deckTag?: string }) | undefined
+    private parsing?: () => (InlineDelimiterSettings & ReverseTagSettings) | undefined
   ) {}
 
   async ensureAnchored(card: Flashcard): Promise<StampOutcome> {
@@ -357,6 +358,11 @@ export class AnchorStamper {
     };
   }
 
+  /** Whether the card starting on `line` is under a heading with the reverse tag. */
+  private taggedReverse(lines: string[], line: number): boolean {
+    return underReverseHeading(lines, line, reverseTagFrom(this.parsing?.()));
+  }
+
   private applyStamp(
     content: string,
     card: Flashcard,
@@ -474,7 +480,7 @@ export class AnchorStamper {
       "h",
       card,
       hostFront,
-      reverses && hostBack.trim() !== "",
+      (reverses || this.taggedReverse(lines, segment.start)) && hostBack.trim() !== "",
       this.trustedValue(content, "h", existing, isReverse ? ":rev" : "", card),
       resolve
     );
@@ -691,7 +697,7 @@ export class AnchorStamper {
         "t",
         card,
         hostFront,
-        reverses && hostBack.trim() !== "",
+        (reverses || this.taggedReverse(lines, segment.start)) && hostBack.trim() !== "",
         this.trustedValue(content, "t", existing, card.id.startsWith("rcard_") ? ":rev" : "", card),
         resolve
       );
@@ -765,7 +771,11 @@ export class AnchorStamper {
         "t",
         card,
         hostFront,
-        (reverses || split.bidirectional) && hostBack.trim() !== "",
+        (reverses ||
+          split.bidirectional ||
+          hasReverseTag(rawLine, reverseTagFrom(this.parsing?.())) ||
+          this.taggedReverse(lines, located.start)) &&
+          hostBack.trim() !== "",
         this.trustedValue(content, "t", existing, card.id.startsWith("rcard_") ? ":rev" : "", card),
         resolve
       );

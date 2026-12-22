@@ -374,7 +374,7 @@ export function directoryPackageGroup(
   const order = (manifestOf(record)?.decks ?? []).map((deck) => directoryDeckId(directoryRecordRef(record), deck.key));
   const rank = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
   const own = decks
-    .filter((deck) => deck.filepath === root || deck.filepath.startsWith(`${root}/`))
+    .filter((deck) => !deck.archivedAt && (deck.filepath === root || deck.filepath.startsWith(`${root}/`)))
     .sort((a, b) => rank(a.id) - rank(b.id));
   if (own.length === 0) return null;
   const latest = (values: (string | null)[]) => values.reduce<string | null>((max, v) => (v && (!max || v > max) ? v : max), null);

@@ -1,6 +1,7 @@
 import { parseHeaderLevels, type DeckProfile, type DeckWithProfile } from "./types";
 import { isDirectoryDeckPath } from "../services/directory/ids";
 import type { ParseOptions } from "../services/FlashcardParser";
+import { reverseTagFrom, type ReverseTagSettings } from "../utils/reverse-tag";
 import { inlineDelimitersFrom, type InlineDelimiterSettings } from "../utils/inline-cards";
 
 type ParsingFields = Pick<DeckProfile, "headerLevel" | "extraHeaderLevels" | "clozeEnabled" | "examEnabled" | "inlineCardsEnabled">;
@@ -21,10 +22,10 @@ export function profileParsingChanged(before: ParsingFields, after: ParsingField
   return profileParsingKey(before) !== profileParsingKey(after);
 }
 
-/** How a note under this profile is read, with the global delimiters when inline cards are on. */
+/** How a note under this profile is read, with the global reverse tag, and the delimiters when inline cards are on. */
 export function parseOptionsFor(
   profile: ParsingFields,
-  parsing: (InlineDelimiterSettings & { deckTag?: string }) | undefined,
+  parsing: (InlineDelimiterSettings & ReverseTagSettings) | undefined,
   extras: { fileTitle?: string; baseTag?: string } = {}
 ): ParseOptions {
   return {
@@ -34,6 +35,7 @@ export function parseOptionsFor(
     exam: profile.examEnabled ?? false,
     ...(profile.inlineCardsEnabled ? { inline: inlineDelimitersFrom(parsing) } : {}),
     baseTag: extras.baseTag ?? parsing?.deckTag,
+    reverseTag: reverseTagFrom({ reverseTag: parsing?.reverseTag, deckTag: extras.baseTag ?? parsing?.deckTag }),
   };
 }
 

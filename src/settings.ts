@@ -32,6 +32,8 @@ export interface DecksSettings {
     // Inline card delimiters, the same for every profile; a change stops cards written with the old ones.
     inlineDelimiter?: string;
     inlineReverseDelimiter?: string;
+    // Heading tag whose section's cards also get a reverse; absent means "#reverse", empty turns it off.
+    reverseTag?: string;
   };
 
   // Canvas decks: any Obsidian .canvas file inside `folderPath` becomes a
@@ -124,6 +126,7 @@ export const DEFAULT_SETTINGS: DecksSettings = {
     ignoredTags: [],
     inlineDelimiter: "::",
     inlineReverseDelimiter: ":::",
+    reverseTag: "#reverse",
   },
 
   canvasDecks: {

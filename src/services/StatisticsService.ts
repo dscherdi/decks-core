@@ -13,6 +13,7 @@ import {
   type MaturityLevel,
   isCardMature,
 } from "../database/types";
+import { NOT_ARCHIVED } from "../database/schemas";
 import type { DecksSettings } from "../settings";
 import { FSRS, reviewStateOf } from "../algorithm/fsrs";
 import {
@@ -1303,6 +1304,7 @@ export class StatisticsService {
     // nor buried, the same cards the deck list counts.
     const SCHEDULABLE = `state = 'review'
         AND suspended_at IS NULL
+        AND ${NOT_ARCHIVED}
         AND (buried_until IS NULL OR buried_until <= ?)`;
     const inDecks = scoped.all ? "" : ` AND ${scoped.on("")}`;
     const nowIso = now.toISOString();
@@ -1358,7 +1360,7 @@ export class StatisticsService {
     const [row] = await this.db.querySql<{ due: number | null; fresh: number | null }>(
       `SELECT SUM(CASE WHEN state = 'review' THEN 1 ELSE 0 END) AS due, SUM(CASE WHEN state = 'new' THEN 1 ELSE 0 END) AS fresh
       FROM flashcards
-      WHERE due_date <= ? AND suspended_at IS NULL AND (buried_until IS NULL OR buried_until <= ?) AND ${scoped.on("")}`,
+      WHERE due_date <= ? AND suspended_at IS NULL AND ${NOT_ARCHIVED} AND (buried_until IS NULL OR buried_until <= ?) AND ${scoped.on("")}`,
       [nowIso, nowIso, ...scoped.params],
       { asObject: true }
     );
@@ -1864,7 +1866,7 @@ export class StatisticsService {
   }
 
   /** Every review's count and time, summed in SQL; no deck ids means every log, as getAllReviewLogs. */
-  private async getReviewTotals(
+  async getReviewTotals(
     scope: StatisticsScope
   ): Promise<{ totalReviews: number; totalTimeMs: number }> {
     const scoped = await this.scopeOf(scope);
@@ -2144,7 +2146,7 @@ export class StatisticsService {
     const scoped = await this.scopeOf(scope);
     const inDecks = scoped.all ? "" : ` AND ${scoped.on("")}`;
     const rows = await this.db.querySql<TroubleRow>(
-      `SELECT id, deck_id, front, back, lapses FROM flashcards WHERE lapses >= ? AND suspended_at IS NULL${inDecks}`,
+      `SELECT id, deck_id, front, back, lapses FROM flashcards WHERE lapses >= ? AND suspended_at IS NULL AND ${NOT_ARCHIVED}${inDecks}`,
       [leechThreshold, ...scoped.params],
       { asObject: true }
     );
@@ -2221,7 +2223,7 @@ export class StatisticsService {
     const start = bounds[0];
     const rows = await this.db.querySql<SimulationCardRow>(
       `SELECT id, deck_id, state, stability, difficulty, last_reviewed, due_date FROM flashcards
-      WHERE ${scoped.on("")} AND suspended_at IS NULL`,
+      WHERE ${scoped.on("")} AND suspended_at IS NULL AND ${NOT_ARCHIVED}`,
       scoped.params,
       { asObject: true }
     );

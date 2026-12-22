@@ -46,6 +46,18 @@ export const CARD_CHILD_STATEMENTS: readonly CardChildStatement[] = [
     params: (from) => [from],
   },
   {
+    sql: (guard) => `
+      INSERT INTO card_tags (flashcard_id, tag, present, modified)
+      SELECT ?, tag, present, modified FROM card_tags WHERE flashcard_id = ?${guard}
+      ON CONFLICT(flashcard_id, tag) DO UPDATE SET present = excluded.present, modified = excluded.modified
+      WHERE excluded.modified > card_tags.modified`,
+    params: (from, to) => [to, from],
+  },
+  {
+    sql: (guard) => `DELETE FROM card_tags WHERE flashcard_id = ?${guard}`,
+    params: (from) => [from],
+  },
+  {
     // A card the AI workbench wrote keeps its source page when its id changes.
     sql: (guard) => `UPDATE ai_staged_cards SET dedup_hash = ?, modified = ? WHERE dedup_hash = ?${guard}`,
     params: (from, to, now) => [to, now, from],

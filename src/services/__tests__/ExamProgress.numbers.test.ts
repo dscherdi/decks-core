@@ -93,7 +93,7 @@ describe('exam numbers on a deck list', () => {
 			deckIds: ['x', 'y'],
 			group: { tag: '#klausur', deckIds: ['x', 'y'], profile: examProfile } as TreeNode['group']
 		};
-		const tree: DeckTree = { pinned: folder([]), sections: [{ ...folder([group]), kind: 'section' }] };
+		const tree: DeckTree = { pinned: folder([]), sections: [{ ...folder([group]), kind: 'section' }], archived: folder([]) };
 		const targets = examTargets(tree, new Set(['analysis']));
 		expect(targets.keys.sort()).toEqual(['#klausur', 'analysis']);
 		expect(targets.deckIds.sort()).toEqual(['analysis', 'x', 'y']);

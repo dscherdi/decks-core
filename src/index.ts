@@ -13,7 +13,11 @@ export * from "./algorithm/fsrs-optimizer";
 export * from "./database/types";
 export {
   SQL_QUERIES,
-  NOT_EXAM_DECK_CARD,
+  CUSTOM_DECK_SERVES,
+  ARCHIVED_DECK_IDS,
+  NOT_ARCHIVED,
+  DECK_ARCHIVES_SQL,
+  CARD_TAGS_SQL,
   CREATE_TABLES_SQL,
   DIRECTORY_TABLES_SQL,
   CURRENT_SCHEMA_VERSION,
@@ -23,6 +27,12 @@ export {
 export { remapCardIdsToDeckIndependent } from "./database/remapCardIds";
 export * from "./database/note-order";
 export * from "./database/added-columns";
+export * from "./services/deck-archive";
+export * from "./services/card-tags";
+export * from "./services/profile-merge";
+export * from "./utils/block-insertion";
+export * from "./services/card-edit";
+export * from "./services/quick-filters";
 export * from "./database/review-totals";
 export * from "./database/review-quarter-hours";
 export * from "./database/kept-review-sums";
@@ -886,6 +896,7 @@ export {
 } from "./services/AnchorUpgrader";
 export type { DeviceLog, UpgradeDeck } from "./services/AnchorUpgrader";
 export { wantsReverseCards } from "./utils/frontmatter";
+export { DEFAULT_REVERSE_TAG, hasReverseTag, isValidReverseTag, reverseTagFrom } from "./utils/reverse-tag";
 export {
   carryBodyAnchors,
   carryRowToken,

@@ -552,3 +552,37 @@ describe("buildDeckTree — Deck directory", () => {
     });
   });
 });
+
+describe("archived decks", () => {
+  const input = (over: Partial<BuildDeckTreeInput> = {}): BuildDeckTreeInput => ({
+    fileDecks: [
+      fileDeck("a", "Alpha", "Bio/Alpha.md"),
+      { ...fileDeck("b", "Beta", "Bio/Beta.md"), archivedAt: "2026-09-03T10:00:00.000Z" },
+      { ...fileDeck("c", "Gamma", "Chem/Gamma.md"), archivedAt: "2026-10-01T10:00:00.000Z" },
+    ],
+    deckGroups: [],
+    customDeckGroups: [],
+    getStats: (deckId) => ({ deckId, newCount: 1, dueCount: 2, totalCount: 5, matureCount: 0 }),
+    pinnedIds: new Set(["b"]),
+    minDeckCardCount: 0,
+    flat: false,
+    ...over,
+  });
+  const names = (tree: DeckTree) =>
+    flattenDeckTree(tree, new Set()).filter((row) => row.node.kind !== "section").map((row) => row.node.name);
+
+  it.each([false, true])("are listed apart, newest first, and nowhere else (flat: %s)", (flat) => {
+    const tree = buildDeckTree(input({ flat }));
+    expect(tree.archived.children.map((node) => node.name)).toEqual(["Gamma", "Beta"]);
+    expect(names(tree)).not.toContain("Beta");
+    expect(names(tree)).not.toContain("Gamma");
+    expect(tree.pinned.children).toEqual([]);
+    expect(tree.sections.find((section) => section.section === "files")?.dueCount).toBe(2);
+  });
+
+  it("are found by the filter", () => {
+    const tree = filterDeckTree(buildDeckTree(input()), "bet");
+    expect(tree.archived.children.map((node) => node.name)).toEqual(["Beta"]);
+    expect(names(tree)).toEqual([]);
+  });
+});

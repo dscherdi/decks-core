@@ -38,7 +38,7 @@ export class TagGroupService {
    * Membership is intentionally overlapping: a deck tagged `#decks/spanish` and
    * `#math` appears under both, and callers that total a section do so over
    * unique deck ids. Directory decks have a section of their own and never
-   * appear here.
+   * appear here; neither do archived decks.
    */
   async aggregateByTag(decks: DeckWithProfile[]): Promise<DeckGroup[]> {
     const tagMap = new Map<string, DeckWithProfile[]>();
@@ -58,7 +58,7 @@ export class TagGroupService {
 
     const scope = this.scopeOf();
     for (const deck of decks) {
-      if (isDirectoryDeckPath(deck.filepath)) continue;
+      if (deck.archivedAt || isDirectoryDeckPath(deck.filepath)) continue;
       for (const tag of studyTagsFor(deck, scope)) {
         for (const ancestor of ancestorTags(tag)) add(ancestor, deck);
       }

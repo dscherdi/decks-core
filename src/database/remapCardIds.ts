@@ -81,6 +81,7 @@ const CHILD_TABLES: ReadonlyArray<{ name: string; ignore: boolean }> = [
   { name: "custom_deck_card_tombstones", ignore: true },
   // flashcard_id is the PK, so two old IDs collapsing to one new ID must not abort.
   { name: "card_state_overlays", ignore: true },
+  { name: "card_tags", ignore: true },
 ];
 
 /**

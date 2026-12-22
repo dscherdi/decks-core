@@ -22,7 +22,7 @@ import { directoryDeckKeyFromPath, directoryPackageRefFromPath, isDirectoryDeckP
  */
 export type TreeKind = "section" | "folder" | "leaf";
 
-export type TreeSection = "files" | "tags" | "custom" | "directory" | "pinned";
+export type TreeSection = "files" | "tags" | "custom" | "directory" | "pinned" | "archived";
 
 export interface TreeNode {
   /** Stable, unique id. section: "sec:files". folder: "dir:<path>" /
@@ -56,6 +56,8 @@ export interface TreeNode {
 export interface DeckTree {
   pinned: TreeNode;
   sections: TreeNode[];
+  /** Archived decks, newest first: listed on their own and never counted. */
+  archived: TreeNode;
 }
 
 /** A flattened, renderable row: the node plus its live expansion state. */
@@ -151,8 +153,19 @@ export function buildDeckTree(input: BuildDeckTreeInput): DeckTree {
     return parent;
   };
 
+  const archivedSection = makeNode({ id: "sec:archived", kind: "section", section: "archived", name: I18n.t.archive.section, depth: 0 });
+  const archivedDecks = fileDecks
+    .filter((deck) => deck.archivedAt)
+    .sort((a, b) => (b.archivedAt ?? "").localeCompare(a.archivedAt ?? "") || naturalCompare(a.name, b.name));
+  for (const deck of archivedDecks) {
+    archivedSection.children.push(
+      makeNode({ id: deck.id, kind: "leaf", name: deck.name, depth: 1, fileDeck: deck, deckIds: [deck.id] })
+    );
+  }
+
   const packageFolders = new Map<string, TreeNode>();
   for (const deck of fileDecks) {
+    if (deck.archivedAt) continue;
     const pinned = pinnedIds.has(deck.id);
     // Installed explicitly, so the minimum-size filter never hides one.
     if (isDirectoryDeckPath(deck.filepath)) {
@@ -261,7 +274,7 @@ export function buildDeckTree(input: BuildDeckTreeInput): DeckTree {
   // was pinned would otherwise show a rolled-up count but expand to nothing).
   for (const section of sections) pruneEmptyFolders(section);
 
-  return { pinned: pinnedSection, sections };
+  return { pinned: pinnedSection, sections, archived: archivedSection };
 }
 
 function pruneEmptyFolders(node: TreeNode): void {
@@ -380,6 +393,7 @@ export function filterDeckTree(tree: DeckTree, query: string, branchCounts?: Bra
   return {
     pinned: filterBranch(tree.pinned, q, deckStats, branchCounts) ?? emptyLike(tree.pinned),
     sections: tree.sections.map((s) => filterBranch(s, q, deckStats, branchCounts) ?? emptyLike(s)),
+    archived: filterBranch(tree.archived, q, deckStats) ?? emptyLike(tree.archived),
   };
 }
 
@@ -448,6 +462,7 @@ export function sortDeckTree(tree: DeckTree, sortMode: DeckListSortMode): DeckTr
   return {
     pinned: sortBranch(tree.pinned, cmp),
     sections: tree.sections.map((s) => sortBranch(s, cmp)),
+    archived: tree.archived,
   };
 }
 

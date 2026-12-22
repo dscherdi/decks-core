@@ -51,6 +51,8 @@ export type SyncOpV1 =
   | AiStagedCardsUpsertOp
   | AiConceptsSaveOp
   | DirectoryDeckRemoveOp
+  | DeckArchiveOp
+  | CardTagsOp
   | DirectoryProfileSettingsOp
   | ClientHelloOp;
 
@@ -100,6 +102,27 @@ export interface DirectoryDeckRemoveOp {
   o: "directory_deck_remove";
   p: {
     deckId: string;
+    at: string;
+  };
+}
+
+/** A deck was archived, or unarchived when `archivedAt` is null, as of `at`. */
+export interface DeckArchiveOp {
+  o: "deck_archive";
+  p: {
+    deckId: string;
+    archivedAt: string | null;
+    at: string;
+  };
+}
+
+/** Tags put on cards, or taken off them, as of `at`. */
+export interface CardTagsOp {
+  o: "card_tags";
+  p: {
+    cards: string[];
+    add: string[];
+    remove: string[];
     at: string;
   };
 }
@@ -477,6 +500,8 @@ export const KNOWN_OP_TYPES_V1: ReadonlySet<SyncOpV1["o"]> = new Set([
   "ai_staged_cards_upsert",
   "ai_concepts_save",
   "directory_deck_remove",
+  "deck_archive",
+  "card_tags",
   "directory_profile_settings",
   "client_hello",
 ]);

@@ -8,6 +8,7 @@ import {
   type Flashcard,
   type MaturityLevel,
 } from "../database/types";
+import { NOT_ARCHIVED } from "../database/schemas";
 import type { IDatabaseService } from "../database/DatabaseService.interface";
 import type { TreeNode } from "../utils/deck-tree";
 import { studyDayStart } from "../utils/date-utils";
@@ -118,7 +119,7 @@ export async function loadDeckLevels(
   );
 }
 
-/** Review cards coming due on each day, overdue ones on day 0; suspended cards are left out. */
+/** Review cards coming due on each day, overdue ones on day 0; suspended cards and archived decks are left out. */
 export async function loadDeckForecasts(
   service: QueryService,
   bounds: readonly string[]
@@ -128,7 +129,7 @@ export async function loadDeckForecasts(
   const rows = await service.querySql<{ deck_id: string; day: number; n: number }>(
     `SELECT deck_id, CASE ${ladder} END AS day, COUNT(*) AS n
     FROM flashcards
-    WHERE state = 'review' AND suspended_at IS NULL AND due_date < ?
+    WHERE state = 'review' AND suspended_at IS NULL AND ${NOT_ARCHIVED} AND due_date < ?
     GROUP BY deck_id, day`,
     [...bounds, bounds[bounds.length - 1]],
     { asObject: true }
@@ -151,7 +152,7 @@ export async function loadDeckLateCounts(
   const nowIso = now.toISOString();
   const rows = await service.querySql<{ deck_id: string; n: number }>(
     `SELECT deck_id, COUNT(*) AS n FROM flashcards
-    WHERE state = 'review' AND suspended_at IS NULL AND due_date < ? AND due_date <= ?
+    WHERE state = 'review' AND suspended_at IS NULL AND ${NOT_ARCHIVED} AND due_date < ? AND due_date <= ?
       AND (buried_until IS NULL OR buried_until <= ?)
     GROUP BY deck_id`,
     [studyDayStart(now, nextDayStartsAt).toISOString(), nowIso, nowIso],
@@ -179,7 +180,7 @@ export async function loadDeckOpenCountsAt(
       SELECT deck_id, state,
         CASE WHEN state = 'review' THEN MAX(due_date, COALESCE(buried_until, '')) ELSE COALESCE(buried_until, '') END AS opens
       FROM flashcards
-      WHERE suspended_at IS NULL AND state IN ('new', 'review')
+      WHERE suspended_at IS NULL AND ${NOT_ARCHIVED} AND state IN ('new', 'review')
     )
     WHERE opens <= ?
     GROUP BY deck_id, state, step`,

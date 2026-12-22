@@ -1,5 +1,6 @@
 import type { Flashcard } from "../database/types";
 import { findFlashcardSegment } from "../utils/source-navigator";
+import { applyReverseTag } from "../utils/reverse-tag";
 import { wantsReverseCards } from "../utils/frontmatter";
 import {
   maskInlineSpans,
@@ -109,6 +110,7 @@ function inlineCardsByLine(
   if (canvas) {
     for (const node of standaloneNodes(content, spatialCards)) {
       const found = FlashcardParser.wholeTextInlineCards(node.text, options.inline, options.cloze === true, false);
+      applyReverseTag(found.cards, options.reverseTag);
       found.cards.forEach((card, i) => add(`${node.id}:${found.lines[i]}`, card));
     }
     return out;
@@ -155,6 +157,7 @@ export function countInlineCards(
     let headingCards = 0;
     for (const node of standaloneNodes(content, spatialCards)) {
       const found = FlashcardParser.wholeTextInlineCards(node.text, options.inline, options.cloze === true, false);
+      applyReverseTag(found.cards, options.reverseTag);
       if (found.cards.length === 0) continue;
       sections++;
       lines += new Set(found.lines).size;

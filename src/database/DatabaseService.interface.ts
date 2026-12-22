@@ -26,6 +26,7 @@ import type { SqlJsValue, SqlRecord, SqlRow } from "./sql-types";
 import type { ConceptCard } from "../services/ai/concepts";
 import type { SessionCounts } from "../services/ai/hub";
 import type { SyncData, SyncResult } from "../services/FlashcardSynchronizer";
+import type { CardTagChange } from "../services/card-tags";
 import type { FilterCompileOptions } from "../services/FilterEngine";
 import type { SyncOpV1 } from "../services/SyncLog.types";
 import type { DirectoryDeckRecord, MaterialiseAllResult } from "../services/directory/DirectoryStore";
@@ -426,6 +427,10 @@ export interface IDatabaseService {
   /** Re-attaches stranded history by old id and by content, and tells other devices. */
   recoverReviewHistory(): Promise<HistoryRecoveryResult>;
 
+  /** Takes a deck out of studying, or back into it with its schedule as it was. */
+  setDeckArchived(deckId: string, archived: boolean): Promise<void>;
+  /** Puts tags on cards or takes them off, without touching their notes. */
+  changeCardTags(cardIds: string[], change: CardTagChange): Promise<void>;
   suspendCard(cardId: string): Promise<void>;
   unsuspendCard(cardId: string): Promise<void>;
   batchSuspendCards(cardIds: string[]): Promise<void>;

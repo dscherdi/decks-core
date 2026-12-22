@@ -14,6 +14,7 @@ import type {
 } from "../database/types";
 import { isDeckGroup, isCustomDeck, parseNewCardOrder } from "../database/types";
 import { newCardOrderBy } from "../database/note-order";
+import { ARCHIVED_DECK_IDS, NOT_ARCHIVED } from "../database/schemas";
 import type {
   IDatabaseService,
   ILogger,
@@ -434,7 +435,7 @@ export class Scheduler {
     }
     if (allowance.deckIds.length === 0) return 0;
     const placeholders = allowance.deckIds.map(() => "?").join(",");
-    const visible = "suspended_at IS NULL AND (buried_until IS NULL OR buried_until <= ?)";
+    const visible = `suspended_at IS NULL AND ${NOT_ARCHIVED} AND (buried_until IS NULL OR buried_until <= ?)`;
     if (kind === "new") {
       const rows = await this.db.querySql<{ count: number }>(
         `SELECT COUNT(*) AS count FROM flashcards WHERE deck_id IN (${placeholders}) AND state = 'new' AND ${visible}`,
@@ -472,6 +473,7 @@ export class Scheduler {
          )
          AND due_date <= ?
          AND suspended_at IS NULL
+         AND ${NOT_ARCHIVED}
          AND (buried_until IS NULL OR buried_until <= ?)
        ORDER BY due_date ASC LIMIT 1`,
       [sessionId, windowEnd.toISOString(), now.toISOString()]
@@ -953,6 +955,7 @@ export class Scheduler {
       SELECT * FROM flashcards
       WHERE deck_id = ? AND due_date <= ? AND state = 'review'
         AND suspended_at IS NULL
+        AND ${NOT_ARCHIVED}
         AND (buried_until IS NULL OR buried_until <= ?)
     `;
     const params = [deckId, now.toISOString(), now.toISOString()];
@@ -981,6 +984,7 @@ export class Scheduler {
       FROM flashcards
       WHERE deck_id = ? AND due_date > ?
         AND suspended_at IS NULL
+        AND ${NOT_ARCHIVED}
         AND (buried_until IS NULL OR buried_until <= ?)
       ORDER BY due_date ASC
       LIMIT 1
@@ -1024,6 +1028,7 @@ export class Scheduler {
       SELECT * FROM flashcards
       WHERE deck_id = ? AND due_date <= ? AND state = 'review'
         AND suspended_at IS NULL
+        AND ${NOT_ARCHIVED}
         AND (buried_until IS NULL OR buried_until <= ?)${filter.sql}${order.sql}
     `;
     const params = [deckId, now.toISOString(), now.toISOString(), ...filter.params, ...order.params];
@@ -1040,6 +1045,7 @@ export class Scheduler {
       SELECT * FROM flashcards
       WHERE deck_id = ? AND state = 'new'
         AND suspended_at IS NULL
+        AND ${NOT_ARCHIVED}
         AND (buried_until IS NULL OR buried_until <= ?)
       ${order.sql} LIMIT 1
     `;
@@ -1296,6 +1302,7 @@ export class Scheduler {
     FROM flashcards
     WHERE deck_id = ? AND due_date <= ? AND state = 'review'
       AND suspended_at IS NULL
+      AND ${NOT_ARCHIVED}
       AND (buried_until IS NULL OR buried_until <= ?)${filter.sql}
   `;
     const results = await this.db.querySql<{ count: number }>(
@@ -1313,6 +1320,7 @@ export class Scheduler {
     FROM flashcards
     WHERE deck_id = ? AND state = 'new'
       AND suspended_at IS NULL
+      AND ${NOT_ARCHIVED}
       AND (buried_until IS NULL OR buried_until <= ?)
   `;
     const results = await this.db.querySql<{ count: number }>(query, [deckId, now], {
@@ -1371,6 +1379,7 @@ export class Scheduler {
         AND id != ?
         AND ((state IN ('review', 'relearning') AND due_date <= ?) OR state = 'new')
         AND suspended_at IS NULL
+        AND ${NOT_ARCHIVED}
         AND (buried_until IS NULL OR buried_until <= ?)
       ORDER BY cloze_order ASC
     `;
@@ -1392,6 +1401,7 @@ export class Scheduler {
       `SELECT id FROM flashcards
        WHERE deck_id = ? AND id != ?
          AND suspended_at IS NULL
+         AND ${NOT_ARCHIVED}
          AND (buried_until IS NULL OR buried_until <= ?)
          AND (state = 'new' OR (state = 'review' AND due_date < ?))
          AND ((? = 1 AND front = ? AND back = ? AND type IN ('cloze', 'image-occlusion', 'image-occlusion-v2'))
@@ -1738,6 +1748,7 @@ export class Scheduler {
         AND due_date <= ?
         AND state = 'review'
         AND suspended_at IS NULL
+        AND ${NOT_ARCHIVED}
         AND (buried_until IS NULL OR buried_until <= ?)
     `;
     const results = await this.db.querySql<{ count: number }>(
@@ -1755,6 +1766,7 @@ export class Scheduler {
       SELECT COUNT(*) as count FROM flashcards
       WHERE deck_id IN (${placeholders}) AND state = 'new'
         AND suspended_at IS NULL
+        AND ${NOT_ARCHIVED}
         AND (buried_until IS NULL OR buried_until <= ?)
     `;
     const results = await this.db.querySql<{ count: number }>(
@@ -1781,6 +1793,7 @@ export class Scheduler {
         AND due_date <= ?
         AND state = 'review'
         AND suspended_at IS NULL
+        AND ${NOT_ARCHIVED}
         AND (buried_until IS NULL OR buried_until <= ?)${filter.sql}${order.sql}
     `;
     const params = [...eligibleDeckIds, now.toISOString(), now.toISOString(), ...filter.params, ...order.params];
@@ -1802,6 +1815,7 @@ export class Scheduler {
       SELECT * FROM flashcards
       WHERE deck_id IN (${placeholders}) AND state = 'new'
         AND suspended_at IS NULL
+        AND ${NOT_ARCHIVED}
         AND (buried_until IS NULL OR buried_until <= ?)
       ${order.sql} LIMIT 1
     `;
@@ -1935,6 +1949,7 @@ export class Scheduler {
     const { deckKey, deckKind } = this.cramDeckKeyAndKind(deckOrGroup, only);
     // Exam decks are tested, not crammed; a chosen subset (an exam's misses) still is.
     if (!only || only.length === 0) cards = await this.withoutExamCards(cards);
+    cards = await this.withoutArchivedCards(cards);
 
     const existing = await this.db.getActiveCramSessionForDeck(deckKey);
     if (existing) {
@@ -2175,6 +2190,13 @@ export class Scheduler {
     }
     await this.db.restoreCramCard(before);
     return flashcard;
+  }
+
+  private async withoutArchivedCards(cards: Flashcard[]): Promise<Flashcard[]> {
+    const rows = await this.db.querySql<{ deck_id: string }>(ARCHIVED_DECK_IDS, [], { asObject: true });
+    if (rows.length === 0) return cards;
+    const archived = new Set(rows.map((row) => row.deck_id));
+    return cards.filter((card) => !archived.has(card.deckId));
   }
 
   private async withoutExamCards(cards: Flashcard[]): Promise<Flashcard[]> {

@@ -1,5 +1,6 @@
 import type { RawDatabase } from "../services/FlashcardSynchronizer";
 import { columnsOf, noteOrderColumnStatements } from "./note-order";
+import { CARD_TAGS_SQL, DECK_ARCHIVES_SQL } from "./schemas";
 
 /** Every column added by idempotent ALTER instead of a schema bump that a database lacks; a missing table gets none. */
 export function addedColumnStatements(
@@ -30,7 +31,7 @@ export function addedColumnStatements(
   return statements;
 }
 
-/** Idempotent; for databases created before these columns existed. */
+/** Idempotent; for databases created before these columns, or the archive and card tag tables, existed. */
 export function ensureAddedColumns(db: RawDatabase): void {
   const statements = addedColumnStatements(
     columnsOf(db, "flashcards"),
@@ -41,4 +42,6 @@ export function ensureAddedColumns(db: RawDatabase): void {
   for (const sql of statements) {
     db.run(sql);
   }
+  db.run(DECK_ARCHIVES_SQL);
+  db.run(CARD_TAGS_SQL);
 }

@@ -18,6 +18,8 @@
 import type { IDatabaseService } from "../database/DatabaseService.interface";
 import type { ILogger as Logger } from "../database/DatabaseService.interface";
 import type { SyncLogEntry } from "./SyncLog.types";
+import { applyCardTags } from "./card-tags";
+import { UPSERT_DECK_ARCHIVE_SQL } from "./deck-archive";
 import { SQL_QUERIES } from "../database/schemas";
 import { REMOVE_DIRECTORY_CONTENT_SQL, UPSERT_DIRECTORY_PROFILE_SETTINGS_SQL } from "./directory/DirectoryStore";
 import { isDirectoryProfileId } from "./directory/profiles";
@@ -86,6 +88,10 @@ const HANDLERS: Partial<Record<SyncLogEntry["o"], OpHandler>> = {
   ai_staged_cards_upsert: handleAiStagedCardsUpsert,
   ai_concepts_save: handleAiConceptsSave,
   directory_deck_remove: handleDirectoryDeckRemove,
+  deck_archive: handleDeckArchive,
+  card_tags: async (db, _sourceDeviceId, entry) => {
+    if (entry.o === "card_tags") await applyCardTags(db, entry);
+  },
   directory_profile_settings: handleDirectoryProfileSettings,
   client_hello: async () => {},
 };
@@ -289,6 +295,11 @@ async function handleDirectoryDeckRemove(
   } catch (error) {
     logger.debug(`SyncLog: directory_deck_remove for ${deckId} not applied`, error);
   }
+}
+
+async function handleDeckArchive(db: IDatabaseService, _sourceDeviceId: string, entry: SyncLogEntry): Promise<void> {
+  if (entry.o !== "deck_archive") return;
+  await db.executeSql(UPSERT_DECK_ARCHIVE_SQL, [entry.p.deckId, entry.p.archivedAt, entry.p.at]);
 }
 
 async function handleDirectoryProfileSettings(

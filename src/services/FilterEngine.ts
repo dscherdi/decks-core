@@ -56,6 +56,12 @@ function tagDelimitedParam(tag: string): string {
   return `%,${tag.toLowerCase()},%`;
 }
 
+/** Whether a card has a tag, from its note or put on the card itself. */
+function cardTagMatch(tag: string, params: SqlJsValue[]): string {
+  params.push(tagDelimitedParam(tag), tag.toLowerCase());
+  return `(${tagDelimitedColumn()} LIKE ? OR f.id IN (SELECT flashcard_id FROM card_tags WHERE tag = ? AND present = 1))`;
+}
+
 // A deck is reachable by any tag it carries: its own deck tag (d.tag) and the
 // flat frontmatter tags in the JSON array d.file_tags. The JSON quotes delimit
 // an entry the same way the commas above delimit a card tag, so `#math` matches
@@ -143,10 +149,7 @@ function compileRule(
       params.push("new");
       return `(f.state = ?)`;
     case "equals":
-      if (isTags) {
-        params.push(tagDelimitedParam(rule.value));
-        return `(${tagDelimitedColumn()} LIKE ?)`;
-      }
+      if (isTags) return cardTagMatch(rule.value, params);
       if (isDeckTag) return deckTagMatch(rule.value, params, true);
       if (NUMERIC_FIELDS.has(rule.field)) {
         params.push(parseFloat(rule.value));
@@ -155,10 +158,7 @@ function compileRule(
       }
       return `(${column} = ?)`;
     case "not_equals":
-      if (isTags) {
-        params.push(tagDelimitedParam(rule.value));
-        return `(${tagDelimitedColumn()} NOT LIKE ?)`;
-      }
+      if (isTags) return `(NOT ${cardTagMatch(rule.value, params)})`;
       if (isDeckTag) return `(NOT ${deckTagMatch(rule.value, params, true)})`;
       if (NUMERIC_FIELDS.has(rule.field)) {
         params.push(parseFloat(rule.value));
@@ -167,18 +167,12 @@ function compileRule(
       }
       return `(${column} != ?)`;
     case "contains":
-      if (isTags) {
-        params.push(tagDelimitedParam(rule.value));
-        return `(${tagDelimitedColumn()} LIKE ?)`;
-      }
+      if (isTags) return cardTagMatch(rule.value, params);
       if (isDeckTag) return deckTagMatch(rule.value, params, false);
       params.push(`%${rule.value}%`);
       return `(${column} LIKE ?)`;
     case "not_contains":
-      if (isTags) {
-        params.push(tagDelimitedParam(rule.value));
-        return `(${tagDelimitedColumn()} NOT LIKE ?)`;
-      }
+      if (isTags) return `(NOT ${cardTagMatch(rule.value, params)})`;
       if (isDeckTag) return `(NOT ${deckTagMatch(rule.value, params, false)})`;
       params.push(`%${rule.value}%`);
       return `(${column} NOT LIKE ?)`;
@@ -200,11 +194,7 @@ function compileRule(
         return "(1 = 0)";
       }
       if (isTags) {
-        const clauses = values.map(() => `${tagDelimitedColumn()} LIKE ?`).join(" OR ");
-        for (const v of values) {
-          params.push(tagDelimitedParam(v));
-        }
-        return `(${clauses})`;
+        return `(${values.map((v) => cardTagMatch(v, params)).join(" OR ")})`;
       }
       if (isDeckTag) {
         return `(${values.map((v) => deckTagMatch(v, params, true)).join(" OR ")})`;

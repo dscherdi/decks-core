@@ -215,6 +215,8 @@ export interface Deck {
   // Frontmatter tags of the deck file, used for file-level (Tier 2) template
   // binding. Undefined for decks synced before this column existed.
   fileTags?: string[];
+  /** When the deck was archived; null or absent while it is studied. */
+  archivedAt?: string | null;
 }
 
 /** Render engine for one template face. */
@@ -405,6 +407,8 @@ export interface Flashcard {
   // clauses comparing against now.
   suspendedAt: string | null;
   buriedUntil: string | null;
+  /** Tags put on the card itself, beside its note's `tags`; filled in only where cards are listed. */
+  ownTags?: string[];
   created: string;
   modified: string;
 }

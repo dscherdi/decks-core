@@ -59,6 +59,26 @@ export const SEED_PRESET_PROFILES_SQL = [
   }),
 ].join("\n");
 
+/** Archived decks, kept apart from `decks` because a merge replaces those rows whole. */
+export const DECK_ARCHIVES_SQL = `
+  CREATE TABLE IF NOT EXISTS deck_archives (
+    deck_id TEXT PRIMARY KEY,
+    archived_at TEXT,
+    modified TEXT NOT NULL
+  );
+`;
+
+/** Tags put on cards in the app, kept apart from `flashcards.tags`, which a sync rewrites from the note. */
+export const CARD_TAGS_SQL = `
+  CREATE TABLE IF NOT EXISTS card_tags (
+    flashcard_id TEXT NOT NULL,
+    tag TEXT NOT NULL,
+    present INTEGER NOT NULL,
+    modified TEXT NOT NULL,
+    PRIMARY KEY (flashcard_id, tag)
+  );
+`;
+
 // Content of decks installed from .dpkg packages. Preserved across migrations; the working
 // decks/flashcards rows are rebuilt from it. No enum CHECKs, so newer rows still load.
 export const DIRECTORY_TABLES_SQL = `
@@ -622,6 +642,10 @@ export const CREATE_TABLES_SQL = `
   -- Trained weight set indexes (active = newest live by trained_at)
   CREATE INDEX IF NOT EXISTS idx_fsrs_weight_sets_live ON fsrs_weight_sets(deleted_at);
   CREATE INDEX IF NOT EXISTS idx_fsrs_weight_sets_trained_at ON fsrs_weight_sets(trained_at);
+
+  ${DECK_ARCHIVES_SQL}
+
+  ${CARD_TAGS_SQL}
 
   ${DIRECTORY_TABLES_SQL}
 
@@ -1425,8 +1449,19 @@ export function buildMigrationSQL(db: Database): string {
 
 // SQL Query Constants
 /** Exam decks are tested, not reviewed, so custom deck reviews leave their cards out. */
-export const NOT_EXAM_DECK_CARD =
-  "f.deck_id NOT IN (SELECT d.id FROM decks d JOIN deckprofiles p ON p.id = d.profile_id WHERE p.exam_enabled = 1 AND p.deleted_at IS NULL)";
+/** Ids of archived decks; their cards stay out of every queue and forecast. */
+export const ARCHIVED_DECK_IDS = "SELECT deck_id FROM deck_archives WHERE archived_at IS NOT NULL";
+
+/** Keeps archived decks' cards out of a query over flashcards. */
+export const NOT_ARCHIVED = `deck_id NOT IN (${ARCHIVED_DECK_IDS})`;
+
+/** A deck row with the time it was archived as its last column, null while it is studied. */
+const DECK_ROW = "decks.*, (SELECT a.archived_at FROM deck_archives a WHERE a.deck_id = decks.id) AS archived_at";
+
+/** Cards a custom deck review leaves out: exam decks are tested, not reviewed, and archived decks rest. */
+export const CUSTOM_DECK_SERVES =
+  "f.deck_id NOT IN (SELECT d.id FROM decks d JOIN deckprofiles p ON p.id = d.profile_id WHERE p.exam_enabled = 1 AND p.deleted_at IS NULL)" +
+  ` AND f.${NOT_ARCHIVED}`;
 
 export const SQL_QUERIES = {
   // AI workbench
@@ -1499,13 +1534,13 @@ export const SQL_QUERIES = {
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `,
 
-  GET_DECK_BY_TAG: `SELECT * FROM decks WHERE tag = ?`,
+  GET_DECK_BY_TAG: `SELECT ${DECK_ROW} FROM decks WHERE tag = ?`,
 
-  GET_DECK_BY_FILEPATH: `SELECT * FROM decks WHERE filepath = ?`,
+  GET_DECK_BY_FILEPATH: `SELECT ${DECK_ROW} FROM decks WHERE filepath = ?`,
 
-  GET_DECK_BY_ID: `SELECT * FROM decks WHERE id = ?`,
+  GET_DECK_BY_ID: `SELECT ${DECK_ROW} FROM decks WHERE id = ?`,
 
-  GET_ALL_DECKS: `SELECT * FROM decks ORDER BY name`,
+  GET_ALL_DECKS: `SELECT ${DECK_ROW} FROM decks ORDER BY name`,
 
   UPDATE_DECK_TIMESTAMP: `
     UPDATE decks
@@ -1567,7 +1602,7 @@ export const SQL_QUERIES = {
 
   DELETE_DECK: `DELETE FROM decks WHERE id = ?`,
 
-  GET_DECKS_BY_TAG: `SELECT * FROM decks WHERE tag = ? ORDER BY name`,
+  GET_DECKS_BY_TAG: `SELECT ${DECK_ROW} FROM decks WHERE tag = ? ORDER BY name`,
 
   // Profile operations
   INSERT_PROFILE: `
@@ -1728,7 +1763,7 @@ export const SQL_QUERIES = {
   `,
 
   GET_DECKS_BY_PROFILE: `
-    SELECT * FROM decks WHERE profile_id = ? ORDER BY name
+    SELECT ${DECK_ROW} FROM decks WHERE profile_id = ? ORDER BY name
   `,
 
   // Profile tag mapping operations.
@@ -1787,6 +1822,7 @@ export const SQL_QUERIES = {
   GET_DUE_FLASHCARDS: `SELECT * FROM flashcards
     WHERE deck_id = ? AND due_date <= ?
       AND suspended_at IS NULL
+      AND ${NOT_ARCHIVED}
       AND (buried_until IS NULL OR buried_until <= ?)
     ORDER BY due_date`,
 
@@ -1806,6 +1842,7 @@ export const SQL_QUERIES = {
     SELECT * FROM flashcards
     WHERE deck_id = ? AND due_date <= ? AND state = 'new'
       AND suspended_at IS NULL
+      AND ${NOT_ARCHIVED}
       AND (buried_until IS NULL OR buried_until <= ?)
     ORDER BY due_date
   `,
@@ -1814,6 +1851,7 @@ export const SQL_QUERIES = {
     SELECT * FROM flashcards
     WHERE deck_id = ? AND due_date <= ? AND state = 'review'
       AND suspended_at IS NULL
+      AND ${NOT_ARCHIVED}
       AND (buried_until IS NULL OR buried_until <= ?)
     ORDER BY due_date
   `,
@@ -2098,7 +2136,7 @@ export const SQL_QUERIES = {
     WHERE cdc.custom_deck_id = ? AND f.state = 'new' AND f.due_date <= ?
       AND f.suspended_at IS NULL
       AND (f.buried_until IS NULL OR f.buried_until <= ?)
-      AND ${NOT_EXAM_DECK_CARD}
+      AND ${CUSTOM_DECK_SERVES}
   `,
 
   COUNT_DUE_CARDS_CUSTOM_DECK: `
@@ -2107,7 +2145,7 @@ export const SQL_QUERIES = {
     WHERE cdc.custom_deck_id = ? AND f.state = 'review' AND f.due_date <= ?
       AND f.suspended_at IS NULL
       AND (f.buried_until IS NULL OR f.buried_until <= ?)
-      AND ${NOT_EXAM_DECK_CARD}
+      AND ${CUSTOM_DECK_SERVES}
   `,
 
   COUNT_TOTAL_CARDS_CUSTOM_DECK: `
@@ -2121,7 +2159,7 @@ export const SQL_QUERIES = {
     WHERE cdc.custom_deck_id = ? AND f.due_date <= ? AND f.state = 'review'
       AND f.suspended_at IS NULL
       AND (f.buried_until IS NULL OR f.buried_until <= ?)
-      AND ${NOT_EXAM_DECK_CARD}
+      AND ${CUSTOM_DECK_SERVES}
     ORDER BY f.due_date ASC
   `,
 
@@ -2131,7 +2169,7 @@ export const SQL_QUERIES = {
     WHERE cdc.custom_deck_id = ? AND f.due_date <= ? AND f.state = 'new'
       AND f.suspended_at IS NULL
       AND (f.buried_until IS NULL OR f.buried_until <= ?)
-      AND ${NOT_EXAM_DECK_CARD}
+      AND ${CUSTOM_DECK_SERVES}
     ORDER BY f.due_date ASC
   `,
 
