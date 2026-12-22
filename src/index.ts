@@ -35,6 +35,7 @@ export * from "./services/goal-progress";
 export * from "./services/goal-plans";
 export * from "./services/goal-search";
 export * from "./utils/goal-view";
+export * from "./services/deck-reminders";
 export * from "./services/untagged-decks";
 export * from "./services/card-tags";
 export * from "./services/profile-merge";
