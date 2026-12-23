@@ -69,6 +69,9 @@ export class DecksProProvider extends OpenAiProvider {
     if (req.rawCardCheck) {
       return { model: this.config.model, cardCheck: req.rawCardCheck };
     }
+    if (req.rawQualityCheck) {
+      return { model: this.config.model, qualityCheck: req.rawQualityCheck };
+    }
     // Grading: send the typed answers; the backend judges them.
     if (req.rawGrade) {
       return { model: this.config.model, grade: { items: req.rawGrade } };

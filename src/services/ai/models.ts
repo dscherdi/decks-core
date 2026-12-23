@@ -72,6 +72,9 @@ export const DECKS_DOCUMENT_MAP = "decks-document-map";
 /** Sent by the client to compare finished cards with their pages; the backend resolves it. */
 export const DECKS_CARD_CHECK = "decks-card-check";
 
+/** Sent by the client to judge the wording and worth of finished cards; the backend resolves it. */
+export const DECKS_QUALITY_CHECK = "decks-quality-check";
+
 /** Sent by the client for a question about the source; the backend resolves it. */
 export const DECKS_CHAT = "decks-chat";
 

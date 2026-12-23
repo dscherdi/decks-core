@@ -462,6 +462,7 @@ export {
   DECKS_CONCEPTS,
   DECKS_DOCUMENT_MAP,
   DECKS_CARD_CHECK,
+  DECKS_QUALITY_CHECK,
   DECKS_OCCLUSION,
 } from "./services/ai/models";
 export type { AiModelOption } from "./services/ai/models";
@@ -479,8 +480,10 @@ export type {
 } from "./services/ai/AiGenerationService";
 export { AiCardCheckService } from "./services/ai/AiCardCheckService";
 export type { CardCheckResult } from "./services/ai/AiCardCheckService";
-export { checkBatches, checkBatchesOver, findingOf, findingVerdict, joinVerdicts, mayBeWrong, parseCardCheck, suggestedCard } from "./services/ai/card-check";
+export { checkBatches, checkBatchesOver, findingOf, findingVerdict, mayBeWrong, parseCardCheck, suggestedCard } from "./services/ai/card-check";
 export type { CardFinding, CheckBatch, CheckedCard } from "./services/ai/card-check";
+export { NEEDS_LOOK_SQL, joinVerdicts, parseQualityCheck, qualityVerdict, wordingOf, worthOf } from "./services/ai/quality-check";
+export type { QualityFinding } from "./services/ai/quality-check";
 export type { ChunkContext } from "./services/ai/document-context";
 export {
   planChunks,

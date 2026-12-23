@@ -30,9 +30,16 @@ export const RUBRIC_CODES = [
   // Scenario faults: questions that share a case can fail together.
   "case_not_needed",
   "cross_cue",
-  // From the check against the page, never from the rubric; see card-check.ts.
+  // From the checks beside the rubric, never from the rubric; see card-check.ts and quality-check.ts.
   "wrong_fact",
+  "misleading",
+  "ambiguous",
+  "unclear",
+  "side_detail",
 ] as const;
+
+/** Codes a rubric reply cannot give, whatever it says. */
+const CHECK_CODES: ReadonlySet<string> = new Set(["wrong_fact", "misleading", "ambiguous", "unclear", "side_detail"]);
 
 /** The codes that only apply to a question, not an ordinary card. */
 export const DISTRACTOR_CODES = [
@@ -176,7 +183,7 @@ export function parseVerdicts(text: string): CardVerdict[] {
       .split(",")
       .map((c) => c.trim().toLowerCase().replace(/[\s-]+/g, "_"))
       .filter(isRubricCode)
-      .filter((c) => c !== "wrong_fact");
+      .filter((c) => !CHECK_CODES.has(c));
 
     // Codes win over the verdict line: a model listing them has found a fault.
     const said = buf.verdict.join(" ").trim().toLowerCase();

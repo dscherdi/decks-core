@@ -53,6 +53,8 @@ export interface ProviderCompleteRequest {
   rawDocumentMap?: string;
   /** Finished cards and their pages, for the backend to compare. */
   rawCardCheck?: { source: string; cards: Array<{ front: string; back: string; notes: string; page?: number }> };
+  /** Finished cards alone, for the backend to judge their wording and worth. */
+  rawQualityCheck?: { cards: Array<{ front: string; back: string; notes: string }> };
   /** Page-labelled source for the server-side concept extraction. */
   rawConceptSource?: string;
   /** A question and its grounding, for the server-side answer. */

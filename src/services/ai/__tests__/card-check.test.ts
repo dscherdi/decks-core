@@ -4,7 +4,6 @@ import {
   checkBatchesOver,
   findingOf,
   findingVerdict,
-  joinVerdicts,
   markedExcerpt,
   mayBeWrong,
   parseCardCheck,
@@ -13,6 +12,7 @@ import {
 } from "../card-check";
 import type { CardVerdict } from "../critique-prompt";
 import { fixActionFor } from "../fixes";
+import { joinVerdicts } from "../quality-check";
 import type { HttpClient, HttpRequest, HttpResponse } from "../HttpClient";
 
 const card = (id: string, page?: number, front = `Q${id}`, back = `A${id}`): CheckedCard => ({

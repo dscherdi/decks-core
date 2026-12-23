@@ -1,3 +1,4 @@
+import { labelledText, numberedBlocks } from "./check-reply";
 import type { CardVerdict } from "./critique-prompt";
 import type { GeneratedCard, GenerationForm } from "./generation-prompt";
 import { repairCardFormat } from "./format-check";
@@ -31,30 +32,19 @@ const BATCH_SOURCE_CHARS = 60_000;
 /** The backend refuses more than this and a margin. */
 const MAX_SOURCE_CHARS = 100_000;
 
-const HEAD_RE = /^\s*#(\d+)\b[^\n]*$/;
-const LABEL_RE = /^\s*(WRONG|QUOTE|FRONT|BACK)\s*:\s?(.*)$/;
 /** Text shown on either side of the quoted words. */
 const AROUND_CHARS = 140;
 
-type Label = "WRONG" | "QUOTE" | "FRONT" | "BACK";
+const LABELS = ["WRONG", "QUOTE", "FRONT", "BACK"] as const;
 
 function readBlock(lines: readonly string[]): Omit<CardFinding, "id"> | null {
-  const text: Record<Label, string[]> = { WRONG: [], QUOTE: [], FRONT: [], BACK: [] };
-  let at: Label | null = null;
-  for (const line of lines) {
-    const m = LABEL_RE.exec(line);
-    if (m) {
-      at = m[1] as Label;
-      text[at] = [m[2]];
-    } else if (at) text[at].push(line);
-  }
-  const of = (label: Label): string => text[label].join("\n").trim();
-  if (!of("WRONG")) return null;
+  const text = labelledText(lines, LABELS);
+  if (!text.WRONG) return null;
   return {
-    wrong: of("WRONG"),
-    ...(of("FRONT") ? { front: of("FRONT") } : {}),
-    ...(of("BACK") ? { back: of("BACK") } : {}),
-    ...(of("QUOTE") ? { excerpt: of("QUOTE") } : {}),
+    wrong: text.WRONG,
+    ...(text.FRONT ? { front: text.FRONT } : {}),
+    ...(text.BACK ? { back: text.BACK } : {}),
+    ...(text.QUOTE ? { excerpt: text.QUOTE } : {}),
   };
 }
 
@@ -116,14 +106,8 @@ export function markedExcerpt(source: string, quote: string): string | undefined
 
 /** The findings in a reply that numbers cards from 1. Anything unreadable is left out, as is a quote the source does not hold. */
 export function parseCardCheck(reply: string, { cards, source }: CheckBatch): CardFinding[] {
-  const blocks: Array<{ n: number; lines: string[] }> = [];
-  for (const line of reply.split("\n")) {
-    const head = HEAD_RE.exec(line);
-    if (head) blocks.push({ n: Number(head[1]), lines: [] });
-    else blocks[blocks.length - 1]?.lines.push(line);
-  }
   const found = new Map<string, CardFinding>();
-  for (const { n, lines } of blocks) {
+  for (const { n, lines } of numberedBlocks(reply)) {
     const asked = cards[n - 1];
     const read = asked ? readBlock(lines) : null;
     if (!asked || !read || found.has(asked.id)) continue;
@@ -206,18 +190,8 @@ export function mayBeWrong(verdict: Pick<CardVerdict, "verdict" | "codes"> | nul
 }
 
 /** The card with the suggested text, or null when there is none or it would not work as this kind of card. */
-export function suggestedCard(card: GeneratedCard, finding: Omit<CardFinding, "id">, form: GenerationForm): GeneratedCard | null {
+export function suggestedCard(card: GeneratedCard, finding: Pick<CardFinding, "front" | "back">, form: GenerationForm): GeneratedCard | null {
   if (!finding.front && !finding.back) return null;
   const next = { ...card, front: finding.front ?? card.front, back: finding.back ?? card.back };
   return form !== "basic" && !checkGeneratedMcq(next).valid ? null : next;
-}
-
-/** Two passes judge a card, in either order: a possible mistake stays first, with its own text. */
-export function joinVerdicts(current: CardVerdict | undefined, next: CardVerdict): CardVerdict {
-  if (!current || current.id !== next.id) return next;
-  const nextWrong = mayBeWrong(next);
-  if (!nextWrong && !mayBeWrong(current)) return next;
-  const wrong = nextWrong ? next : current;
-  const codes = [...new Set([...wrong.codes, ...current.codes, ...next.codes])];
-  return { ...wrong, codes: ["wrong_fact", ...codes.filter((c) => c !== "wrong_fact")] };
 }

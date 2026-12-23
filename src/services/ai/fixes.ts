@@ -1,5 +1,6 @@
 import { I18n } from "../../i18n/I18n";
 import type { RubricCode } from "./critique-prompt";
+import { isWordingCode, isWorthCode, type WordingCode, type WorthCode } from "./quality-check";
 import type { GeneratedCard, GeneratedCardType } from "./generation-prompt";
 import type { RefactorFieldSet } from "./types";
 import type { FormatIssue } from "./format-check";
@@ -17,7 +18,7 @@ export type FixAction =
   | "type_in"
   | "fix_format";
 
-const ACTION_BY_CODE: Record<Exclude<RubricCode, "wrong_fact">, FixAction> = {
+const ACTION_BY_CODE: Record<Exclude<RubricCode, "wrong_fact" | WordingCode | WorthCode>, FixAction> = {
   // Two distractor faults have a fix of their own; the rest rewrite the options.
   length_cue: "even_out",
   implausible_distractor: "replace_distractor",
@@ -34,12 +35,10 @@ const ACTION_BY_CODE: Record<Exclude<RubricCode, "wrong_fact">, FixAction> = {
   answer_leak: "rewrite",
   // Nothing is wrong with the card except that it left its context behind.
   unanswerable_alone: "add_context",
-  trivial: "rewrite",
 };
 
-/** One action for a set of codes: split, cloze, add context, a lone option fix, else
- *  rewrite. A question cannot become a cloze, so it splits instead. A possible mistake
- *  has none: its text is compared with the page and decided by hand. */
+/** One action for a set of codes: split (for a question instead of cloze), cloze, add context, a lone
+ *  option fix, else rewrite. A possible mistake, a risky wording and a card not worth it have none. */
 export function fixActionFor(
   codes: readonly RubricCode[],
   cardType: GeneratedCardType = "basic",
@@ -47,10 +46,12 @@ export function fixActionFor(
   if (codes.length === 0) return null;
   const actions: FixAction[] = [];
   for (const c of codes) {
-    if (c === "wrong_fact") return null;
+    if (c === "wrong_fact" || isWordingCode(c)) return null;
+    if (isWorthCode(c)) continue;
     const action = ACTION_BY_CODE[c];
     actions.push(action === "cloze" && cardType === "mcq" ? "split" : action);
   }
+  if (actions.length === 0) return null;
   if (actions.includes("split")) return "split";
   if (actions.includes("cloze")) return "cloze";
   if (actions.includes("add_context")) return "add_context";

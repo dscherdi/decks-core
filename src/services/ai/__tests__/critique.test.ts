@@ -90,7 +90,6 @@ describe("fixActionFor", () => {
     expect(fixActionFor(["two_facts"])).toBe("split");
     expect(fixActionFor(["answer_leak"])).toBe("rewrite");
     expect(fixActionFor(["unanswerable_alone"])).toBe("add_context");
-    expect(fixActionFor(["trivial"])).toBe("rewrite");
   });
 
   it("prefers splitting, then a cloze, when a card breaks several rules", () => {
