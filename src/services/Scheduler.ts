@@ -1807,6 +1807,13 @@ export class Scheduler {
       .map((member) => member.deckId);
   }
 
+  /** Reviews still due here once a session with options of its own is through; 0 for any other session. */
+  async dueAfterSession(target: DeckOrGroup, now: Date = new Date()): Promise<number> {
+    if (!this.sessionOptions || isCustomDeck(target)) return 0;
+    const deckIds = isDeckGroup(target) ? (await this.groupMembers(target)).map((member) => member.deckId) : [target.id];
+    return deckIds.length > 0 ? await this.getDueCardCountForDeckGroup(now, deckIds, 0) : 0;
+  }
+
   private async getDueCardCountForDeckGroup(
     now: Date,
     deckIds: string[],
