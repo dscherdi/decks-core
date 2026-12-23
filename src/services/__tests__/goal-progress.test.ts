@@ -72,7 +72,6 @@ describe("goalProgress", () => {
     pace: 14,
     unseen: 0,
     secondsPerAnswer: 8,
-    secondsPerCard: 12,
     secondsPerReviewCard: 10,
     secondsPerNewCard: 20,
     remembered: 0.93,

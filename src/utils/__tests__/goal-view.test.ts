@@ -170,6 +170,10 @@ describe("a goal up to a level", () => {
     });
   });
 
+  it("says it is on track without a percentage, which would read as cards on the level", () => {
+    expect(text({ goal, onLevel: 96 }).onTrack).toBe("On track");
+  });
+
   it("is reached rather than over, and asks for a new goal", () => {
     expect(text({ goal, day: "passed", onLevel: 400 })).toMatchObject({ line: "8 in 10 cards are Mature", until: "Mature", action: "Set a new goal" });
   });

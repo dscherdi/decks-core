@@ -132,7 +132,7 @@ function isPlans(value: unknown): value is Record<string, KeptPlan> {
   return typeof value === "object" && value !== null && !Array.isArray(value) && Object.values(value).every(isKept);
 }
 
-const NUMBERS = ["pace", "unseen", "secondsPerAnswer", "secondsPerCard", "secondsPerReviewCard", "secondsPerNewCard", "remembered", "averageMinutes", "total"] as const;
+const NUMBERS = ["pace", "unseen", "secondsPerAnswer", "secondsPerReviewCard", "secondsPerNewCard", "remembered", "averageMinutes", "total"] as const;
 const TEXTS = ["date", "lastNew", "caughtUp"] as const;
 
 function fieldsOf(value: unknown): Map<string, unknown> {

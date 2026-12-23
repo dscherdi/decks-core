@@ -106,14 +106,14 @@ export function describeDeckReminders(host: ConformanceHost): void {
     });
 
     it("counts a card's repeats of a day into the time it takes", async () => {
-      expect((await load()).secondsPerCard).toBe(12);
+      expect((await load()).secondsPerNewCard).toBe(12);
       await learn(3);
-      expect((await load()).secondsPerCard).toBeCloseTo(6);
+      expect((await load()).secondsPerNewCard).toBeCloseTo(6);
       const [card] = (await db.getFlashcardsByDeck(deckId)).filter((one) => one.state !== "new");
       const scheduler = new Scheduler(db, DEFAULT_SETTINGS, { createBackup: async () => undefined });
       for (let i = 0; i < 3; i++) await scheduler.rate(card.id, "again", 6000);
       // Six answers of 6 seconds for three cards.
-      expect((await load()).secondsPerCard).toBeCloseTo(12);
+      expect((await load()).secondsPerNewCard).toBeCloseTo(12);
     });
 
     it("without a goal offers due cards and new ones at the recent pace", async () => {
@@ -121,7 +121,7 @@ export function describeDeckReminders(host: ConformanceHost): void {
       await learn(15, 3, -1);
       const found = await load(new Date(NOW.getTime() - 10 * DAY));
       expect(found).toMatchObject({ started: true, lastStudied: studyDayKey(new Date(NOW.getTime() - 3 * DAY), ROLLOVER) });
-      expect(found.secondsPerCard).toBeCloseTo(6);
+      expect(found.secondsPerNewCard).toBeCloseTo(6);
       const [[today]] = await loadReminderParts(db, DEFAULT_SETTINGS, [found], [NOW], NOW);
       expect(today).toEqual({ reviews: 15, newCards: 5 });
     });

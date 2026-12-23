@@ -175,6 +175,11 @@ describe("planGoal", () => {
     expect(remembered).toBeLessThanOrEqual(cards);
   });
 
+  it("averages the full days, not the one that only holds the rest", () => {
+    const small = planGoal(study(75, 0, 10), terms("2027-02-12"), 29, 1);
+    expect([small.lastNewDate, small.newPerDay, small.newOnAverage]).toEqual(["2026-12-24", 29, 29]);
+  });
+
   it("still plans the reviews once every card is seen", () => {
     const plan = planGoal(study(170, 170, 45), terms("2027-02-12"), undefined, 1);
     expect([plan.newPerDay, plan.lastNewDate, plan.seen]).toEqual([0, null, 170]);

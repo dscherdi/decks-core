@@ -54,7 +54,7 @@ export interface GoalPlan {
   days: number;
   /** New cards on a study day. */
   newPerDay: number;
-  /** The same on average until the last of them, which a limit can make fewer. */
+  /** The same on average before the last day with new cards, which a limit can make fewer. */
   newOnAverage: number;
   /** Cards the goal is about: every card, or its first few. */
   cards: number;
@@ -79,9 +79,7 @@ export interface GoalPlan {
   today: (DayCards & { minutes: number }) | null;
   /** Seconds one answer takes. */
   secondsPerAnswer: number;
-  /** Seconds a card takes, its returns on the same day included. */
-  secondsPerCard: number;
-  /** The same for a card that is reviewed, and for a new one. */
+  /** Seconds a reviewed card and a new one take, their returns on the same day included. */
   secondsPerReviewCard: number;
   secondsPerNewCard: number;
   /** Whether the goal's level is reached in the time a goal can take; true for a goal by a date. */
@@ -266,7 +264,10 @@ function* followed(study: GoalStudy, terms: GoalTerms, pace?: number, runs = run
 
   const standing = following.map((run) => run.standing(days));
   const seen = Math.min(cards, Math.round(cards - unseen));
-  const newOnAverage = Math.round((setup.left - unseen) / Math.max(1, load.slice(0, lastNew + 1).filter((day) => day.studied).length));
+  const freshDays = ahead.slice(0, lastNew + 1).flatMap(({ cards: day }, index) => (studied(index) ? [day.fresh] : []));
+  // The last of these days only holds the rest, which would pull the average down.
+  const fullDays = freshDays.length > 1 ? freshDays.slice(0, -1) : freshDays;
+  const newOnAverage = Math.round(fullDays.reduce((all, fresh) => all + fresh, 0) / Math.max(1, fullDays.length));
   const mastered = Math.min(cards, mean((index) => standing[index].mastered));
   const strong = Math.min(cards, mean((index) => standing[index].strong));
   const mature = Math.min(cards, mean((index) => standing[index].mature));
@@ -287,7 +288,6 @@ function* followed(study: GoalStudy, terms: GoalTerms, pace?: number, runs = run
     begun,
     today: part && { ...part, minutes: ((part.due + part.late) * perReview + part.fresh * perNew) / 60 },
     secondsPerAnswer: seconds,
-    secondsPerCard: each(reviewAnswers + freshAnswers, reviews + fresh, 1),
     secondsPerReviewCard: perReview,
     secondsPerNewCard: perNew,
     reached: !byLevel || days < horizon,

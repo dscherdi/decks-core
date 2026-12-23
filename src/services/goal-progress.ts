@@ -33,7 +33,6 @@ export interface GoalDayPlan {
   unseen: number;
   /** Seconds an answer takes, and a card on a day, apart for a reviewed one and a new one. */
   secondsPerAnswer: number;
-  secondsPerCard: number;
   secondsPerReviewCard: number;
   secondsPerNewCard: number;
   /** Share of the goal's cards expected to be remembered on the date, from 0 to 1. */
@@ -54,7 +53,6 @@ export function goalDayPlan({ plan }: Pick<SolvedGoal, "plan">, total: number = 
     pace: plan.newPerDay,
     unseen: plan.cards - plan.seen,
     secondsPerAnswer: plan.secondsPerAnswer,
-    secondsPerCard: plan.secondsPerCard,
     secondsPerReviewCard: plan.secondsPerReviewCard,
     secondsPerNewCard: plan.secondsPerNewCard,
     remembered: plan.cards > 0 ? plan.remembered / plan.cards : 0,

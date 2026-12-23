@@ -18,7 +18,6 @@ const told: GoalDayPlan = {
   pace: 33,
   unseen: 0,
   secondsPerAnswer: 8,
-  secondsPerCard: 12,
   secondsPerReviewCard: 9.6,
   secondsPerNewCard: 17,
   remembered: 0.93,

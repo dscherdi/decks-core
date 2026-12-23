@@ -10,10 +10,11 @@ import { goalDeckIds, goalProgress, lastStudyDay, loadGoalEntriesOf, type GoalDa
 import { StatisticsService } from "./StatisticsService";
 import { loadStudyGoals, type StudyGoal } from "./study-goal";
 
-/** Cards one batch holds: at least, at most, and after days without a review. */
+/** Cards one batch holds: at least, and after days without a review. */
 export const MIN_BATCH = 5;
-export const MAX_BATCH = 20;
 export const RETURN_BATCH = 10;
+/** Minutes one batch takes at most, unless its reminder says otherwise. */
+export const BATCH_MINUTES = 10;
 /** New cards on the day a deck is started, when there is no pace to follow yet. */
 export const FIRST_NEW_CARDS = 10;
 /** Days the recent pace and the seconds a card takes are read from. */
@@ -31,36 +32,64 @@ export function partSize(part: CardPart): number {
   return part.reviews + part.newCards;
 }
 
-/** Cards the next of `times` batches takes out of `left`; a rest too small for its own batch goes along. */
-export function batchSize(left: number, times: number): number {
-  const share = Math.min(MAX_BATCH, Math.max(MIN_BATCH, Math.ceil(left / Math.max(1, times))));
-  return left <= MAX_BATCH && left - share < MIN_BATCH ? left : share;
+/** Seconds a reviewed card and a new one take on a day, their repeats that day included. */
+export interface CardPace {
+  secondsPerReviewCard: number;
+  secondsPerNewCard: number;
 }
 
-/** The next batch of what is left, due cards before new ones. */
-export function takeBatch(left: CardPart, times: number, most: number = MAX_BATCH): CardPart {
-  const size = Math.min(most, batchSize(partSize(left), times));
+export interface BatchPace extends CardPace {
+  /** Minutes one batch takes at most. */
+  batchMinutes: number;
+}
+
+export function partMinutes(part: CardPart, pace: CardPace): number {
+  return (part.reviews * pace.secondsPerReviewCard + part.newCards * pace.secondsPerNewCard) / 60;
+}
+
+/** Cards of what is left, due ones first, that fit into the minutes of one batch. */
+function batchLimit(left: CardPart, pace: BatchPace): number {
+  const seconds = pace.batchMinutes * 60;
+  const reviews = Math.min(left.reviews, Math.floor(seconds / pace.secondsPerReviewCard));
+  const fresh = reviews < left.reviews ? 0 : Math.floor((seconds - reviews * pace.secondsPerReviewCard) / pace.secondsPerNewCard);
+  return Math.max(1, reviews + Math.min(left.newCards, fresh));
+}
+
+/** Cards that fit into one batch, taken from what is left and in the same mix beyond it; null when nothing is left. */
+export function cardsPerBatch(left: CardPart, pace: BatchPace): number | null {
+  const total = partSize(left);
+  if (total === 0) return null;
+  const minutes = partMinutes(left, pace);
+  return minutes > pace.batchMinutes ? batchLimit(left, pace) : Math.floor((total * pace.batchMinutes) / minutes);
+}
+
+/** The next of `times` batches of what is left, due cards before new ones; a rest too small for its own batch goes along. */
+export function takeBatch(left: CardPart, times: number, pace: BatchPace, most = Infinity): CardPart {
+  const total = partSize(left);
+  const limit = Math.min(most, total, batchLimit(left, pace));
+  const share = Math.min(limit, Math.max(MIN_BATCH, Math.ceil(total / Math.max(1, times))));
+  const size = limit === total && total - share < MIN_BATCH ? total : share;
   const reviews = Math.min(left.reviews, size);
   return { reviews, newCards: size - reviews };
 }
 
 /** What is left as batches for each of `times`, every one done before the next. */
-export function shareBatches(left: CardPart, times: number): CardPart[] {
+export function shareBatches(left: CardPart, times: number, pace: BatchPace): CardPart[] {
   let rest = left;
   return Array.from({ length: Math.max(0, times) }, (_, i) => {
-    const batch = takeBatch(rest, times - i);
+    const batch = takeBatch(rest, times - i, pace);
     rest = { reviews: rest.reviews - batch.reviews, newCards: rest.newCards - batch.newCards };
     return batch;
   });
 }
 
 /** Whether batches at `times` can take all of what is left. */
-export function batchesCover(left: CardPart, times: number): boolean {
-  return partSize(left) <= MAX_BATCH * times;
+export function batchesCover(left: CardPart, times: number, pace: BatchPace): boolean {
+  return shareBatches(left, times, pace).reduce((sum, batch) => sum + partSize(batch), 0) === partSize(left);
 }
 
 /** What a deck, folder, tag or package brings to a reminder. */
-export interface ReminderScope {
+export interface ReminderScope extends BatchPace {
   scope: string;
   name: string;
   kind: ScopeKind;
@@ -77,8 +106,6 @@ export interface ReminderScope {
   lastStudied: string | null;
   /** Whether any card was studied before today. */
   started: boolean;
-  /** Seconds a card takes on a day, its repeats that day included. */
-  secondsPerCard: number;
 }
 
 export interface ReminderScopeOptions {
@@ -93,7 +120,7 @@ export interface ReminderScopeOptions {
 export async function loadReminderScopes(
   db: IDatabaseService,
   settings: DecksSettings,
-  wanted: readonly { scope: string; since: string }[],
+  wanted: readonly { scope: string; since: string; minutes?: number }[],
   options: ReminderScopeOptions = {}
 ): Promise<ReminderScope[]> {
   if (wanted.length === 0) return [];
@@ -127,7 +154,7 @@ export async function loadReminderScopes(
   const daysOf = new Map(goals.map((goal) => [goal.scope, goal.studyDays]));
 
   const out: ReminderScope[] = [];
-  for (const { scope, since } of wanted) {
+  for (const { scope, since, minutes } of wanted) {
     const node = findScope(tree, scope);
     const deckIds = node ? goalDeckIds(node.deckIds, decks) : [];
     if (!node || deckIds.length === 0) continue;
@@ -147,6 +174,7 @@ export async function loadReminderScopes(
     }
     const goal = entryOf.get(scope) ?? null;
     const plan = (goal && plans.get(scope)) ?? null;
+    const recent = cards > 0 ? ms / cards / 1000 : ASSUMED_SECONDS * FIRST_ANSWERS;
     out.push({
       scope,
       name: node.name,
@@ -160,7 +188,9 @@ export async function loadReminderScopes(
       lastStudied:
         doneToday > 0 ? today : await lastStudyDay(db, deckIds, new Date(since), studyDayStart(now, rollover), rollover),
       started: deckIds.reduce((sum, id) => sum + (startedOf.get(id) ?? 0), 0) > learnedToday,
-      secondsPerCard: plan?.secondsPerCard ?? (cards > 0 ? ms / cards / 1000 : ASSUMED_SECONDS * FIRST_ANSWERS),
+      secondsPerReviewCard: plan?.secondsPerReviewCard ?? recent,
+      secondsPerNewCard: plan?.secondsPerNewCard ?? recent,
+      batchMinutes: minutes ?? BATCH_MINUTES,
     });
   }
   return out;

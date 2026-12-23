@@ -239,7 +239,7 @@ export function goalText(entry: GoalEntry, today: string, words: Translations, l
     sum: name
       ? fill(t.levelSum, { seen: seenShare, held: percent.format(entry.cards > 0 ? entry.onLevel / entry.cards : 0), level: name })
       : kept === null || passed ? fill(t.seenShare, { percent: seenShare }) : fill(t.seenKept, { seen: seenShare, kept }),
-    onTrack: entry.status === "tooLittleTime" || passed ? null : entry.remembered === null ? t.onTrack : fill(t.onTrackFor, { percent: percent.format(entry.remembered) }),
+    onTrack: entry.status === "tooLittleTime" || passed ? null : entry.remembered === null || entry.goal.level !== null ? t.onTrack : fill(t.onTrackFor, { percent: percent.format(entry.remembered) }),
     news,
     change,
     action: passed ? (name ? t.newGoal : t.newDate) : !startable ? null : entry.day !== "open" ? t.ahead : entry.studiedToday ? t.resume : t.start,
