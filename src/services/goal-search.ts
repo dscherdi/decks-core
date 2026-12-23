@@ -1,4 +1,4 @@
-import { goalWays, solveGoal, type GoalPlan, type GoalStudy, type GoalWays, type SolvedGoal } from "./goal-planner";
+import { goalWays, leastGoalMinutes, solveGoal, type GoalPlan, type GoalStudy, type GoalWays, type SolvedGoal } from "./goal-planner";
 import type { GoalTerms } from "./study-goal";
 
 /** Waits for the learner to finish picking days or a date before working the plan out. */
@@ -29,14 +29,14 @@ export class GoalSearch {
   take(plan: GoalPlan): void {
     this.run++;
     this.known = plan;
-    this.set({ solved: { plan, full: plan, fits: true }, ways: null });
+    this.set({ solved: { plan, full: plan, fits: true, least: this.state.solved?.least ?? 1 }, ways: null });
   }
 
   async solve(study: GoalStudy, terms: GoalTerms): Promise<void> {
-    if (this.known && sameTerms(this.known.terms, terms)) return;
-    this.known = null;
     const run = ++this.run;
     const options = { current: () => run === this.run };
+    if (this.known && sameTerms(this.known.terms, terms)) return this.showLeast(study, this.known, options);
+    this.known = null;
     if (this.state.failed) this.set({ failed: false });
     await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
     if (!options.current()) return;
@@ -44,11 +44,22 @@ export class GoalSearch {
       const solved = await solveGoal(study, terms, options);
       if (!solved) return;
       this.set({ solved, ways: null });
-      if (solved.fits) return;
+      // Below the least time no change of date or cards is offered, only a longer time.
+      if (solved.fits || (terms.minutes !== null && terms.minutes < solved.least)) return;
       const ways = await goalWays(study, solved, options);
       if (ways) this.set({ ways });
     } catch {
       if (options.current()) this.fail();
+    }
+  }
+
+  /** The least time a day belongs to the date and the days, so a taken change needs its own. */
+  private async showLeast(study: GoalStudy, plan: GoalPlan, options: { current: () => boolean }): Promise<void> {
+    try {
+      const least = await leastGoalMinutes(study, plan, options);
+      if (least !== null && this.state.solved) this.set({ solved: { ...this.state.solved, least } });
+    } catch (error) {
+      console.debug("Could not work out the least time a day:", error);
     }
   }
 
@@ -58,6 +69,13 @@ export class GoalSearch {
 
   stop(): void {
     this.run++;
+  }
+
+  /** Forgets everything found, for a goal on other cards. */
+  reset(): void {
+    this.stop();
+    this.known = null;
+    this.set({ solved: null, ways: null, failed: false });
   }
 }
 

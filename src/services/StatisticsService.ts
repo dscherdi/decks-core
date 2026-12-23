@@ -54,7 +54,7 @@ import { MAX_GOAL_DAYS, weekdayOf, type GoalStudy } from "./goal-planner";
 import { fsrs7Recall, type Fsrs7MemoryState } from "../algorithm/fsrs7";
 import { activeModelSets, deckModel, type ActiveModelSets, type DeckModel } from "../algorithm/deck-model";
 import { fsrs7FromS90, fsrs7MemoryFromHistory, type Fsrs7Memory, type MemoryReview } from "../algorithm/fsrs7-memory";
-import { allMemoryReviews } from "./memory-history";
+import { allMemoryReviews, scopeMemoryReviews } from "./memory-history";
 import { isReverseCardId } from "./ReverseCards";
 import { localDayKeySQL, localDayOfKey } from "../utils/local-days";
 import {
@@ -1386,7 +1386,7 @@ export class StatisticsService {
   }
 
   /** The tree the statistics picker browses, grouped as in the Decks panel, with each scope's card count unless left out. */
-  async getScopeTree(options: { counts?: boolean } = {}): Promise<ScopeNode> {
+  async getScopeTree(options: { counts?: boolean; customDecks?: boolean } = {}): Promise<ScopeNode> {
     const counted = options.counts !== false;
     const decks = await this.db.getAllDecks();
     const counts = counted
@@ -1398,7 +1398,7 @@ export class StatisticsService {
       : [];
     const installed = decks.some((deck) => isDirectoryDeckPath(deck.filepath)) ? await this.db.listDirectoryDecks() : [];
     const customDecks = [];
-    for (const custom of await this.db.getAllCustomDecks()) {
+    for (const custom of options.customDecks === false ? [] : await this.db.getAllCustomDecks()) {
       if (!counted) {
         customDecks.push({ id: custom.id, name: custom.name, cards: 0 });
         continue;
@@ -1950,7 +1950,7 @@ export class StatisticsService {
       else byDeck.set(row.deck_id, [row]);
     }
     const profiles = new Map((await this.db.getAllDecksWithProfiles()).map((deck) => [deck.id, deck.profile]));
-    const models = this.deckModels();
+    const models = this.deckModels(scoped);
     const at = now.getTime();
     const add = (recall: number) => {
       out.cards++;
@@ -2427,13 +2427,14 @@ export class StatisticsService {
     return { grades: blendGradeSplit(first, recalled), secondsPerReview: timed > 0 ? ms / timed / 1000 : null };
   }
 
-  private deckModels(): DeckModels {
+  /** The models decks schedule with, and the review histories of a scope's cards, each read once. */
+  private deckModels(scope?: CardScope): DeckModels {
     let sets: Promise<ActiveModelSets> | undefined;
     let histories: Promise<Map<string, MemoryReview[]>> | undefined;
     return {
       of: async (profile) =>
         deckModel((profile.fsrs ?? DEFAULT_DECK_PROFILE.fsrs).profile, await (sets ??= activeModelSets(this.db))),
-      histories: () => (histories ??= allMemoryReviews(this.db)),
+      histories: () => (histories ??= scope && !scope.all ? scopeMemoryReviews(this.db, scope) : allMemoryReviews(this.db)),
     };
   }
 

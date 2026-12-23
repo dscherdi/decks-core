@@ -173,6 +173,7 @@ function goalNewLeft(entry: GoalEntry, plan: GoalDayPlan | null, day: string, to
     seen: entry.seen,
     learnedToday: 0,
     studiedToday: false,
+    done: 0,
     due: 0,
     late: 0,
     lastStudied: null,

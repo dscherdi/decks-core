@@ -2,8 +2,8 @@ import { yieldToUI } from "../utils/ui";
 import type { GoalTerms } from "./study-goal";
 import { simulateStudy, type AnySimulationDeck, type GradeSplit, type SimulatedDay } from "./study-simulation";
 
-/** The furthest date a goal can have, in days from today. */
-export const MAX_GOAL_DAYS = 365;
+/** The furthest date a goal can have, in days from today: three years, a leap day included. */
+export const MAX_GOAL_DAYS = 1096;
 /** Seconds a review is taken to last before any was timed. */
 export const ASSUMED_SECONDS = 6;
 /** The longest time a day the planner suggests. */
@@ -51,6 +51,8 @@ export interface GoalPlan {
   lastNewDate: string | null;
   /** By calendar week from Monday, the current one first. */
   weeks: GoalWeek[];
+  /** The same by calendar month. */
+  months: GoalWeek[];
   /** Seconds a card takes, its returns on the same day included. */
   secondsPerCard: number;
 }
@@ -67,6 +69,11 @@ export function daysBetween(from: string, to: string): number {
 
 export function dateAfter(date: string, days: number): string {
   return new Date(dateValue(date) + days * 86400000).toISOString().slice(0, 10);
+}
+
+/** Calendar months from one date's month to another's. */
+function monthsBetween(from: string, to: string): number {
+  return (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7));
 }
 
 /** The date's weekday as `Date.getDay()` numbers it. */
@@ -174,11 +181,15 @@ function preparePlan(study: GoalStudy, terms: GoalTerms, pace: number | undefine
     const total = open.reduce((sum, day) => sum + day.fresh + day.review, 0);
     const cardsStudied = open.reduce((sum, day) => sum + day.cards, 0);
     const weeks: GoalWeek[] = [];
+    const months: GoalWeek[] = [];
     const intoWeek = (weekdayOf(study.today) + 6) % 7;
     ahead.forEach((day, i) => {
       const week = (weeks[Math.floor((i + intoWeek) / 7)] ??= { newMinutes: 0, reviewMinutes: 0 });
-      week.newMinutes += day.fresh;
-      week.reviewMinutes += day.review;
+      const month = (months[monthsBetween(study.today, dateAfter(study.today, i))] ??= { newMinutes: 0, reviewMinutes: 0 });
+      for (const span of [week, month]) {
+        span.newMinutes += day.fresh;
+        span.reviewMinutes += day.review;
+      }
     });
     return {
       terms,
@@ -194,6 +205,7 @@ function preparePlan(study: GoalStudy, terms: GoalTerms, pace: number | undefine
       busiestMinutes: Math.max(0, ...whole.map((day) => day.fresh + day.review)),
       lastNewDate: lastNewDay >= 0 ? dateAfter(study.today, lastNewDay) : null,
       weeks,
+      months,
       secondsPerCard: cardsStudied > 0 ? (total * 60) / cardsStudied : seconds,
     };
   };
@@ -211,6 +223,11 @@ function withinTime(plan: GoalPlan): boolean {
   return plan.terms.minutes === null || Math.round(plan.averageMinutes) <= plan.terms.minutes;
 }
 
+/** The shortest time a day a goal can keep to, in whole minutes, from its plan at one new card a study day. */
+function leastMinutes(slowest: GoalPlan, full: GoalPlan): number {
+  return Math.max(1, Math.round(Math.min(slowest.averageMinutes, full.averageMinutes)));
+}
+
 export interface SolvedGoal {
   /** The goal within its time a day. */
   plan: GoalPlan;
@@ -218,6 +235,8 @@ export interface SolvedGoal {
   full: GoalPlan;
   /** Every card of the goal is seen by the date. */
   fits: boolean;
+  /** The shortest time a day that still brings in one new card a study day, or that the reviews alone take. */
+  least: number;
 }
 
 /** Changes that would make a goal fit; null where none does. */
@@ -245,17 +264,28 @@ async function planned(study: GoalStudy, terms: GoalTerms, pace: number | undefi
   return plan.finish(results);
 }
 
+/** The least time a day for a plan that reaches every card; null once the search is stale. */
+export async function leastGoalMinutes(study: GoalStudy, full: GoalPlan, options: SolveOptions = {}): Promise<number | null> {
+  const slowest = full.newPerDay > 1 ? await planned(study, full.terms, 1, options) : full;
+  return slowest && leastMinutes(slowest, full);
+}
+
 /** The plan for a goal: the pace that reaches every card, or the highest one its time a day allows. */
 export async function solveGoal(study: GoalStudy, terms: GoalTerms, options: SolveOptions = {}): Promise<SolvedGoal | null> {
   const full = await planned(study, terms, undefined, options);
   if (!full) return null;
-  if (withinTime(full)) return { plan: full, full, fits: full.seen >= full.cards };
-  const none = await planned(study, terms, 0, options);
-  if (!none) return null;
-  let low = none;
+  const slowest = full.newPerDay > 1 ? await planned(study, terms, 1, options) : full;
+  if (!slowest) return null;
+  const least = leastMinutes(slowest, full);
+  if (withinTime(full)) return { plan: full, full, fits: full.seen >= full.cards, least };
+  if (!withinTime(slowest)) {
+    const none = await planned(study, terms, 0, options);
+    return none && { plan: none, full, fits: false, least };
+  }
+  let low = slowest;
   let high = full;
   // The load grows almost straight with the pace, so guessing on the line between both ends takes few tries.
-  while (withinTime(low) && high.newPerDay - low.newPerDay > 1) {
+  while (high.newPerDay - low.newPerDay > 1) {
     const limit = (terms.minutes ?? 0) + 0.49;
     const share = (limit - low.averageMinutes) / Math.max(1e-6, high.averageMinutes - low.averageMinutes);
     const guess = Math.round(low.newPerDay + share * (high.newPerDay - low.newPerDay));
@@ -264,10 +294,10 @@ export async function solveGoal(study: GoalStudy, terms: GoalTerms, options: Sol
     if (withinTime(plan)) low = plan;
     else high = plan;
   }
-  return { plan: low, full, fits: false };
+  return { plan: low, full, fits: false, least };
 }
 
-/** The first date from `from` days ahead whose full plan keeps to the time a day. */
+/** The first date after the goal's whose full plan keeps to the time a day, within 2% of the time until it. */
 async function laterDate(study: GoalStudy, solved: SolvedGoal, options: SolveOptions): Promise<GoalPlan | null> {
   const { terms, days, newPerDay } = solved.plan;
   const at = (ahead: number) => planned(study, { ...terms, targetDate: dateAfter(study.today, ahead) }, undefined, options);
@@ -285,7 +315,7 @@ async function laterDate(study: GoalStudy, solved: SolvedGoal, options: SolveOpt
       ahead = Math.min(MAX_GOAL_DAYS, Math.ceil(ahead * 1.3) + 1);
     }
   }
-  while (best.days - short > 1) {
+  while (best.days - short > Math.max(1, Math.floor(best.days / 50))) {
     const plan = await at(Math.floor((short + best.days) / 2));
     if (!plan) return null;
     if (withinTime(plan) && plan.seen >= plan.cards) best = plan;

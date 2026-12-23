@@ -42,10 +42,20 @@ describe("the plan search", () => {
     const shown: GoalSearchState[] = [];
     const search = new GoalSearch((state) => shown.push(state));
     const plan: GoalPlan = {
-      terms, days: 52, newPerDay: 10, cards: 480, seen: 480, remembered: 450, averageMinutes: 5, busiestMinutes: 9, lastNewDate: null, weeks: [], secondsPerCard: 8,
+      terms, days: 52, newPerDay: 10, cards: 480, seen: 480, remembered: 450, averageMinutes: 5, busiestMinutes: 9, lastNewDate: null, weeks: [], months: [], secondsPerCard: 8,
     };
     search.take(plan);
     await search.solve(study, { ...terms });
-    expect(shown).toEqual([{ solved: { plan, full: plan, fits: true }, ways: null, failed: false }]);
+    expect(shown[0]).toEqual({ solved: { plan, full: plan, fits: true, least: 1 }, ways: null, failed: false });
+    expect(shown.every((state) => state.solved?.plan === plan)).toBe(true);
+  });
+
+  it("forgets everything for a goal on other cards", async () => {
+    const shown: GoalSearchState[] = [];
+    const search = new GoalSearch((state) => shown.push(state));
+    const waiting = search.solve(study, terms);
+    search.reset();
+    await waiting;
+    expect(shown).toEqual([{ solved: null, ways: null, failed: false }]);
   });
 });

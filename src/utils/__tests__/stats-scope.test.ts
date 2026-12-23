@@ -3,6 +3,7 @@ import {
   buildScopeTree,
   deckNamesOf,
   findScope,
+  keepScopeDecks,
   rememberScope,
   scopeDeckIds,
   scopeDisplayName,
@@ -159,6 +160,20 @@ describe("scopeOfTreeNode", () => {
     expect(scopeOfTreeNode({ id: "pkg:decksmd/german-a1", kind: "folder" })).toBe("pkg:decksmd/german-a1");
     expect(scopeOfTreeNode({ id: "cdeck_1", kind: "leaf" })).toBeNull();
     expect(scopeOfTreeNode({ id: "sec:custom", kind: "section", section: "custom" })).toBeNull();
+  });
+});
+
+describe("keepScopeDecks", () => {
+  it("leaves out other decks, what only held them, and custom decks", () => {
+    const root = keepScopeDecks(build({ customDecks: [{ id: "c", name: "Mine", cards: 9 }] }), (id) => ["stetig", "vocab-a2"].includes(id));
+    expect(sorted(root.deckIds)).toEqual(["stetig", "vocab-a2"]);
+    expect(root.cards).toBe(118 + 1926);
+    expect(root.children.map((child) => child.scope)).toEqual(["section:files", "section:tags", "section:directory"]);
+    expect(findScope(root, "folder:Inbox")).toMatchObject({ deckIds: ["stetig"], cards: 118 });
+    // A deck under several tags counts once in each.
+    expect(findScope(root, "tag:#decks/math")).toMatchObject({ deckIds: ["stetig"], cards: 118 });
+    expect(findScope(root, "pkg:decksmd/german-a1")).toBeNull();
+    expect(findScope(root, "folder:Flashcards")).toBeNull();
   });
 });
 

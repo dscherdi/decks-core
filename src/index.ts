@@ -32,6 +32,7 @@ export * from "./services/deck-archive";
 export * from "./services/study-goal";
 export * from "./services/goal-planner";
 export * from "./services/goal-progress";
+export * from "./services/goal-cover";
 export * from "./services/goal-plans";
 export * from "./services/goal-search";
 export * from "./utils/goal-view";
@@ -1091,6 +1092,7 @@ export {
   deckNamesOf,
   scopePickerGroups,
   scopePickerPath,
+  keepScopeDecks,
   scopeSelection,
   scopeSize,
 } from "./utils/stats-scope";

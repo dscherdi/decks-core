@@ -1,6 +1,7 @@
 import type { IDatabaseService } from "../database/DatabaseService.interface";
-import { SQL_QUERIES } from "../database/schemas";
+import { memoryReviewsOf, SQL_QUERIES } from "../database/schemas";
 import type { MemoryReview } from "../algorithm/fsrs7-memory";
+import type { CardScope } from "./statistics-scope";
 
 /** A `review_logs` row as memory replay reads it. */
 export interface MemoryReviewRow {
@@ -44,7 +45,18 @@ export async function cardMemoryReviews(db: Pick<IDatabaseService, "querySql">, 
 
 /** Every card's review history, oldest first, by card id. */
 export async function allMemoryReviews(db: Pick<IDatabaseService, "querySql">): Promise<Map<string, MemoryReview[]>> {
-  const rows = await db.querySql<MemoryReviewRow>(SQL_QUERIES.GET_ALL_MEMORY_REVIEWS, [], { asObject: true });
+  return historiesOf(await db.querySql<MemoryReviewRow>(SQL_QUERIES.GET_ALL_MEMORY_REVIEWS, [], { asObject: true }));
+}
+
+/** The same for a scope's cards. */
+export async function scopeMemoryReviews(
+  db: Pick<IDatabaseService, "querySql">,
+  scope: Pick<CardScope, "cards" | "params">
+): Promise<Map<string, MemoryReview[]>> {
+  return historiesOf(await db.querySql<MemoryReviewRow>(memoryReviewsOf(scope.cards), scope.params, { asObject: true }));
+}
+
+function historiesOf(rows: readonly MemoryReviewRow[]): Map<string, MemoryReview[]> {
   const byCard = new Map<string, MemoryReview[]>();
   for (const row of rows) {
     const reviews = byCard.get(row.flashcard_id);

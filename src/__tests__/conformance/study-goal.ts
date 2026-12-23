@@ -1,12 +1,15 @@
 import { dateAfter, planGoal, weekdayOf } from "../../services/goal-planner";
-import { loadGoalEntries } from "../../services/goal-progress";
+import { goalCover, loadGoalScopes } from "../../services/goal-cover";
+import { GoalRecall, goalsToday, loadGoalEntries } from "../../services/goal-progress";
 import { Scheduler } from "../../services/Scheduler";
 import { StatisticsService } from "../../services/StatisticsService";
 import { EVERY_WEEKDAY, loadStudyGoals, moveStudyGoal, writeStudyGoal, type GoalTerms } from "../../services/study-goal";
 import { applyOp } from "../../services/SyncLog.handlers";
 import { DEFAULT_SETTINGS } from "../../settings";
 import type { IDatabaseService, ILogger, SyncLogEntry } from "../../index";
+import { DEFAULT_DECK_PROFILE } from "../../database/types";
 import { studyDayKey } from "../../utils/date-utils";
+import { findScope } from "../../utils/stats-scope";
 import { type ConformanceHost, syncNote, testDeck } from "./harness";
 
 const quiet: ILogger = { debug: () => {}, error: () => {} };
@@ -117,6 +120,12 @@ export function describeStudyGoals(host: ConformanceHost): void {
         [2, 10, 8, true],
         [2, 3, 1, true],
       ]);
+      // Learned as easy, so neither card comes back today.
+      expect(after.map((entry) => [entry.done, entry.today])).toEqual([
+        [2, 10],
+        [2, 3],
+      ]);
+      expect(goalsToday(after)).toMatchObject({ done: 2, today: 10 });
     });
 
     it("leaves out exam, archived and removed decks", async () => {
@@ -125,6 +134,54 @@ export function describeStudyGoals(host: ConformanceHost): void {
       expect(await loadGoalEntries(db, DEFAULT_SETTINGS, new Map(), NOW)).toHaveLength(1);
       await db.setDeckArchived(deckId, true);
       expect(await loadGoalEntries(db, DEFAULT_SETTINGS, new Map(), NOW)).toEqual([]);
+    });
+
+    it("counts a card that is due again as left, not done", async () => {
+      await writeStudyGoal(db, scope, terms(10), NOW.toISOString());
+      await learn(2);
+      const [card] = (await db.getFlashcardsByDeck(deckId)).filter((each) => each.state !== "new");
+      await db.executeSql("UPDATE flashcards SET due_date = ? WHERE id = ?", [new Date(Date.now() - 1000).toISOString(), card.id]);
+      const [entry] = await loadGoalEntries(db, DEFAULT_SETTINGS, new Map());
+      // Three new cards a day, two of them learned.
+      expect(entry).toMatchObject({ done: 1, due: 1, newLeft: 1, today: 3 });
+    });
+
+    it("offers folders, tags and decks for a goal, exam and custom decks left out", async () => {
+      const exam = await db.createDeck(testDeck({ id: "deck_exam", name: "Exam", filepath: "Maths/Exam.md" }));
+      await syncNote(db, exam, note(5, "Question"));
+      const profileId = await db.createProfile({ ...DEFAULT_DECK_PROFILE, id: "exam-profile", name: "Exam", isDefault: false, examEnabled: true });
+      await db.updateDeck(exam, { profileId });
+      const scopes = await loadGoalScopes(db, DEFAULT_SETTINGS);
+      expect(goalCover(scopes, "folder:Maths")).toEqual({
+        scope: "folder:Maths",
+        name: "Maths",
+        kind: "folder",
+        course: null,
+        deckIds: [deckId],
+        decks: ["Analysis"],
+      });
+      expect(findScope(scopes, "folder:Maths")?.cards).toBe(20);
+      expect(goalCover(scopes, `deck:${exam}`)).toBeNull();
+      expect(goalCover(scopes, "section:files")).toBeNull();
+    });
+
+    it("works out what a goal keeps if nothing more is studied, again only when its cards change", async () => {
+      await writeStudyGoal(db, scope, terms(40), NOW.toISOString());
+      await learn(10);
+      const recall = new GoalRecall();
+      const entries = await loadGoalEntries(db, DEFAULT_SETTINGS, new Map(), NOW);
+      expect(recall.fill(entries)[0].kept).toBeNull();
+      expect(await recall.refresh(db, DEFAULT_SETTINGS, entries, { now: NOW })).toBe(true);
+      const { kept } = recall.fill(entries)[0];
+      // Half the cards are seen, and some of those are forgotten in 40 days.
+      expect(kept).toBeGreaterThan(0.1);
+      expect(kept).toBeLessThan(0.5);
+      expect(await recall.refresh(db, DEFAULT_SETTINGS, entries, { now: NOW })).toBe(false);
+      await learn(5);
+      const more = await loadGoalEntries(db, DEFAULT_SETTINGS, new Map(), NOW);
+      expect(await recall.refresh(db, DEFAULT_SETTINGS, more, { now: NOW, current: () => false })).toBe(false);
+      expect(await recall.refresh(db, DEFAULT_SETTINGS, more, { now: NOW })).toBe(true);
+      expect(recall.fill(more)[0].kept).toBeGreaterThan(kept ?? 1);
     });
 
     it("counts the study days without a review since the last one", async () => {

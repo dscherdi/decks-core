@@ -8,6 +8,8 @@ import {
   goalDays,
   goalPace,
   goalWays,
+  leastGoalMinutes,
+  MAX_GOAL_DAYS,
   planGoal,
   solveGoal,
   weekdayOf,
@@ -120,6 +122,21 @@ describe("planGoal", () => {
     expect(plan.weeks[7].newMinutes).toBe(0);
   });
 
+  it("adds the same minutes up by month, the first and last ones in part", () => {
+    const plan = planGoal(analysis, terms("2027-02-12"), undefined, 1);
+    const sum = (spans: readonly { newMinutes: number; reviewMinutes: number }[]) => spans.reduce((n, span) => n + span.newMinutes + span.reviewMinutes, 0);
+    expect(plan.months).toHaveLength(3);
+    expect(sum(plan.months)).toBeCloseTo(sum(plan.weeks));
+    // The days before 1 February are not in February's bar.
+    expect(planGoal(analysis, terms("2027-02-01"), undefined, 1).months).toHaveLength(2);
+  });
+
+  it("plans up to three years ahead", () => {
+    const plan = planGoal(study(300, 0, 10), terms(dateAfter(TUESDAY, MAX_GOAL_DAYS)), undefined, 1);
+    expect([plan.days, plan.seen, plan.months.length]).toEqual([1096, 300, 37]);
+    expect(plan.remembered / plan.cards).toBeGreaterThan(0.85);
+  });
+
   it("learns exactly the unseen cards across several decks", () => {
     const [{ deck }] = analysis.decks;
     const three = { ...analysis, decks: [201, 7, 102].map((unseen) => ({ deck: { ...deck, cards: [] }, unseen })), total: 310, seen: 0 };
@@ -194,6 +211,24 @@ describe("solveGoal", () => {
     if (!solved) throw new Error("no plan");
     expect(solved.plan.newPerDay).toBe(0);
     expect((await goalWays(busy, { ...solved, plan: { ...solved.plan, days: 364 } }, { runs: 1 }))?.fewerCards).toBeNull();
+  });
+
+  it("asks at least for the reviews and one new card a day", async () => {
+    const slow = { ...anatomy, secondsPerReview: 200 };
+    const solved = await solveGoal(slow, { ...tight, minutes: 5 });
+    if (!solved) throw new Error("no plan");
+    expect(solved.plan.newPerDay).toBe(0);
+    expect(solved.least).toBe(Math.round(planGoal(slow, tight, 1).averageMinutes));
+    expect(solved.least).toBeGreaterThan(5);
+    expect(await leastGoalMinutes(slow, solved.full)).toBe(solved.least);
+    const enough = await solveGoal(slow, { ...tight, minutes: solved.least });
+    expect(enough?.plan.newPerDay).toBeGreaterThanOrEqual(1);
+  });
+
+  it("asks for the reviews alone once every card is seen", async () => {
+    const seen = { ...study(170, 170, 45), secondsPerReview: 60 };
+    const solved = await solveGoal(seen, terms("2027-02-12"), { runs: 1 });
+    expect(solved?.least).toBe(Math.round(solved?.full.averageMinutes ?? 0));
   });
 
   it("stops once a newer search has started", async () => {

@@ -126,6 +126,30 @@ export function buildScopeTree(input: ScopeTreeInput): ScopeNode {
   return finish(root, input.cardCounts);
 }
 
+/** The tree with only the decks `keep` names, without custom decks and branches left empty. */
+export function keepScopeDecks(root: ScopeNode, keep: (deckId: string) => boolean): ScopeNode {
+  const cards = new Map<string, number>();
+  const walk = (node: ScopeNode): ScopeNode => {
+    const children: ScopeNode[] = [];
+    const deckIds = new Set<string>();
+    for (const kid of node.children) {
+      if (kid.kind === "custom") continue;
+      if (kid.kind === "deck") {
+        if (!kid.deckIds.every(keep)) continue;
+        kid.deckIds.forEach((id) => cards.set(id, kid.cards));
+        children.push(kid);
+      } else {
+        const kept = walk(kid);
+        if (kept.children.length === 0) continue;
+        children.push(kept);
+      }
+      children[children.length - 1].deckIds.forEach((id) => deckIds.add(id));
+    }
+    return { ...node, children, deckIds: [...deckIds], cards: [...deckIds].reduce((sum, id) => sum + (cards.get(id) ?? 0), 0) };
+  };
+  return walk(root);
+}
+
 /** The node a scope string names, found depth-first; null once it no longer exists. */
 export function findScope(root: ScopeNode, scope: string): ScopeNode | null {
   return scopeTrail(root, scope)?.node ?? null;

@@ -2,10 +2,11 @@ import type { IDatabaseService } from "../database/DatabaseService.interface";
 import { NOT_ARCHIVED } from "../database/schemas";
 import type { DeckWithProfile } from "../database/types";
 import type { DecksSettings } from "../settings";
-import { studyDayKey, studyDayStart } from "../utils/date-utils";
-import { findScope, type ScopeKind } from "../utils/stats-scope";
+import { studyDayKey, studyDayStart, studyDayStartAfter } from "../utils/date-utils";
+import { scopeTrail, type ScopeKind } from "../utils/stats-scope";
 import { forecastBounds, loadDeckForecasts, loadDeckLateCounts } from "./DeckNumbers";
 import { dateAfter, daysBetween, goalNeed, goalPace, weekdayOf, type SolvedGoal } from "./goal-planner";
+import type { SessionOptions } from "./Scheduler";
 import { StatisticsService } from "./StatisticsService";
 import { loadStudyGoals, type StudyGoal } from "./study-goal";
 import { isUntagged } from "./untagged-decks";
@@ -40,6 +41,8 @@ export interface GoalCounts {
   seen: number;
   learnedToday: number;
   studiedToday: boolean;
+  /** Different cards answered today that are not due again yet. */
+  done: number;
   /** Cards due now, the late ones apart. */
   due: number;
   late: number;
@@ -62,6 +65,9 @@ export interface GoalProgress {
   due: number;
   late: number;
   studiedToday: boolean;
+  /** Cards done today, out of these and what is left of today's part. */
+  done: number;
+  today: number;
   /** Today's part still open, done, not due today, or the date is over. */
   day: "open" | "done" | "off" | "passed";
   status: "onTrack" | "missed" | "tooLittleTime";
@@ -75,6 +81,8 @@ export interface GoalProgress {
   minutes: number | null;
   /** Share of the cards expected to be remembered on the date; null before the goal was simulated. */
   remembered: number | null;
+  /** The same if nothing more were studied; null until it was worked out. */
+  kept: number | null;
   next: { days: number; newCards: number; due: number } | null;
 }
 
@@ -133,6 +141,8 @@ export function goalProgress(
     due: counts.due,
     late: counts.late,
     studiedToday: counts.studiedToday,
+    done: counts.done,
+    today: counts.done + (studyDay ? newLeft + counts.due + counts.late : 0),
     day,
     status: capped && plan.unseen > 0 ? "tooLittleTime" : missed > 0 ? "missed" : "onTrack",
     missed,
@@ -141,8 +151,24 @@ export function goalProgress(
     minutesForAll: plan?.minutesForAll ?? 0,
     minutes: plan ? ((newLeft + counts.due + counts.late) * plan.secondsPerCard) / 60 : null,
     remembered: plan?.remembered ?? null,
+    kept: null,
     next,
   };
+}
+
+/** What a goal's button starts: today's part, or the next study day's new cards once it is done; null with nothing to start. */
+export function goalSession(entry: GoalProgress): Required<Pick<SessionOptions, "newCards" | "reviews">> | null {
+  if (entry.day === "passed") return null;
+  const newCards = entry.day === "open" ? entry.newLeft : (entry.next?.newCards ?? 0);
+  const reviews = entry.due + entry.late;
+  return newCards + reviews > 0 ? { newCards, reviews } : null;
+}
+
+/** How much of a goal's day is done, from 0 to 1; of all its cards once the date has passed. */
+export function goalShare(entry: GoalProgress): number {
+  if (entry.day === "passed") return entry.cards > 0 ? entry.seen / entry.cards : 0;
+  if (entry.day === "off") return 0;
+  return entry.day === "done" ? 1 : entry.done / entry.today;
 }
 
 /** A set goal with what it covers and where it stands. */
@@ -150,7 +176,46 @@ export interface GoalEntry extends GoalProgress {
   goal: StudyGoal;
   name: string;
   kind: ScopeKind;
+  /** The library course a goal's single deck belongs to. */
+  course: string | null;
   deckIds: string[];
+  /** Today's cards by deck, so goals that share a deck can be added up. */
+  decksToday: readonly { id: string; done: number; due: number }[];
+}
+
+/** Today's part of every goal together. */
+export interface GoalsToday {
+  done: number;
+  today: number;
+  /** Minutes still to go; null while a goal with something left was not simulated. */
+  minutes: number | null;
+}
+
+/** All goals' parts for today added up: a deck that several goals cover counts once. */
+export function goalsToday(entries: readonly GoalEntry[]): GoalsToday {
+  const counted = new Set<string>();
+  const added: { deckIds: readonly string[]; newCards: number }[] = [];
+  const out: GoalsToday = { done: 0, today: 0, minutes: 0 };
+  const open = entries.filter((entry) => entry.day === "open" || entry.day === "done");
+  for (const entry of open.sort((a, b) => a.deckIds.length - b.deckIds.length)) {
+    const own = new Set(entry.deckIds);
+    // New cards learned for a goal on fewer decks are also learned for the goal around it.
+    const inside = added.filter((other) => other.deckIds.every((id) => own.has(id))).reduce((sum, other) => sum + other.newCards, 0);
+    const newCards = Math.max(0, entry.newLeft - inside);
+    added.push({ deckIds: entry.deckIds, newCards });
+    let left = newCards;
+    for (const deck of entry.decksToday) {
+      if (counted.has(deck.id)) continue;
+      counted.add(deck.id);
+      out.done += deck.done;
+      left += deck.due;
+    }
+    out.today += left;
+    const all = entry.newLeft + entry.due + entry.late;
+    if (left > 0) out.minutes = out.minutes === null || entry.minutes === null ? null : out.minutes + (entry.minutes * left) / all;
+  }
+  out.today += out.done;
+  return out;
 }
 
 /** The decks a goal can plan: exam decks are tested, not reviewed, and archived or untagged ones rest. */
@@ -203,7 +268,7 @@ export async function loadGoalEntriesOf(
   if (goals.length === 0) return [];
   const rollover = settings.review.nextDayStartsAt;
   const today = studyDayKey(now, rollover);
-  const [decks, tree, totals, open, late, studied, forecasts] = await Promise.all([
+  const [decks, tree, totals, open, late, studied, finished, forecasts] = await Promise.all([
     db.getAllDecksWithProfiles(),
     new StatisticsService(db, settings).getScopeTree({ counts: false }),
     db.querySql<{ deck_id: string; total: number; seen: number }>(
@@ -215,17 +280,25 @@ export async function loadGoalEntriesOf(
     db.getDeckCardStatsBatch(),
     loadDeckLateCounts(db, now, rollover),
     db.getDailyReviewCountsBatch(rollover),
+    db.querySql<{ deck_id: string; n: number }>(
+      `SELECT f.deck_id AS deck_id, COUNT(DISTINCT f.id) AS n FROM review_logs rl JOIN flashcards f ON f.id = rl.flashcard_id
+       WHERE rl.reviewed_at >= ? AND f.due_date > ? AND f.suspended_at IS NULL GROUP BY f.deck_id`,
+      [studyDayStart(now, rollover).toISOString(), now.toISOString()],
+      { asObject: true }
+    ),
     loadDeckForecasts(db, forecastBounds(now, rollover, NEXT_DAYS)),
   ]);
   const totalOf = new Map(totals.map((row) => [row.deck_id, row]));
   const openOf = new Map(open.map((row) => [row.deckId, row.dueCount]));
   const studiedOf = new Map(studied.map((row) => [row.deckId, row]));
+  const finishedOf = new Map(finished.map((row) => [row.deck_id, row.n]));
 
   const entries: GoalEntry[] = [];
   for (const goal of goals) {
-    const node = findScope(tree, goal.scope);
-    const deckIds = node ? goalDeckIds(node.deckIds, decks) : [];
-    if (!node || deckIds.length === 0) continue;
+    const trail = scopeTrail(tree, goal.scope);
+    const deckIds = trail ? goalDeckIds(trail.node.deckIds, decks) : [];
+    if (!trail || deckIds.length === 0) continue;
+    const { node, above } = trail;
     const sum = (of: (deckId: string) => number) => deckIds.reduce((n, id) => n + of(id), 0);
     const learnedToday = sum((id) => studiedOf.get(id)?.newCount ?? 0);
     const reviewedToday = sum((id) => studiedOf.get(id)?.reviewCount ?? 0);
@@ -237,6 +310,7 @@ export async function loadGoalEntriesOf(
       seen: sum((id) => totalOf.get(id)?.seen ?? 0),
       learnedToday,
       studiedToday: learnedToday + reviewedToday > 0,
+      done: sum((id) => finishedOf.get(id) ?? 0),
       due: sum((id) => openOf.get(id) ?? 0) - lateNow,
       late: lateNow,
       lastStudied: await lastStudyDay(db, deckIds, setOn, studyDayStart(now, rollover), rollover),
@@ -244,7 +318,53 @@ export async function loadGoalEntriesOf(
     };
     if (counts.total === 0) continue;
     const progress = goalProgress(goal, counts, today, studyDayKey(new Date(goal.modified), rollover), plans.get(goal.scope) ?? null);
-    entries.push({ ...progress, goal, name: node.name, kind: node.kind, deckIds });
+    entries.push({
+      ...progress,
+      goal,
+      name: node.name,
+      kind: node.kind,
+      course: node.kind === "deck" ? (above.find((outer) => outer.kind === "package")?.name ?? null) : null,
+      deckIds,
+      decksToday: deckIds.map((id) => ({ id, done: finishedOf.get(id) ?? 0, due: openOf.get(id) ?? 0 })),
+    });
   }
-  return entries;
+  // Goals whose date is over come last; the rest keep the nearest date first.
+  return entries.sort((a, b) => Number(a.day === "passed") - Number(b.day === "passed"));
+}
+
+/** What each goal would keep if nothing more were studied, worked out once for every state of its cards. */
+export class GoalRecall {
+  private readonly shares = new Map<string, { state: string; share: number }>();
+
+  private stateOf(entry: GoalEntry): string {
+    const { goal, daysLeft, total, seen, done, due, late, deckIds } = entry;
+    return JSON.stringify([goal.modified, daysLeft, total, seen, done, due, late, deckIds]);
+  }
+
+  /** The goals with the share last worked out for each, a changed goal's left out. */
+  fill(entries: readonly GoalEntry[]): GoalEntry[] {
+    return entries.map((entry) => ({ ...entry, kept: this.shares.get(entry.goal.scope)?.share ?? null }));
+  }
+
+  /** Works out the shares that are out of date; true when any was, false once `current` says to stop. */
+  async refresh(
+    db: IDatabaseService,
+    settings: DecksSettings,
+    entries: readonly GoalEntry[],
+    options: { now?: Date; current?: () => boolean } = {}
+  ): Promise<boolean> {
+    const { now = new Date(), current = () => true } = options;
+    const stats = new StatisticsService(db, settings);
+    let changed = false;
+    for (const entry of entries) {
+      const state = this.stateOf(entry);
+      if (entry.day === "passed" || this.shares.get(entry.goal.scope)?.state === state) continue;
+      if (!current()) return false;
+      const date = studyDayStartAfter(now, settings.review.nextDayStartsAt, entry.daysLeft);
+      const { expected } = await stats.getRecallToday(entry.deckIds, date);
+      this.shares.set(entry.goal.scope, { state, share: entry.cards > 0 ? Math.min(1, expected / entry.cards) : 0 });
+      changed = true;
+    }
+    return changed && current();
+  }
 }

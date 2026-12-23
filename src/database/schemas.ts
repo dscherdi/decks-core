@@ -1476,6 +1476,16 @@ export const CUSTOM_DECK_SERVES =
   "f.deck_id NOT IN (SELECT d.id FROM decks d JOIN deckprofiles p ON p.id = d.profile_id WHERE p.exam_enabled = 1 AND p.deleted_at IS NULL)" +
   ` AND f.${NOT_ARCHIVED}`;
 
+// Review histories for replaying memories; seed marks a state an import wrote.
+const MEMORY_REVIEWS = `SELECT flashcard_id, rating, reviewed_at, last_reviewed_at, old_state, old_stability, old_difficulty,
+      (id GLOB 'log_migrate_*') AS seed, new_stability, new_difficulty
+    FROM review_logs`;
+
+/** The review history of the cards a subquery names, grouped by card and oldest first. */
+export function memoryReviewsOf(cards: string): string {
+  return `${MEMORY_REVIEWS} WHERE flashcard_id IN (${cards}) ORDER BY flashcard_id, reviewed_at ASC`;
+}
+
 export const SQL_QUERIES = {
   // AI workbench
   INSERT_AI_SESSION: `
@@ -1750,20 +1760,16 @@ export const SQL_QUERIES = {
   // Params: deleted_at, modified, weights_version.
   CLEAR_HIDDEN_WEIGHT_SETS: `UPDATE fsrs_weight_sets SET deleted_at = ?, modified = ? WHERE weights_version = ? AND deleted_at = '${HIDDEN_LIVE_SET}'`,
 
-  // A card's review history for replaying its memory, oldest first; seed marks a state an import wrote. Param: flashcard_id.
+  // A card's review history for replaying its memory, oldest first. Param: flashcard_id.
   GET_CARD_MEMORY_REVIEWS: `
-    SELECT flashcard_id, rating, reviewed_at, last_reviewed_at, old_state, old_stability, old_difficulty,
-      (id GLOB 'log_migrate_*') AS seed, new_stability, new_difficulty
-    FROM review_logs
+    ${MEMORY_REVIEWS}
     WHERE flashcard_id = ?
     ORDER BY reviewed_at ASC
   `,
 
   // Every card's review history, grouped by card and oldest first.
   GET_ALL_MEMORY_REVIEWS: `
-    SELECT flashcard_id, rating, reviewed_at, last_reviewed_at, old_state, old_stability, old_difficulty,
-      (id GLOB 'log_migrate_*') AS seed, new_stability, new_difficulty
-    FROM review_logs
+    ${MEMORY_REVIEWS}
     ORDER BY flashcard_id, reviewed_at ASC
   `,
 
