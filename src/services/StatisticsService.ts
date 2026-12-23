@@ -113,6 +113,9 @@ interface SimulationInputs {
 
 /** How far back a learner's usual study days are read from. */
 const STUDY_HABIT_DAYS = 28;
+/** Days the seconds a review takes are read from, and the timed answers they have to hold. */
+const PACE_DAYS = 30;
+const MIN_PACED = 50;
 
 interface SimulationCardRow {
   id: string;
@@ -130,6 +133,8 @@ interface GradeSplitRow {
   later: number;
   ms: number;
   timed: number;
+  recent_ms: number;
+  recent: number;
 }
 
 // The day `ms` falls in, for `bounds[0] <= ms < bounds[bounds.length - 1]`.
@@ -2293,24 +2298,55 @@ export class StatisticsService {
     const inputs = await this.simulationInputs(await this.scopeOf(deckIds), MAX_GOAL_DAYS + 1, now);
     if (!inputs) return null;
     const wanted = new Set(deckIds);
-    const today = { fresh: 0, reviews: 0 };
-    for (const row of await this.db.getDailyReviewCountsBatch(this.settings.review.nextDayStartsAt)) {
-      if (!wanted.has(row.deckId)) continue;
-      today.fresh += row.newCount;
-      today.reviews += row.reviewCount;
-    }
+    const rollover = this.settings.review.nextDayStartsAt;
+    const start = studyDayStart(now, rollover);
+    const [counts, reviewed, times] = await Promise.all([
+      this.db.getDailyReviewCountsBatch(rollover),
+      this.db.querySql<{ due: string }>(
+        `SELECT MIN(rl.old_due_at) AS due FROM review_logs rl JOIN flashcards f ON f.id = rl.flashcard_id
+         WHERE rl.reviewed_at >= ? AND rl.old_state = 'review' AND f.deck_id IN (${deckIds.map(() => "?").join(", ")})
+         GROUP BY rl.flashcard_id`,
+        [start.toISOString(), ...deckIds],
+        { asObject: true }
+      ),
+      this.getStudyMinutes(now),
+    ]);
+    const dueDay = ({ due }: { due: string }): number => {
+      const days = Math.floor((new Date(due).getTime() - start.getTime()) / 86400000);
+      return Number.isFinite(days) ? Math.min(0, days) : 0;
+    };
     const unseen = inputs.decks.reduce((sum, deck) => sum + deck.newCards, 0);
     return {
       today: inputs.dates[0],
+      setOn: inputs.dates[0],
       now: inputs.now,
       decks: inputs.decks.map(({ deck, newCards }) => ({ deck, unseen: newCards })),
       grades: inputs.grades,
       secondsPerReview: inputs.secondsPerReview,
       total: inputs.totalCards,
       seen: inputs.totalCards - unseen,
-      learnedToday: today.fresh,
-      studiedToday: today.fresh + today.reviews > 0,
+      learnedToday: counts.reduce((sum, row) => sum + (wanted.has(row.deckId) ? row.newCount : 0), 0),
+      reviewedToday: reviewed.map(dueDay),
+      ...times,
+      newOrder: inputs.decks[0]?.profile.newCardOrder ?? "created",
     };
+  }
+
+  /** Minutes of a usual study day in the last four weeks, and of the longest, over all decks; today is left out. */
+  private async getStudyMinutes(now: Date): Promise<{ usualMinutes: number | null; longestMinutes: number | null }> {
+    const hours = dayStartHours(this.settings.review.nextDayStartsAt);
+    const start = studyDayStart(now, this.settings.review.nextDayStartsAt);
+    const from = studyDayStartAfter(now, this.settings.review.nextDayStartsAt, -STUDY_HABIT_DAYS);
+    const day = reviewDayKey(studyShiftedSQL("rl.reviewed_at", hours), new Date(from.getTime() - hours * HOUR_MS), now);
+    const rows = await this.db.querySql<{ ms: number | null }>(
+      `SELECT SUM(CASE WHEN rl.time_elapsed_ms BETWEEN 1 AND 600000 THEN rl.time_elapsed_ms END) AS ms
+       FROM review_logs rl WHERE rl.reviewed_at >= ? AND rl.reviewed_at < ? GROUP BY ${day}`,
+      [from.toISOString(), start.toISOString()],
+      { asObject: true }
+    );
+    const minutes = rows.flatMap(({ ms }) => (ms ? [ms / 60000] : [])).sort((a, b) => a - b);
+    if (minutes.length === 0) return { usualMinutes: null, longestMinutes: null };
+    return { usualMinutes: minutes[Math.floor(minutes.length / 2)], longestMinutes: minutes[minutes.length - 1] };
   }
 
   /** Weekdays (`Date.getDay()`) studied on in at least two of the last four weeks; none without enough history. */
@@ -2366,7 +2402,7 @@ export class StatisticsService {
       return cards;
     };
 
-    const split = await this.gradeSplit(scoped);
+    const split = await this.gradeSplit(scoped, now);
     const open = { newPerDay: [], reviewLimit: Infinity, firstDayReviewLimit: Infinity };
     const decks: SimulationInputs["decks"] = [];
     for (const [deckId, { rows: deckRows, newCards }] of byDeck) {
@@ -2404,26 +2440,32 @@ export class StatisticsService {
   }
 
   /** How the decks' logs grade first reviews and remembered ones, and how long a timed review takes. */
-  private async gradeSplit(scope: StatisticsScope): Promise<{ grades: GradeSplit; secondsPerReview: number | null }> {
+  private async gradeSplit(scope: StatisticsScope, now: Date = new Date()): Promise<{ grades: GradeSplit; secondsPerReview: number | null }> {
     const scoped = await this.scopeOf(scope);
     const logs = await this.logsOf(scoped);
+    const since = daysBefore(now, PACE_DAYS).toISOString();
     // Returns within a day are left out of the remembered split: the answer was seen minutes before.
     const rows = await this.db.querySql<GradeSplitRow>(
       `SELECT rl.rating AS rating,
         SUM(CASE WHEN rl.old_state = 'new' THEN 1 ELSE 0 END) AS first,
         SUM(CASE WHEN rl.old_state = 'review' AND rl.elapsed_days >= 1 THEN 1 ELSE 0 END) AS later,
         SUM(CASE WHEN rl.time_elapsed_ms BETWEEN 1 AND 600000 THEN rl.time_elapsed_ms ELSE 0 END) AS ms,
-        SUM(CASE WHEN rl.time_elapsed_ms BETWEEN 1 AND 600000 THEN 1 ELSE 0 END) AS timed
+        SUM(CASE WHEN rl.time_elapsed_ms BETWEEN 1 AND 600000 THEN 1 ELSE 0 END) AS timed,
+        SUM(CASE WHEN rl.reviewed_at >= ? AND rl.time_elapsed_ms BETWEEN 1 AND 600000 THEN rl.time_elapsed_ms ELSE 0 END) AS recent_ms,
+        SUM(CASE WHEN rl.reviewed_at >= ? AND rl.time_elapsed_ms BETWEEN 1 AND 600000 THEN 1 ELSE 0 END) AS recent
       FROM ${logs.from} WHERE ${logs.inDecks}
       GROUP BY rl.rating`,
-      scoped.params,
+      [since, since, ...scoped.params],
       { asObject: true }
     );
     const of = (rating: number) => rows.find((row) => row.rating === rating);
     const first = [1, 2, 3, 4].map((rating) => of(rating)?.first ?? 0);
     const recalled = [2, 3, 4].map((rating) => of(rating)?.later ?? 0);
-    const timed = rows.reduce((sum, row) => sum + (row.timed ?? 0), 0);
-    const ms = rows.reduce((sum, row) => sum + (row.ms ?? 0), 0);
+    const total = (key: "timed" | "ms" | "recent" | "recent_ms") => rows.reduce((sum, row) => sum + (row[key] ?? 0), 0);
+    // The last weeks show the pace of today, once they hold enough answers to go by.
+    const lately = total("recent") >= MIN_PACED;
+    const timed = total(lately ? "recent" : "timed");
+    const ms = total(lately ? "recent_ms" : "ms");
     return { grades: blendGradeSplit(first, recalled), secondsPerReview: timed > 0 ? ms / timed / 1000 : null };
   }
 

@@ -1,7 +1,7 @@
 import { loadReminderParts, loadReminderScopes, type ReminderScope } from "../../services/deck-reminders";
 import { dateAfter } from "../../services/goal-planner";
 import { Scheduler } from "../../services/Scheduler";
-import { EVERY_WEEKDAY, writeStudyGoal, type GoalTerms } from "../../services/study-goal";
+import { DEFAULT_GOAL_FILL, EVERY_WEEKDAY, writeStudyGoal, type GoalTerms } from "../../services/study-goal";
 import { DEFAULT_SETTINGS } from "../../settings";
 import type { DecksSettings, IDatabaseService } from "../../index";
 import { studyDayKey, studyDayStartAfter } from "../../utils/date-utils";
@@ -20,6 +20,8 @@ const goal = (days: number): GoalTerms => ({
   studyDays: EVERY_WEEKDAY,
   minutes: null,
   cards: null,
+  level: null,
+  fill: DEFAULT_GOAL_FILL,
 });
 
 /** Reminders ask for what a goal or the recent pace leaves for a day, never more than the deck offers. */
@@ -77,6 +79,17 @@ export function describeDeckReminders(host: ConformanceHost): void {
       const [[later, now]] = await loadReminderParts(db, DEFAULT_SETTINGS, [found], at, NOW);
       expect(later.reviews).toBe(6);
       expect(now.reviews).toBe(0);
+    });
+
+    it("spreads late cards over the goal's days, as the goal itself does", async () => {
+      await learn(28, 9, -4);
+      await writeStudyGoal(db, scope, goal(30), NOW.toISOString());
+      const found = await load();
+      const [[today, tomorrow]] = await loadReminderParts(db, DEFAULT_SETTINGS, [found], [NOW, onDay(1)], NOW);
+      expect(found.goal).toMatchObject({ late: 2, due: 0, open: { late: 28 } });
+      expect(today.reviews).toBe(2);
+      // Nothing reviewed today leaves all of them for one day less.
+      expect(tomorrow.reviews).toBe(3);
     });
 
     it("goes by a goal being set in place of the stored one", async () => {

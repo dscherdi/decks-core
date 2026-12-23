@@ -10,6 +10,7 @@ import type {
   DeckOrGroup,
   CramRating,
   CramCard,
+  NewCardOrder,
   ReviewOrder,
 } from "../database/types";
 import { isDeckGroup, isCustomDeck, parseNewCardOrder } from "../database/types";
@@ -30,7 +31,9 @@ import {
 } from "../algorithm/fsrs-weights";
 import { activeModelSets, deckModel } from "../algorithm/deck-model";
 import { fsrs7FromS90, fsrs7MemoryFromHistory, fsrs7Review, type Fsrs7Memory } from "../algorithm/fsrs7-memory";
+import { nextDeck } from "./goal-days";
 import { cardMemoryReviews } from "./memory-history";
+import type { DayKind } from "./study-goal";
 import { parseSteps } from "../utils/step-parser";
 import { addCalendarDays, studyDayStart } from "../utils/date-utils";
 import { yieldToUI } from "../utils/ui";
@@ -80,10 +83,28 @@ export interface SessionOptions {
   newCards?: number;
   /** Reviews this session may take, in place of the daily limit and the global cap. */
   reviews?: number;
+  /** The same with a number each for today's due cards and for late ones; one left out has no limit. */
+  dueCards?: number;
+  lateCards?: number;
   reviewOrder?: ReviewOrder;
   /** The session's length in minutes, in place of the setting. */
   minutes?: number;
+  /** Cards due before this instant are the late ones, in place of the start of today's study day. */
+  lateBefore?: string;
+  /** What comes first; today's due, then late, then new cards otherwise. */
+  order?: readonly DayKind[];
+  /** New cards from every deck in step, or one deck after another. */
+  decks?: "together" | "apart";
+  /** Decks taken in step are compared by the new cards they gave since this instant. */
+  since?: string;
+  /** The order of new cards, in place of the profile's. */
+  newOrder?: NewCardOrder;
 }
+
+type ReviewKind = Exclude<DayKind, "new">;
+const REVIEW_KINDS: readonly ReviewKind[] = ["due", "late"];
+/** A kind of cards with a number of its own in a session; "review" is due and late cards together. */
+type CappedKind = DayKind | "review";
 
 /** A group's deck and the profile whose daily limits it follows there. */
 interface GroupMember {
@@ -159,6 +180,8 @@ export class Scheduler {
   private deckCache = new Map<string, DeckWithProfile>();
   /** The current review session's own options, if it was started with any. */
   private sessionOptions: SessionOptions | null = null;
+  /** New cards each deck gave from the options' `since` until the session began. */
+  private givenBefore = new Map<string, number>();
   /** The group or custom deck the current review session studies; null for one deck. */
   private sessionScope: { group: DeckGroup } | { custom: CustomDeckGroup } | null = null;
 
@@ -220,14 +243,14 @@ export class Scheduler {
     // Exam decks are tested, not reviewed.
     const exam = deck.profile.examEnabled === true;
     const dueCardCount =
-      exam || !this.wantsDue() ? 0 : await this.getDueCardCount(now, deckId, sessionDurationMinutes);
+      exam || !this.wantsDue() ? 0 : await this.countDueForSession(now, [deckId], sessionDurationMinutes);
     const newCardCount = exam || !this.wantsNew() ? 0 : await this.getNewCardCount(deckId);
     const globalDailyRemaining = this.sessionCaps() ? Infinity : await this.globalDailyRemaining();
 
     // Due review cards (applying the per-deck limit if configured).
     const reviewGoal =
-      options?.reviews !== undefined
-        ? Math.min(dueCardCount, options.reviews)
+      this.reviewCaps()
+        ? Math.min(dueCardCount, options?.reviews ?? Infinity)
         : deck.profile.hasReviewCardsLimitEnabled
           ? Math.min(dueCardCount, Math.max(0, deck.profile.reviewCardsPerDay - dailyCounts.reviewCount))
           : dueCardCount;
@@ -372,9 +395,8 @@ export class Scheduler {
       await change();
       return 0;
     }
-    const plans: { kind: "new" | "review"; allowance: Allowance; before: number }[] = [];
-    for (const kind of ["new", "review"] as const) {
-      if (kind === "new" ? !this.wantsNew() : !this.wantsDue()) continue;
+    const plans: { kind: CappedKind; allowance: Allowance; before: number }[] = [];
+    for (const kind of this.cappedKinds()) {
       for (const allowance of await this.allowancesFor(kind, deckIds)) {
         plans.push({ kind, allowance, before: await this.countServable(kind, allowance, now) });
       }
@@ -390,14 +412,12 @@ export class Scheduler {
   }
 
   /** The allowances the session counts these decks' cards of one kind in: its own number, its group's pools, or each deck's limit. */
-  private async allowancesFor(kind: "new" | "review", deckIds: readonly string[]): Promise<Allowance[]> {
+  private async allowancesFor(kind: CappedKind, deckIds: readonly string[]): Promise<Allowance[]> {
     const scope = this.sessionScope;
     if (scope && "custom" in scope) return [{ customId: scope.custom.id, deckIds: [], left: Infinity }];
-    const cap = kind === "new" ? this.sessionOptions?.newCards : this.sessionOptions?.reviews;
-    if (cap !== undefined) {
+    if (kind === "due" || kind === "late" || this.capOf(kind) !== undefined) {
       const all = scope ? (await this.groupMembers(scope.group)).map((member) => member.deckId) : [...deckIds];
-      const left = kind === "new" ? await this.sessionNewLeft() : await this.sessionReviewLeft();
-      return [{ customId: null, deckIds: all, left: Math.max(0, left) }];
+      return [{ customId: null, deckIds: all, left: Math.max(0, await this.sessionLeft(kind)) }];
     }
     if (scope) {
       const limits = await this.groupLimits(await this.groupMembers(scope.group));
@@ -427,7 +447,7 @@ export class Scheduler {
   }
 
   /** New or due cards an allowance's decks could still serve the session now. */
-  private async countServable(kind: "new" | "review", allowance: Allowance, now: Date): Promise<number> {
+  private async countServable(kind: CappedKind, allowance: Allowance, now: Date): Promise<number> {
     if (allowance.customId !== null) {
       return kind === "new"
         ? await this.db.countNewCardsCustomDeck(allowance.customId)
@@ -444,14 +464,7 @@ export class Scheduler {
       );
       return rows[0]?.count ?? 0;
     }
-    const filter = this.dueFilter(now);
-    const rows = await this.db.querySql<{ count: number }>(
-      `SELECT COUNT(*) AS count FROM flashcards
-       WHERE deck_id IN (${placeholders}) AND state = 'review' AND due_date <= ? AND ${visible}${filter.sql}`,
-      [...allowance.deckIds, new Date(now.getTime() + 25 * 60 * 1000).toISOString(), now.toISOString(), ...filter.params],
-      { asObject: true }
-    );
-    return rows[0]?.count ?? 0;
+    return await this.countDue(now, allowance.deckIds, kind === "review" ? undefined : [kind]);
   }
 
   /**
@@ -514,18 +527,19 @@ export class Scheduler {
     // Global daily cap (new + review combined) — computed once, gates both.
     const globalRemaining = this.sessionCaps() ? Infinity : await this.globalDailyRemaining();
     const reviewQuota =
-      this.sessionOptions?.reviews !== undefined
-        ? (await this.sessionReviewLeft()) > 0
+      this.reviewCaps()
+        ? (await this.sessionLeft("review")) > 0
         : this.hasReviewCardQuota(deck, dailyCounts);
     const newQuota =
       this.sessionOptions?.newCards !== undefined
-        ? (await this.sessionNewLeft()) > 0
+        ? (await this.sessionLeft("new")) > 0
         : this.hasNewCardQuota(deck, dailyCounts);
+    const newFirst = this.newBefore("late");
 
     // First check for due cards with quota (per-deck AND the global daily cap)
     if (this.wantsDue() && reviewQuota && globalRemaining > 0) {
       this.debugLog(`Checking for due cards for deck: ${deckId}`);
-      const dueCard = await this.getNextDueCard(now, deckId, deck);
+      const dueCard = await this.getNextDueCard(now, [deckId], deck.profile.reviewOrder, newFirst ? ["due"] : undefined);
       if (dueCard) {
         this.debugLog(`Found due card: ${dueCard.id}`);
         this.perfLog("Scheduler.getNext", getNextPerfStart);
@@ -550,6 +564,11 @@ export class Scheduler {
       this.debugLog(`New cards not allowed for this request`);
     } else {
       this.debugLog(`New card quota exhausted for deck: ${deckId}`);
+    }
+
+    if (newFirst && this.wantsDue() && reviewQuota && globalRemaining > 0) {
+      const lateCard = await this.getNextDueCard(now, [deckId], deck.profile.reviewOrder, ["late"]);
+      if (lateCard) return lateCard;
     }
 
     const again = await this.getAgainCardInSession(now);
@@ -1016,31 +1035,31 @@ export class Scheduler {
 
   private async getNextDueCard(
     now: Date,
-    deckId: string,
-    preloadedDeck?: DeckWithProfile
+    deckIds: readonly string[],
+    reviewOrder: ReviewOrder,
+    only?: readonly ReviewKind[]
   ): Promise<Flashcard | null> {
-    const deck = preloadedDeck ?? (await this.getCachedDeck(deckId));
-    if (!deck) return null;
-
-    const filter = this.dueFilter(now);
-    const order = this.dueOrder(now, deck.profile.reviewOrder);
+    const kinds: ReviewKind[] = [];
+    for (const kind of only ?? REVIEW_KINDS) if ((await this.sessionLeft(kind)) > 0) kinds.push(kind);
+    if (deckIds.length === 0 || kinds.length === 0) return null;
+    const filter = this.dueFilter(now, kinds);
+    const order = this.dueOrder(now, reviewOrder, deckIds);
     const query = `
       SELECT * FROM flashcards
-      WHERE deck_id = ? AND due_date <= ? AND state = 'review'
+      WHERE deck_id IN (${deckIds.map(() => "?").join(",")}) AND due_date <= ? AND state = 'review'
         AND suspended_at IS NULL
         AND ${NOT_ARCHIVED}
         AND (buried_until IS NULL OR buried_until <= ?)${filter.sql}${order.sql}
     `;
-    const params = [deckId, now.toISOString(), now.toISOString(), ...filter.params, ...order.params];
+    const params = [...deckIds, now.toISOString(), now.toISOString(), ...filter.params, ...order.params];
 
     const results = await this.db.querySql(query, params);
-    const flashcards = results.map((row) => this.rowToFlashcard(row));
-    return flashcards.length > 0 ? flashcards[0] : null;
+    return results.length > 0 ? this.rowToFlashcard(results[0]) : null;
   }
 
   private async getNextNewCard(deck: DeckWithProfile): Promise<Flashcard | null> {
     const now = new Date().toISOString();
-    const order = newCardOrderBy(parseNewCardOrder(deck.profile.newCardOrder));
+    const order = newCardOrderBy(this.sessionOptions?.newOrder ?? parseNewCardOrder(deck.profile.newCardOrder));
     const query = `
       SELECT * FROM flashcards
       WHERE deck_id = ? AND state = 'new'
@@ -1067,7 +1086,29 @@ export class Scheduler {
 
   /** A session's own numbers stand in for the daily limits and the global cap. */
   private sessionCaps(): boolean {
-    return this.sessionOptions?.newCards !== undefined || this.sessionOptions?.reviews !== undefined;
+    return this.sessionOptions?.newCards !== undefined || this.reviewCaps();
+  }
+
+  /** Whether the session has numbers of its own for reviews, together or by kind. */
+  private reviewCaps(): boolean {
+    return this.sessionOptions?.reviews !== undefined || this.splitCaps();
+  }
+
+  private splitCaps(): boolean {
+    return this.sessionOptions?.dueCards !== undefined || this.sessionOptions?.lateCards !== undefined;
+  }
+
+  private capOf(kind: CappedKind): number | undefined {
+    const options = this.sessionOptions;
+    if (kind === "new") return options?.newCards;
+    if (kind === "review") return options?.reviews;
+    return kind === "due" ? options?.dueCards : options?.lateCards;
+  }
+
+  /** The kinds the session's goal is counted in. */
+  private cappedKinds(): CappedKind[] {
+    const reviews: CappedKind[] = this.splitCaps() ? REVIEW_KINDS.filter((kind) => this.wantsKind(kind)) : ["review"];
+    return [...(this.wantsNew() ? (["new"] as const) : []), ...(this.wantsDue() ? reviews : [])];
   }
 
   private wantsDue(): boolean {
@@ -1079,44 +1120,66 @@ export class Scheduler {
     return cards === undefined || cards === "all" || cards === "new";
   }
 
-  /** The session's due-date filter: late cards fell due before today's study day began. */
-  private dueFilter(now: Date): { sql: string; params: string[] } {
-    const start = this.getStudyDayStart(now, this.settings.review.nextDayStartsAt);
-    if (this.sessionOptions?.cards === "late") return { sql: " AND due_date < ?", params: [start] };
-    if (this.sessionOptions?.cards === "today") return { sql: " AND due_date >= ?", params: [start] };
-    return { sql: "", params: [] };
+  private wantsKind(kind: ReviewKind): boolean {
+    const cards = this.sessionOptions?.cards ?? "all";
+    return cards === "all" || cards === (kind === "due" ? "today" : "late");
   }
 
-  /** Today's due cards first, so they don't fall behind too, then late ones, oldest first. */
-  private dueOrder(now: Date, reviewOrder: ReviewOrder): { sql: string; params: string[] } {
-    if ((this.sessionOptions?.reviewOrder ?? reviewOrder) === "random") return { sql: " ORDER BY RANDOM() LIMIT 1", params: [] };
+  /** Whether new cards come before this kind of reviews. */
+  private newBefore(kind: ReviewKind): boolean {
+    const order = this.sessionOptions?.order;
+    return order !== undefined && order.indexOf("new") < order.indexOf(kind);
+  }
+
+  /** Cards due before this instant are the session's late ones. */
+  private lateCutoff(now: Date): string {
+    return this.sessionOptions?.lateBefore ?? this.getStudyDayStart(now, this.settings.review.nextDayStartsAt);
+  }
+
+  /** The due-date filter for these kinds of reviews, within the cards the session was started for. */
+  private dueFilter(now: Date, kinds: readonly ReviewKind[] = REVIEW_KINDS): { sql: string; params: string[] } {
+    const wanted = kinds.filter((kind) => this.wantsKind(kind));
+    if (wanted.length === REVIEW_KINDS.length) return { sql: "", params: [] };
+    if (wanted.length === 0) return { sql: " AND 0", params: [] };
+    return { sql: ` AND due_date ${wanted[0] === "late" ? "<" : ">="} ?`, params: [this.lateCutoff(now)] };
+  }
+
+  /** Today's due cards first, so they don't fall behind too, then late ones, oldest first; a goal may turn that round. */
+  private dueOrder(now: Date, reviewOrder: ReviewOrder, deckIds: readonly string[] = []): { sql: string; params: string[] } {
+    const options = this.sessionOptions;
+    const random = (options?.reviewOrder ?? reviewOrder) === "random";
+    if (random && !options?.order) return { sql: " ORDER BY RANDOM() LIMIT 1", params: [] };
+    const lateFirst = options?.order !== undefined && options.order.indexOf("late") < options.order.indexOf("due");
+    const apart = options?.decks === "apart" && deckIds.length > 1;
+    const rank = apart ? ` CASE deck_id ${deckIds.map((_, index) => `WHEN ? THEN ${index}`).join(" ")} END,` : "";
     return {
-      sql: " ORDER BY CASE WHEN due_date < ? THEN 1 ELSE 0 END, due_date ASC, last_reviewed ASC LIMIT 1",
-      params: [this.getStudyDayStart(now, this.settings.review.nextDayStartsAt)],
+      sql: ` ORDER BY CASE WHEN due_date < ? THEN ${lateFirst ? 0 : 1} ELSE ${lateFirst ? 1 : 0} END,${rank} ${
+        random ? "RANDOM()" : "due_date ASC, last_reviewed ASC"
+      } LIMIT 1`,
+      params: [this.lateCutoff(now), ...(apart ? deckIds : [])],
     };
   }
 
-  /** New and review cards rated so far in the current session. */
-  private async sessionStudied(): Promise<StudiedToday> {
-    if (!this.currentSessionId) return { newCount: 0, reviewCount: 0 };
-    const rows = await this.db.querySql<{ fresh: number; reviewed: number }>(
+  /** Cards rated so far in the current session, by the kind they had when they first came up. */
+  private async sessionStudied(): Promise<Record<CappedKind, number>> {
+    if (!this.currentSessionId) return { new: 0, review: 0, due: 0, late: 0 };
+    const rows = await this.db.querySql<{ fresh: number; cards: number; late: number }>(
       `SELECT COUNT(DISTINCT CASE WHEN old_state = 'new' THEN flashcard_id END) AS fresh,
-         COUNT(DISTINCT CASE WHEN old_state = 'review' THEN flashcard_id END) AS reviewed
+         COUNT(DISTINCT flashcard_id) AS cards,
+         COUNT(DISTINCT CASE WHEN old_state = 'review' AND old_due_at < ? THEN flashcard_id END) AS late
        FROM review_logs WHERE session_id = ?`,
-      [this.currentSessionId],
+      [this.lateCutoff(new Date()), this.currentSessionId],
       { asObject: true }
     );
-    return { newCount: rows[0]?.fresh ?? 0, reviewCount: rows[0]?.reviewed ?? 0 };
+    const { fresh = 0, cards = 0, late = 0 } = rows[0] ?? {};
+    const review = cards - fresh;
+    return { new: fresh, review, due: review - late, late };
   }
 
-  private async sessionNewLeft(): Promise<number> {
-    const cap = this.sessionOptions?.newCards;
-    return cap === undefined ? Infinity : cap - (await this.sessionStudied()).newCount;
-  }
-
-  private async sessionReviewLeft(): Promise<number> {
-    const cap = this.sessionOptions?.reviews;
-    return cap === undefined ? Infinity : cap - (await this.sessionStudied()).reviewCount;
+  /** Cards of a kind the session's own number still allows; reviews by kind count in both. */
+  private async sessionLeft(kind: CappedKind): Promise<number> {
+    const cap = this.capOf(kind);
+    return cap === undefined ? Infinity : cap - (await this.sessionStudied())[kind];
   }
 
   // Pure given the deck + day's counts; dailyCounts is null when no limit is set.
@@ -1287,30 +1350,37 @@ export class Scheduler {
     return `${profile}-${fsrs7 ? "v7" : "v6"}`;
   }
 
-  private async getDueCardCount(
+  /** Due cards of these kinds the decks can serve until the session's window closes. */
+  private async countDue(
     now: Date,
-    deckId: string,
+    deckIds: readonly string[],
+    kinds?: readonly ReviewKind[],
     sessionDurationMinutes = 25
   ): Promise<number> {
-    // Include cards due within the session duration for session goal calculation
-    const sessionEndTime = new Date(
-      now.getTime() + sessionDurationMinutes * 60 * 1000
-    );
-    const filter = this.dueFilter(now);
-    const query = `
-    SELECT COUNT(*) as count
-    FROM flashcards
-    WHERE deck_id = ? AND due_date <= ? AND state = 'review'
-      AND suspended_at IS NULL
-      AND ${NOT_ARCHIVED}
-      AND (buried_until IS NULL OR buried_until <= ?)${filter.sql}
-  `;
+    const windowEnd = new Date(now.getTime() + sessionDurationMinutes * 60 * 1000);
+    const filter = this.dueFilter(now, kinds);
     const results = await this.db.querySql<{ count: number }>(
-      query,
-      [deckId, sessionEndTime.toISOString(), now.toISOString(), ...filter.params],
+      `SELECT COUNT(*) as count
+       FROM flashcards
+       WHERE deck_id IN (${deckIds.map(() => "?").join(",")}) AND due_date <= ? AND state = 'review'
+         AND suspended_at IS NULL
+         AND ${NOT_ARCHIVED}
+         AND (buried_until IS NULL OR buried_until <= ?)${filter.sql}`,
+      [...deckIds, windowEnd.toISOString(), now.toISOString(), ...filter.params],
       { asObject: true }
     );
     return results[0]?.count || 0;
+  }
+
+  /** Reviews a session starts with: all due cards, or as many of each kind as its own numbers allow. */
+  private async countDueForSession(now: Date, deckIds: readonly string[], sessionDurationMinutes?: number): Promise<number> {
+    if (deckIds.length === 0) return 0;
+    if (!this.splitCaps()) return await this.countDue(now, deckIds, undefined, sessionDurationMinutes);
+    let count = 0;
+    for (const kind of REVIEW_KINDS) {
+      count += Math.min(this.capOf(kind) ?? Infinity, await this.countDue(now, deckIds, [kind], sessionDurationMinutes));
+    }
+    return count;
   }
 
   private async getNewCardCount(deckId: string): Promise<number> {
@@ -1604,7 +1674,7 @@ export class Scheduler {
     for (const { deckId } of members) {
       rows.push({
         deckId,
-        dueCount: this.wantsDue() ? await this.getDueCardCount(now, deckId, sessionDurationMinutes) : 0,
+        dueCount: this.wantsDue() && !this.splitCaps() ? await this.countDue(now, [deckId], undefined, sessionDurationMinutes) : 0,
         newCount: this.wantsNew() ? await this.getNewCardCount(deckId) : 0,
       });
     }
@@ -1620,10 +1690,14 @@ export class Scheduler {
     }
     for (const [key, sum] of byPool) {
       const pool = limits.pools.get(key);
-      reviewGoal += options?.reviews !== undefined ? sum.due : Math.min(sum.due, pool?.reviewLeft ?? Infinity);
+      reviewGoal += this.reviewCaps() ? sum.due : Math.min(sum.due, pool?.reviewLeft ?? Infinity);
       newGoal += options?.newCards !== undefined ? sum.fresh : Math.min(sum.fresh, pool?.newLeft ?? Infinity);
     }
+    if (this.splitCaps() && this.wantsDue()) {
+      reviewGoal = await this.countDueForSession(now, members.map((member) => member.deckId), sessionDurationMinutes);
+    }
     if (options?.reviews !== undefined) reviewGoal = Math.min(reviewGoal, options.reviews);
+    this.givenBefore = options?.decks === "together" ? await this.newCardsSince(members.map((member) => member.deckId), options.since) : new Map();
     if (options?.newCards !== undefined) newGoal = Math.min(newGoal, options.newCards);
 
     // Clamp the combined total (new + review) by the global daily cap.
@@ -1658,15 +1732,14 @@ export class Scheduler {
 
     // Global daily cap (new + review combined) — gates both branches.
     const globalRemaining = this.sessionCaps() ? Infinity : await this.globalDailyRemaining();
+    const nextReview = async (only?: readonly ReviewKind[]): Promise<Flashcard | null> => {
+      if (!this.wantsDue() || !(globalRemaining > 0)) return null;
+      return await this.getNextDueCard(now, await this.getDeckIdsWithReviewQuota(deckGroup), deckGroup.profile.reviewOrder, only);
+    };
+    const newFirst = this.newBefore("late");
 
-    if (
-      this.wantsDue() &&
-      (await this.hasReviewCardQuotaForDeckGroup(deckGroup)) &&
-      globalRemaining > 0
-    ) {
-      const dueCard = await this.getNextDueCardForDeckGroup(now, deckGroup);
-      if (dueCard) return dueCard;
-    }
+    const dueCard = await nextReview(newFirst ? ["due"] : undefined);
+    if (dueCard) return dueCard;
 
     if (
       allowNew &&
@@ -1678,7 +1751,8 @@ export class Scheduler {
       if (newCard) return newCard;
     }
 
-    return await this.getAgainCardInSession(now);
+    const lateCard = newFirst ? await nextReview(["late"]) : null;
+    return lateCard ?? (await this.getAgainCardInSession(now));
   }
 
   /**
@@ -1714,7 +1788,7 @@ export class Scheduler {
   private async getDeckIdsWithNewQuota(deckGroup: DeckGroup): Promise<string[]> {
     const members = await this.groupMembers(deckGroup);
     if (this.sessionOptions?.newCards !== undefined) {
-      return (await this.sessionNewLeft()) > 0 ? members.map((member) => member.deckId) : [];
+      return (await this.sessionLeft("new")) > 0 ? members.map((member) => member.deckId) : [];
     }
     const limits = await this.groupLimits(members);
     return members
@@ -1724,8 +1798,8 @@ export class Scheduler {
 
   private async getDeckIdsWithReviewQuota(deckGroup: DeckGroup): Promise<string[]> {
     const members = await this.groupMembers(deckGroup);
-    if (this.sessionOptions?.reviews !== undefined) {
-      return (await this.sessionReviewLeft()) > 0 ? members.map((member) => member.deckId) : [];
+    if (this.reviewCaps()) {
+      return (await this.sessionLeft("review")) > 0 ? members.map((member) => member.deckId) : [];
     }
     const limits = await this.groupLimits(members);
     return members
@@ -1777,40 +1851,20 @@ export class Scheduler {
     return results[0]?.count || 0;
   }
 
-  private async getNextDueCardForDeckGroup(
-    now: Date,
-    deckGroup: DeckGroup
-  ): Promise<Flashcard | null> {
-    const eligibleDeckIds = await this.getDeckIdsWithReviewQuota(deckGroup);
-    if (eligibleDeckIds.length === 0) return null;
-
-    const placeholders = eligibleDeckIds.map(() => '?').join(',');
-    const filter = this.dueFilter(now);
-    const order = this.dueOrder(now, deckGroup.profile.reviewOrder);
-    const query = `
-      SELECT * FROM flashcards
-      WHERE deck_id IN (${placeholders})
-        AND due_date <= ?
-        AND state = 'review'
-        AND suspended_at IS NULL
-        AND ${NOT_ARCHIVED}
-        AND (buried_until IS NULL OR buried_until <= ?)${filter.sql}${order.sql}
-    `;
-    const params = [...eligibleDeckIds, now.toISOString(), now.toISOString(), ...filter.params, ...order.params];
-
-    const results = await this.db.querySql(query, params);
-    return results.length > 0 ? this.rowToFlashcard(results[0]) : null;
-  }
-
   private async getNextNewCardForDeckGroup(
     deckGroup: DeckGroup
   ): Promise<Flashcard | null> {
     const eligibleDeckIds = await this.getDeckIdsWithNewQuota(deckGroup);
     if (eligibleDeckIds.length === 0) return null;
+    const { decks, newOrder } = this.sessionOptions ?? {};
+    if (decks !== undefined) {
+      const deck = await this.nextNewDeck(eligibleDeckIds, decks === "together");
+      return deck && (await this.getNextNewCard(deck));
+    }
 
     const now = new Date().toISOString();
     const placeholders = eligibleDeckIds.map(() => '?').join(',');
-    const order = newCardOrderBy(parseNewCardOrder(deckGroup.profile.newCardOrder), eligibleDeckIds);
+    const order = newCardOrderBy(newOrder ?? parseNewCardOrder(deckGroup.profile.newCardOrder), eligibleDeckIds);
     const query = `
       SELECT * FROM flashcards
       WHERE deck_id IN (${placeholders}) AND state = 'new'
@@ -1823,13 +1877,47 @@ export class Scheduler {
     return results.length > 0 ? this.rowToFlashcard(results[0]) : null;
   }
 
-  private async hasNewCardQuotaForDeckGroup(deckGroup: DeckGroup): Promise<boolean> {
-    const eligible = await this.getDeckIdsWithNewQuota(deckGroup);
-    return eligible.length > 0;
+  /** The deck the session takes its next new card from. */
+  private async nextNewDeck(deckIds: readonly string[], together: boolean): Promise<DeckWithProfile | null> {
+    const rows = await this.db.querySql<{ deck_id: string; n: number }>(
+      `SELECT deck_id, COUNT(*) AS n FROM flashcards
+       WHERE deck_id IN (${deckIds.map(() => "?").join(",")}) AND state = 'new' AND suspended_at IS NULL
+         AND ${NOT_ARCHIVED} AND (buried_until IS NULL OR buried_until <= ?)
+       GROUP BY deck_id`,
+      [...deckIds, new Date().toISOString()],
+      { asObject: true }
+    );
+    const open = new Map(rows.map((row) => [row.deck_id, row.n]));
+    const learned = together ? await this.newCardsOf("session_id = ?", this.currentSessionId ?? "") : new Map<string, number>();
+    const next = nextDeck(
+      deckIds.map((id) => {
+        const given = (this.givenBefore.get(id) ?? 0) + (learned.get(id) ?? 0);
+        return { given, unseen: given + (open.get(id) ?? 0) };
+      }),
+      together
+    );
+    return next === null ? null : await this.getCachedDeck(deckIds[next]);
   }
 
-  private async hasReviewCardQuotaForDeckGroup(deckGroup: DeckGroup): Promise<boolean> {
-    const eligible = await this.getDeckIdsWithReviewQuota(deckGroup);
+  private async newCardsSince(deckIds: readonly string[], since: string | undefined): Promise<Map<string, number>> {
+    if (since === undefined || deckIds.length === 0) return new Map();
+    return await this.newCardsOf("reviewed_at >= ?", since);
+  }
+
+  /** New cards first seen in the logs `where` picks, by deck. */
+  private async newCardsOf(where: "session_id = ?" | "reviewed_at >= ?", value: string): Promise<Map<string, number>> {
+    const rows = await this.db.querySql<{ deck_id: string; n: number }>(
+      `SELECT f.deck_id AS deck_id, COUNT(DISTINCT rl.flashcard_id) AS n
+       FROM review_logs rl JOIN flashcards f ON f.id = rl.flashcard_id
+       WHERE rl.${where} AND rl.old_state = 'new' GROUP BY f.deck_id`,
+      [value],
+      { asObject: true }
+    );
+    return new Map(rows.map((row) => [row.deck_id, row.n]));
+  }
+
+  private async hasNewCardQuotaForDeckGroup(deckGroup: DeckGroup): Promise<boolean> {
+    const eligible = await this.getDeckIdsWithNewQuota(deckGroup);
     return eligible.length > 0;
   }
 

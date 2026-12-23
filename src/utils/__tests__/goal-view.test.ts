@@ -1,25 +1,22 @@
 import { formatMessage } from "../../i18n/message";
 import { LOCALES } from "../../i18n/locales";
-import { dateAfter, MAX_GOAL_DAYS, type GoalPlan } from "../../services/goal-planner";
+import type { GoalChange } from "../../services/goal-changes";
+import { dateAfter, MAX_GOAL_DAYS } from "../../services/goal-planner";
 import type { GoalCover } from "../../services/goal-cover";
 import type { GoalEntry } from "../../services/goal-progress";
+import { DEFAULT_GOAL_FILL } from "../../services/study-goal";
 import type { TreeNode } from "../deck-tree";
 import {
   goalDate,
-  goalLeastText,
-  goalLoadText,
   goalProblem,
   goalScopeOf,
-  goalSpans,
   goalCoverText,
   goalsTodayText,
   goalText,
   type GoalText,
   goalWhen,
   hasStudyDay,
-  minuteChoices,
   shownMinutes,
-  weekBars,
   weekdayNames,
 } from "../goal-view";
 
@@ -37,13 +34,19 @@ const node: TreeNode = {
 };
 
 const entry = (over: Partial<GoalEntry> = {}): GoalEntry => ({
-  goal: { scope: "deck:a", targetDate: "2027-02-12", studyDays: [1, 2, 3, 4, 5], minutes: null, cards: null, modified: "2026-12-22T10:00:00.000Z" },
+  goal: { scope: "deck:a", targetDate: "2027-02-12", studyDays: [1, 2, 3, 4, 5], minutes: null, cards: null, level: null, fill: DEFAULT_GOAL_FILL, modified: "2026-12-22T10:00:00.000Z" },
   name: "Analysis I",
   kind: "deck",
   course: null,
   deckIds: ["a"],
   decksToday: [{ id: "a", done: 0, due: 7 }],
+  lateBefore: "2026-12-22T03:00:00.000Z",
+  change: null,
+  date: "2027-02-12",
   daysLeft: 52,
+  onLevel: 0,
+  open: { due: 7, late: 0, fresh: 310 },
+  studied: { due: 0, late: 0, fresh: 0 },
   total: 480,
   cards: 480,
   seen: 170,
@@ -57,9 +60,8 @@ const entry = (over: Partial<GoalEntry> = {}): GoalEntry => ({
   day: "open",
   status: "onTrack",
   missed: 0,
-  paceBefore: 10,
   unseen: 0,
-  minutesForAll: 7,
+  seenBy: "2027-02-05",
   minutes: 3.2,
   remembered: 0.94,
   kept: null,
@@ -71,35 +73,9 @@ const en = LOCALES.en.goals;
 /** With plain spaces where the texts keep a fact on one line. */
 const plain = (value: string): string => value.replace(/\u00a0/g, " ");
 const text = (over: Partial<GoalEntry> = {}, today = "2027-01-05"): GoalText =>
-  JSON.parse(plain(JSON.stringify(goalText(entry(over), today, en, "en-GB"))));
+  JSON.parse(plain(JSON.stringify(goalText(entry(over), today, LOCALES.en, "en-GB"))));
 
 describe("what a goal shows", () => {
-  it("adds a goal's own minutes to the choices in order", () => {
-    expect(minuteChoices(null)).toEqual(minuteChoices(10));
-    expect(minuteChoices(25)).toEqual([5, 10, 15, 20, 25, 30, 45, 60, 90, 120]);
-  });
-
-  it("offers no time a day below the least one, but keeps the one chosen", () => {
-    expect(minuteChoices(null, 4)).toEqual(minuteChoices(null));
-    expect(minuteChoices(null, 12)).toEqual([12, 15, 20, 30, 45, 60, 90, 120]);
-    expect(minuteChoices(5, 45)).toEqual([5, 45, 60, 90, 120]);
-    expect(minuteChoices(null, 150)).toEqual([150]);
-  });
-
-  it("says why short times are missing, only when some are", () => {
-    const solved = (least: number, newPerDay: number) => ({ least, full: { newPerDay } });
-    expect(goalLeastText(solved(5, 3), en, "en")).toBeNull();
-    expect(goalLeastText(solved(12, 3), en, "en")).toBe("At your pace, the reviews and one new card a day take about 12 min.");
-    expect(goalLeastText(solved(12, 0), en, "en")).toBe("At your pace, the reviews alone take about 12 min a day.");
-  });
-
-  it("shows half a year by week and anything longer by month", () => {
-    const span = { newMinutes: 1, reviewMinutes: 1 };
-    const plan = (weeks: number): Pick<GoalPlan, "weeks" | "months"> => ({ weeks: Array.from({ length: weeks }, () => span), months: [span, span] });
-    expect(goalSpans(plan(26))).toMatchObject({ unit: "week", spans: { length: 26 } });
-    expect(goalSpans(plan(27))).toMatchObject({ unit: "month", spans: { length: 2 } });
-  });
-
   it("writes the date and the days until it in the language", () => {
     expect(plain(goalDate("2027-02-12", "en-GB", "2027-01-05"))).toBe("12 Feb");
     expect(plain(goalDate("2028-02-12", "en-GB", "2027-01-05"))).toBe("12 Feb 2028");
@@ -120,19 +96,6 @@ describe("what a goal shows", () => {
   it("never shows no minutes while something is left", () => {
     expect(shownMinutes(0.2)).toBe(1);
     expect(shownMinutes(6.6)).toBe(7);
-  });
-
-  it("scales the weeks to the busiest one", () => {
-    expect(weekBars([{ newMinutes: 5, reviewMinutes: 15 }, { newMinutes: 0, reviewMinutes: 10 }])).toEqual([
-      { fresh: 25, review: 75 },
-      { fresh: 0, review: 50 },
-    ]);
-    expect(weekBars([{ newMinutes: 0, reviewMinutes: 0 }])).toEqual([{ fresh: 0, review: 0 }]);
-  });
-
-  it("names the busy day only when it runs longer", () => {
-    expect(goalLoadText({ averageMinutes: 4, busiestMinutes: 4.3 }, en, "en")).toBe("About 4 min a day with reviews");
-    expect(goalLoadText({ averageMinutes: 4, busiestMinutes: 9 }, en, "en")).toBe("About 4 min a day with reviews, 9 on a busy day");
   });
 });
 
@@ -175,12 +138,12 @@ describe("what a goal can be set on", () => {
 
 describe("what a set goal says", () => {
   it("names the next study day", () => {
-    expect(text({ next: { days: 1, newCards: 10, due: 6 } }).next).toBe("Tomorrow: 10 new, 6 due");
-    expect(text({ next: { days: 3, newCards: 0, due: 6 } }).next).toBe("Friday: 0 new, 6 due");
+    expect(text({ next: { days: 1, fresh: 10, due: 6, late: 0 } }).next).toBe("Tomorrow: 10 new, 6 due");
+    expect(text({ next: { days: 3, fresh: 0, due: 4, late: 2 } }).next).toBe("Friday: 0 new, 6 due");
   });
 
   it("keeps a date and a time on one line", () => {
-    expect(goalText(entry(), "2027-01-05", en, "en-GB").line).toBe("3\u00a0min · by\u00a012\u00a0Feb");
+    expect(goalText(entry(), "2027-01-05", LOCALES.en, "en-GB").line).toBe("3\u00a0min · by\u00a012\u00a0Feb");
   });
 
   it("adds the year only when the date is far away", () => {
@@ -188,25 +151,86 @@ describe("what a set goal says", () => {
     expect(text({}, "2025-12-22")).toMatchObject({ by: "by 12 Feb 2027", date: "12 Feb 2027" });
   });
 
-  it("says when days were missed, with the pace only when it rose", () => {
-    expect(text({ status: "missed", missed: 2, newPerDay: 11 }).news).toBe(
-      "2 study days were missed, so it is now 11 new a day instead of 10. The plan still reaches all 480 cards by 12 Feb."
-    );
-    expect(text({ status: "missed", missed: 1 }).news).toBe("One study day was missed. The plan still reaches all 480 cards by 12 Feb.");
+  it("says what stays unseen when time is too little, until a message says it", () => {
+    const short = { status: "tooLittleTime" as const, unseen: 152 };
+    expect(text(short)).toMatchObject({ news: "152 of 480 cards would stay unseen by 12 Feb.", onTrack: null });
+    const change: GoalChange = { kind: "unfit", cards: 152, cause: { missed: 0, added: 0, seconds: null } };
+    expect(text({ ...short, change }).news).toBeNull();
+  });
+});
+
+describe("a goal up to a level", () => {
+  const goal = { ...entry().goal, level: "mature" as const };
+
+  it("is named by its level and the day it is expected on", () => {
+    expect(text({ goal, onLevel: 96 })).toMatchObject({
+      line: "3 min · Mature, around 12 Feb",
+      until: "Ready around 12 Feb",
+      sum: "35% seen, 20% Mature",
+    });
   });
 
-  it("says what stays unseen when time is too little, and the minutes that would do", () => {
-    const goal = { ...entry().goal, minutes: 10 };
-    const short = { goal, status: "tooLittleTime" as const, unseen: 152, minutesForAll: 13.4 };
-    expect(text(short).news).toBe("At about 10 min a day, 152 of 480 cards would stay unseen. About 14 min a day reaches all of them.");
-    expect(text({ ...short, minutesForAll: 500 }).news).toBe("At about 10 min a day, 152 of 480 cards would stay unseen.");
+  it("is reached rather than over, and asks for a new goal", () => {
+    expect(text({ goal, day: "passed", onLevel: 400 })).toMatchObject({ line: "8 in 10 cards are Mature", until: "Mature", action: "Set a new goal" });
+  });
+});
+
+describe("what changed in the plan", () => {
+  const none = { missed: 0, added: 0, seconds: null };
+  const told = (change: GoalChange, over: Partial<GoalEntry> = {}) => {
+    const { change: shown } = text({ change, ...over });
+    return shown && [shown.title, shown.text, ...shown.actions.map(({ label }) => label)];
+  };
+  const limited = { goal: { ...entry().goal, minutes: 45 } };
+
+  it("says what is different, why, and that the goal still holds", () => {
+    expect(told({ kind: "pace", now: 35, before: 33, cause: { ...none, missed: 2 } })).toEqual([
+      "35 new cards a day instead of 33",
+      "You missed 2 study days. All cards are still seen by 5 Feb.",
+      "OK",
+    ]);
+    expect(told({ kind: "time", now: 38.4, before: 29, cause: { ...none, seconds: { now: 11.2, before: 7.8 } } })).toEqual([
+      "About 38 min a day instead of 29",
+      "Your cards take 11 s now, not 8. All cards are still seen by 5 Feb.",
+      "OK",
+      "Change goal",
+    ]);
+  });
+
+  it("offers what would work when cards no longer fit", () => {
+    const seconds = { now: 11, before: 8 };
+    expect(told({ kind: "unfit", cards: 443, cause: { ...none, seconds } }, { ...limited, seenBy: null })).toEqual([
+      "443 cards no longer fit by 12 Feb",
+      "Your cards take 11 s now, not 8. Your limit is 45 min a day.",
+      "See what would work",
+      "Keep it",
+    ]);
+  });
+
+  it("gives a level's new day", () => {
+    expect(told({ kind: "date", now: "2027-02-25", before: "2027-02-23", cause: { ...none, missed: 1 } })).toEqual([
+      "Ready around 25 Feb, not 23 Feb",
+      "You missed a study day.",
+      "OK",
+      "Change goal",
+    ]);
+  });
+
+  it("says how a pile of late cards is worked off", () => {
+    expect(told({ kind: "piled", cards: 448, minutes: 92, until: "2027-01-06" }, limited)).toEqual([
+      "448 cards piled up in your time off",
+      "That would be 92 min today. At 45 min a day you are back on track by 6 Jan.",
+      "OK",
+      "Take longer",
+    ]);
+    expect(told({ kind: "piled", cards: 448, minutes: 92, until: null })?.[1]).toBe("That would be 92 min today.");
   });
 });
 
 describe("the goal texts of every language", () => {
   const values = {
     name: "A", weekday: "B", when: "C", minutes: "4", count: 3, total: 480, seen: "170", busy: "9", date: "D", percent: "94%", seconds: "7",
-    perDay: "5", day: "E", fresh: "6", due: "8", now: "11", before: "10", unseen: "152", decks: 2, done: "14", kept: "29%",
+    perDay: "5", weeks: 2, limit: "45", longest: "39", level: "Mature", held: "20%", day: "E", fresh: "6", due: "8", now: "11", before: "10", unseen: "152", decks: 2, done: "14", kept: "29%", percentSeen: "1",
   };
   it.each(Object.keys(LOCALES) as (keyof typeof LOCALES)[])("%s fills every placeholder", (code) => {
     const goals = LOCALES[code].goals;
@@ -227,7 +251,7 @@ describe("a goal's row and panel", () => {
   });
 
   it("offers to study ahead once today is done", () => {
-    const next = { days: 1, newCards: 10, due: 6 };
+    const next = { days: 1, fresh: 10, due: 6, late: 0 };
     expect(text({ day: "done", newLeft: 0, due: 0, next })).toMatchObject({
       line: "Done · by 12 Feb",
       today: "Done for today",
@@ -239,7 +263,7 @@ describe("a goal's row and panel", () => {
   });
 
   it("names the next weekday on a day off", () => {
-    const off = text({ day: "off", newLeft: 0, due: 0, next: { days: 3, newCards: 10, due: 6 } });
+    const off = text({ day: "off", newLeft: 0, due: 0, next: { days: 3, fresh: 10, due: 6, late: 0 } });
     expect(off).toMatchObject({ line: "No study day today · by 12 Feb", next: "Friday: 10 new, 6 due" });
   });
 
@@ -251,7 +275,6 @@ describe("a goal's row and panel", () => {
   it("says what the plan comes to while it holds", () => {
     expect(text()).toMatchObject({ onTrack: "On track for about 94%", news: null });
     expect(text({ remembered: null }).onTrack).toBe("On track");
-    expect(text({ status: "missed", missed: 2 }).onTrack).toBeNull();
   });
 
   it("offers a new date once it is over", () => {

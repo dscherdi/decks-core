@@ -50,8 +50,6 @@ export interface SimulationDeck<S = ReviewState> {
   reviewLimit: number;
   /** The same for the first day, after what was reviewed on it already. */
   firstDayReviewLimit: number;
-  /** Per simulated day, false for a day off: its due cards wait for the next day studied. Every day when absent. */
-  studied?: readonly boolean[];
 }
 
 export interface SimulatedDay {
@@ -68,7 +66,7 @@ export interface SimulatedDay {
 
 export type AnySimulationDeck = SimulationDeck<ReviewState> | SimulationDeck<Fsrs7MemoryState>;
 
-function isFsrs7Deck(deck: AnySimulationDeck): deck is SimulationDeck<Fsrs7MemoryState> {
+export function isFsrs7Deck(deck: AnySimulationDeck): deck is SimulationDeck<Fsrs7MemoryState> {
   return deck.model.kind === "fsrs-7";
 }
 
@@ -128,7 +126,7 @@ function rememberedStep(days: number): number {
 }
 
 // Fills the days between sampled ones on a straight line.
-function fillRemembered(out: SimulatedDay[]): void {
+export function fillRemembered(out: SimulatedDay[]): void {
   const step = rememberedStep(out.length);
   if (step === 1) return;
   const last = out.length - 1;
@@ -177,107 +175,211 @@ export function fsrs7SimulationModel(
   };
 }
 
-interface Card<S> {
-  state: S;
+/** When a simulated card was last seen and when it comes back, in days. */
+export interface CardTimes {
   lastReview: number;
   dueDay: number;
-  /** The first day `remembered` counts the card on its current state. */
-  countFrom: number;
 }
 
-const byDue = <S>(a: Card<S>, b: Card<S>) => a.dueDay - b.dueDay || a.lastReview - b.lastReview;
+/** A card while it is simulated. */
+export interface SimulatedCard<S> extends CardTimes {
+  state: S;
+  /** The first day `remembered` counts the card on its current state. */
+  countFrom: number;
+  /** Its state holds for as long as the run's level asks. */
+  held: boolean;
+}
 
-function simulateDeck<S>(
-  deck: SimulationDeck<S>,
-  split: GradeSplit,
-  out: SimulatedDay[],
-  random: () => number,
-  now: number
-): void {
-  const days = out.length;
-  const { model } = deck;
-  const arriving: Card<S>[][] = Array.from({ length: days }, () => []);
-  let waiting: Card<S>[] = [];
+/** Longest waiting first. */
+export const byDue = (a: CardTimes, b: CardTimes): number => a.dueDay - b.dueDay || a.lastReview - b.lastReview;
+
+/** The recall a card's stability is measured at. */
+const LEVEL_RECALL = 0.9;
+
+export interface DeckRunOptions {
+  split: GradeSplit;
+  /** Study days the run can reach. */
+  days: number;
+  /** Collects each day's numbers, when they are wanted. */
+  out?: SimulatedDay[];
+  random: () => number;
+  /** Days from the first day's start to now. */
+  now?: number;
+  /** Days of stability `held` counts cards by; none are counted without it. */
+  heldDays?: number;
+}
+
+/** One deck's cards on their way through the days; whoever runs it decides what each day takes. */
+export class DeckRun<S> {
+  readonly cards: SimulatedCard<S>[] = [];
+  /** Cards whose stability reaches `heldDays`. */
+  held = 0;
+  private readonly arriving: (SimulatedCard<S>[] | undefined)[] = [];
+  private readonly overdue: SimulatedCard<S>[] = [];
+  private readonly days: number;
+  private readonly step: number;
+
+  constructor(
+    private readonly model: SimulationModel<S>,
+    cards: readonly SimulationCard<S>[],
+    private readonly options: DeckRunOptions
+  ) {
+    this.days = options.days;
+    // The chance of recall is taken on each sampled day only.
+    this.step = rememberedStep(this.days);
+    for (const input of cards) {
+      const card: SimulatedCard<S> = {
+        state: input.state,
+        lastReview: Number.isFinite(input.lastReview) ? input.lastReview : Math.min(0, Math.floor(input.dueDay)),
+        dueDay: Math.floor(input.dueDay),
+        countFrom: 0,
+        held: false,
+      };
+      this.cards.push(card);
+      this.hold(card);
+      // Studied today already and due again today: the review limit counts it once a day, so it waits for tomorrow.
+      if (card.lastReview >= 0 && card.dueDay < 1) card.dueDay = 1;
+      if (card.dueDay >= this.days) this.remember(card, this.days);
+      else if (card.dueDay < 0) this.overdue.push(card);
+      else this.wait(card);
+    }
+    this.overdue.sort(byDue);
+  }
+
+  /** The cards already overdue at the start, longest waiting first; handed over once. */
+  takeOverdue(): SimulatedCard<S>[] {
+    return this.overdue.splice(0);
+  }
+
+  /** The cards that come due on `day`; handed over once. */
+  arrive(day: number): SimulatedCard<S>[] {
+    const cards = this.arriving[day] ?? [];
+    this.arriving[day] = undefined;
+    return cards;
+  }
+
+  private wait(card: SimulatedCard<S>): void {
+    (this.arriving[card.dueDay] ??= []).push(card);
+  }
+
+  /** Reviews a card and gives the answers it took, its returns on the day included. */
+  review(card: SimulatedCard<S>, day: number): number {
+    const { split, out, random } = this.options;
+    this.remember(card, day + 1);
+    const elapsed = Math.max(0, day - card.lastReview);
+    const recalled = random() < this.model.recall(card.state, elapsed);
+    const grade = recalled ? 2 + pick(split.recalled, random()) : 1;
+    if (out) out[day].reviews++;
+    return 1 + this.settle(card, this.model.step(card.state, grade, elapsed, false), grade, day);
+  }
+
+  /** Learns a new card and gives the answers it took. */
+  learn(day: number): number {
+    const { split, out, random } = this.options;
+    const grade = 1 + pick(split.first, random());
+    if (out) out[day].learned++;
+    const state = this.model.first(grade);
+    const card: SimulatedCard<S> = { state, lastReview: day, dueDay: day, countFrom: day + 1, held: false };
+    this.cards.push(card);
+    return 1 + this.settle(card, state, grade, day);
+  }
+
+  /** Counts cards that were never reviewed again up to the last day. */
+  finish(waiting: Iterable<SimulatedCard<S>>): void {
+    for (const card of waiting) this.remember(card, this.days);
+  }
+
+  /** How many cards hold for at least each of `levels` days, by their last review. */
+  holding(levels: readonly number[]): number[] {
+    return levels.map((days) => this.cards.reduce((n, card) => n + (this.holds(card, days) ? 1 : 0), 0));
+  }
+
+  /** Cards expected to be remembered on `day`. */
+  remembered(day: number): number {
+    return this.cards.reduce((sum, card) => sum + this.model.recall(card.state, Math.max(0, day - card.lastReview)), 0);
+  }
+
+  private holds(card: SimulatedCard<S>, days: number): boolean {
+    return this.model.recall(card.state, days) >= LEVEL_RECALL;
+  }
+
+  private hold(card: SimulatedCard<S>): void {
+    const { heldDays } = this.options;
+    if (heldDays === undefined) return;
+    const held = this.holds(card, heldDays);
+    if (held !== card.held) this.held += held ? 1 : -1;
+    card.held = held;
+  }
 
   // The chance of recall on each sampled day from the card's last review up to `until`.
-  const step = rememberedStep(days);
-  const remember = (card: Card<S>, until: number) => {
+  private remember(card: SimulatedCard<S>, until: number): void {
+    const { step, options } = this;
+    const { out, now = 0 } = options;
+    if (!out) return;
     const from = card.countFrom;
     const first = Math.ceil(from / step) * step;
-    const last = days - 1;
+    const last = this.days - 1;
     const tail = last % step !== 0 && from <= last && last < until;
     if (first >= until && !tail) return;
-    const recall = model.recallCurve(card.state);
+    const recall = this.model.recallCurve(card.state);
     for (let day = first; day < until; day += step) {
       out[day].remembered += recall((day === 0 ? now : day) - card.lastReview);
     }
     if (tail) out[last].remembered += recall(last - card.lastReview);
-  };
+  }
 
   // Returns within the day are answered "Good", each after the interval before it, until the interval reaches a day.
-  const settle = (card: Card<S>, state: S, grade: number, day: number) => {
+  private settle(card: SimulatedCard<S>, state: S, grade: number, day: number): number {
+    const { model, days } = this;
     let next = state;
     let minutes = model.intervalMinutes(next, grade);
     let studyDays = intervalStudyDays(minutes);
-    for (let i = 0; studyDays === null && i < MAX_SAME_DAY_RETURNS; i++) {
-      out[day].repeats++;
+    let returns = 0;
+    for (; studyDays === null && returns < MAX_SAME_DAY_RETURNS; returns++) {
       next = model.step(next, GOOD, minutes / 1440, true);
       minutes = model.intervalMinutes(next, GOOD);
       studyDays = intervalStudyDays(minutes);
     }
+    const { out } = this.options;
+    if (out) out[day].repeats += returns;
     card.state = next;
     card.lastReview = day;
     card.dueDay = day + (studyDays ?? 1);
     card.countFrom = day + 1;
-    if (card.dueDay < days) arriving[card.dueDay].push(card);
-    else remember(card, days);
-  };
-
-  for (const input of deck.cards) {
-    const card: Card<S> = {
-      state: input.state,
-      lastReview: Number.isFinite(input.lastReview) ? input.lastReview : Math.min(0, Math.floor(input.dueDay)),
-      dueDay: Math.floor(input.dueDay),
-      countFrom: 0,
-    };
-    // Studied today already and due again today: the review limit counts it once a day, so it waits for tomorrow.
-    if (card.lastReview >= 0 && card.dueDay < 1) card.dueDay = 1;
-    if (card.dueDay >= days) remember(card, days);
-    else if (card.dueDay < 0) waiting.push(card);
-    else arriving[card.dueDay].push(card);
+    this.hold(card);
+    if (card.dueDay < days) this.wait(card);
+    else this.remember(card, days);
+    return returns;
   }
-  waiting.sort(byDue);
+}
+
+function simulateDeck<S>(deck: SimulationDeck<S>, options: DeckRunOptions & { out: SimulatedDay[] }): void {
+  const { days } = options;
+  const run = new DeckRun(deck.model, deck.cards, options);
+  let waiting = run.takeOverdue();
 
   for (let day = 0; day < days; day++) {
-    const today = arriving[day];
-    arriving[day] = [];
+    const today = run.arrive(day);
     const open = day === 0 ? deck.firstDayReviewLimit : deck.reviewLimit;
-    const limit = deck.studied?.[day] === false ? 0 : open;
-    const reviews = Math.min(waiting.length + today.length, Math.max(0, Math.floor(limit)));
+    const reviews = Math.min(waiting.length + today.length, Math.max(0, Math.floor(open)));
     // Oldest first: the cards already waiting, then today's, whose order only matters when some must wait.
     if (reviews < waiting.length + today.length) today.sort(byDue);
     const queue = waiting.length > 0 ? waiting.concat(today) : today;
-
-    for (let i = 0; i < reviews; i++) {
-      const card = queue[i];
-      remember(card, day + 1);
-      const elapsed = Math.max(0, day - card.lastReview);
-      const recalled = random() < model.recall(card.state, elapsed);
-      const grade = recalled ? 2 + pick(split.recalled, random()) : 1;
-      out[day].reviews++;
-      settle(card, model.step(card.state, grade, elapsed, false), grade, day);
-    }
+    for (let i = 0; i < reviews; i++) run.review(queue[i], day);
     waiting = reviews > 0 ? queue.slice(reviews) : queue;
-    out[day].backlog += waiting.length;
-
-    for (let i = 0; i < (deck.newPerDay[day] ?? 0); i++) {
-      const grade = 1 + pick(split.first, random());
-      out[day].learned++;
-      const first = model.first(grade);
-      settle({ state: first, lastReview: day, dueDay: day, countFrom: day + 1 }, first, grade, day);
-    }
+    options.out[day].backlog += waiting.length;
+    for (let i = 0; i < (deck.newPerDay[day] ?? 0); i++) run.learn(day);
   }
-  for (const card of waiting) remember(card, days);
+  run.finish(waiting);
+}
+
+export function emptyDays(days: number): SimulatedDay[] {
+  return Array.from({ length: Math.max(0, days) }, () => ({ reviews: 0, repeats: 0, learned: 0, backlog: 0, remembered: 0 }));
+}
+
+/** Each deck draws from its own sequence, so a longer span leaves the days before it unchanged. */
+export function deckRandom(seed: number, run: number, deck: number): () => number {
+  return mulberry32(seed + run * 0x9e3779b1 + deck * 0x85ebca6b);
 }
 
 /**
@@ -291,19 +393,12 @@ export function simulateStudy(
   options: SimulationOptions = {}
 ): SimulatedDay[] {
   const runs = Math.max(1, Math.floor(options.runs ?? 1));
-  const total: SimulatedDay[] = Array.from({ length: Math.max(0, days) }, () => ({
-    reviews: 0,
-    repeats: 0,
-    learned: 0,
-    backlog: 0,
-    remembered: 0,
-  }));
-  // Each deck draws from its own sequence, so a longer span leaves the days before it unchanged.
+  const total = emptyDays(days);
   for (let run = 0; run < runs; run++) {
     decks.forEach((deck, i) => {
-      const random = mulberry32((options.seed ?? 1) + run * 0x9e3779b1 + i * 0x85ebca6b);
-      if (isFsrs7Deck(deck)) simulateDeck(deck, split, total, random, options.now ?? 0);
-      else simulateDeck(deck, split, total, random, options.now ?? 0);
+      const settings = { split, days: total.length, out: total, random: deckRandom(options.seed ?? 1, run, i), now: options.now ?? 0 };
+      if (isFsrs7Deck(deck)) simulateDeck(deck, settings);
+      else simulateDeck(deck, settings);
     });
   }
   fillRemembered(total);

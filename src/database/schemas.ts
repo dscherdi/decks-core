@@ -76,7 +76,9 @@ export const STUDY_GOALS_SQL = `
     study_days TEXT NOT NULL DEFAULT '',
     minutes INTEGER,
     cards INTEGER,
-    modified TEXT NOT NULL
+    modified TEXT NOT NULL,
+    level TEXT,
+    fill TEXT
   );
 `;
 

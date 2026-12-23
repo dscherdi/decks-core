@@ -1,36 +1,16 @@
 import type { Translations } from "../i18n/locales/en";
 import { formatMessage } from "../i18n/message";
-import { dateAfter, daysBetween, MAX_GOAL_DAYS, MAX_GOAL_MINUTES, weekdayOf, type GoalPlan, type GoalWeek, type SolvedGoal } from "../services/goal-planner";
 import type { GoalCover } from "../services/goal-cover";
+import type { ChangeCause } from "../services/goal-changes";
+import { dateAfter, daysBetween, MAX_GOAL_DAYS, weekdayOf } from "../services/goal-planner";
 import { goalSession, type GoalEntry, type GoalsToday } from "../services/goal-progress";
+import type { GoalLevel } from "../services/study-goal";
 import type { TreeNode } from "./deck-tree";
 import { studyDayKey } from "./date-utils";
 import { scopeOfTreeNode } from "./stats-scope";
 
 /** Weekdays as a goal's form lists them, from Monday. */
 export const WEEK_FROM_MONDAY: readonly number[] = [1, 2, 3, 4, 5, 6, 0];
-
-/** The choices for minutes a day; a goal's own number joins them when it is another one. */
-const MINUTE_CHOICES: readonly number[] = [5, 10, 15, 20, 30, 45, 60, 90, 120];
-
-/** From the least time that works, named exactly when the shortest choices fall away. */
-export function minuteChoices(current: number | null, least = 1): number[] {
-  const all = new Set(MINUTE_CHOICES.filter((minutes) => minutes >= least));
-  if (least > MINUTE_CHOICES[0]) all.add(least);
-  if (current !== null) all.add(current);
-  return [...all].sort((a, b) => a - b);
-}
-
-/** Why the shortest times a day are not offered; null when they all are. */
-export function goalLeastText(
-  solved: Pick<SolvedGoal, "least"> & { full: Pick<GoalPlan, "newPerDay"> },
-  t: Translations["goals"],
-  locale: string
-): string | null {
-  if (solved.least <= MINUTE_CHOICES[0]) return null;
-  const minutes = new Intl.NumberFormat(locale).format(solved.least);
-  return formatMessage(solved.full.newPerDay > 0 ? t.leastNew : t.leastReviews, { minutes }, locale);
-}
 
 /** The date at midday, so no clock change moves it to another day. */
 function dateOf(date: string): Date {
@@ -73,25 +53,6 @@ export function shownMinutes(minutes: number): number {
   return Math.max(1, Math.round(minutes));
 }
 
-export interface WeekBar {
-  /** Percent of the busiest week. */
-  fresh: number;
-  review: number;
-}
-
-export function weekBars(weeks: readonly GoalWeek[]): WeekBar[] {
-  const peak = Math.max(0.01, ...weeks.map((week) => week.newMinutes + week.reviewMinutes));
-  return weeks.map((week) => ({ fresh: (week.newMinutes / peak) * 100, review: (week.reviewMinutes / peak) * 100 }));
-}
-
-/** Weeks a chart shows before it turns to months. */
-const MAX_WEEK_BARS = 26;
-
-/** The plan's load as its chart shows it: by week, or by month for a goal far ahead. */
-export function goalSpans(plan: Pick<GoalPlan, "weeks" | "months">): { unit: "week" | "month"; spans: readonly GoalWeek[] } {
-  return plan.weeks.length > MAX_WEEK_BARS ? { unit: "month", spans: plan.months } : { unit: "week", spans: plan.weeks };
-}
-
 /** The scope a goal set on a deck list row has; null for rows that can't have one. */
 export function goalScopeOf(node: Pick<TreeNode, "id" | "kind" | "section" | "fileDeck" | "customDeck">): string | null {
   if (node.kind === "section" || node.customDeck || node.fileDeck?.archivedAt) return null;
@@ -116,23 +77,20 @@ export function goalProblem(today: string, date: string, days: readonly number[]
   return hasStudyDay(today, date, days) ? null : "noDays";
 }
 
-/** A plan's minutes a day in words, with the busy day when it runs longer. */
-export function goalLoadText(plan: Pick<GoalPlan, "averageMinutes" | "busiestMinutes">, t: Translations["goals"], locale: string): string {
-  const number = new Intl.NumberFormat(locale);
-  const average = shownMinutes(plan.averageMinutes);
-  const busy = shownMinutes(plan.busiestMinutes);
-  return busy > average
-    ? formatMessage(t.loadBusy, { minutes: number.format(average), busy: number.format(busy) }, locale)
-    : formatMessage(t.load, { minutes: number.format(average) }, locale);
+export function levelName(level: GoalLevel, t: Translations): string {
+  const { cardCountsYoung: young, cardCountsMature: mature, screen } = t.statistics;
+  return { young, mature, strong: screen.levelStrong, mastered: screen.levelMastered }[level];
 }
 
 /** What a set goal says about itself. */
 export interface GoalText {
   /** "12 Feb". */
   date: string;
-  /** "Until 12 Feb", the date alone once it is over. */
+  /** "Until 12 Feb", the date alone once it is over; for a level, when it should be reached. */
   until: string;
-  /** "by 12 Feb", the date alone once it is over. */
+  /** What it is for: "by 12 Feb", or "Mature"; the date alone once it is over. */
+  aim: string;
+  /** The same with the day a level is expected on: "Mature, around 12 Feb". */
   by: string;
   /** "in 52 days", or the date once it is over. */
   when: string;
@@ -155,37 +113,90 @@ export interface GoalText {
   onTrack: string | null;
   /** What to know instead of "on track"; null when it is. */
   news: string | null;
+  /** What changed in the plan since the learner last saw it; null when nothing did. */
+  change: GoalChangeText | null;
   /** The button's text; null with nothing to start. */
   action: string | null;
 }
 
-export function goalText(entry: GoalEntry, today: string, t: Translations["goals"], locale: string): GoalText {
+/** What a button under a changed plan does. */
+export type GoalChangeAction = "ok" | "keep" | "edit" | "ways" | "longer";
+
+export interface GoalChangeText {
+  title: string;
+  text: string;
+  actions: { action: GoalChangeAction; label: string }[];
+}
+
+function changeText(entry: GoalEntry, today: string, t: Translations["goals"], locale: string): GoalChangeText | null {
+  const { change, goal } = entry;
+  if (!change) return null;
+  const number = new Intl.NumberFormat(locale);
+  const say = (template: string, params: Record<string, string | number>): string => formatMessage(template, params, locale);
+  const date = (value: string): string => goalDate(value, locale, today);
+  const whys = ({ missed, added, seconds }: ChangeCause): string[] => [
+    ...(missed > 0 ? [say(t.missedDays, { count: missed })] : []),
+    ...(added > 0 ? [say(t.addedCards, { count: added })] : []),
+    ...(seconds ? [say(t.newPace, { now: number.format(Math.round(seconds.now)), before: number.format(Math.round(seconds.before)) })] : []),
+  ];
+  const limit = goal.minutes === null ? [] : [say(t.limitIs, { minutes: number.format(goal.minutes) })];
+  const still = entry.seenBy === null ? [] : [say(t.stillSeen, { date: date(entry.seenBy) })];
+  const ok = { action: "ok", label: t.ok } as const;
+  const edit = { action: "edit", label: t.edit } as const;
+  const texts = (title: string, lines: string[], actions: GoalChangeText["actions"]): GoalChangeText => ({ title, text: lines.join(" "), actions });
+  switch (change.kind) {
+    case "piled": {
+      const lines = [say(t.piledNow, { minutes: number.format(shownMinutes(change.minutes)) })];
+      if (change.until && goal.minutes !== null) lines.push(say(t.piledPlan, { minutes: number.format(goal.minutes), date: date(change.until) }));
+      return texts(say(t.changedPiled, { count: change.cards }), lines, [ok, { action: "longer", label: t.takeLonger }]);
+    }
+    case "unfit":
+      return texts(
+        say(t.changedFit, { count: change.cards, date: date(entry.date) }),
+        [...whys(change.cause), ...limit],
+        [
+          { action: "ways", label: t.seeWays },
+          { action: "keep", label: t.keepIt },
+        ]
+      );
+    case "date":
+      return texts(say(t.changedDate, { now: date(change.now), before: date(change.before) }), whys(change.cause), [ok, edit]);
+    case "pace":
+      return texts(say(t.changedPace, { count: change.now, before: number.format(change.before) }), [...whys(change.cause), ...still], [ok]);
+    case "time": {
+      const minutes = { now: number.format(shownMinutes(change.now)), before: number.format(shownMinutes(change.before)) };
+      return texts(say(t.changedTime, minutes), [...whys(change.cause), ...still], [ok, edit]);
+    }
+  }
+}
+
+/** `words` are the whole table: a level is called as the statistics call it. */
+export function goalText(entry: GoalEntry, today: string, words: Translations, locale: string): GoalText {
+  const t = words.goals;
   const number = new Intl.NumberFormat(locale);
   const percent = new Intl.NumberFormat(locale, { style: "percent" });
   const fill = (template: string, params: Record<string, string | number>): string => formatMessage(template, params, locale);
   const passed = entry.day === "passed";
-  const date = goalDate(entry.goal.targetDate, locale, today);
+  const date = goalDate(entry.date, locale, today);
   const total = number.format(entry.cards);
+  const { level } = entry.goal;
+  const name = level === null ? null : levelName(level, words);
 
   let next: string | null = null;
   if (entry.next) {
-    const { days, newCards, due } = entry.next;
+    const { days, fresh, due, late } = entry.next;
     const day = days === 1 ? goalWhen(1, locale) : goalWeekday(dateAfter(today, days), locale);
-    const text = fill(t.nextDay, { day, fresh: number.format(newCards), due: number.format(due) });
+    const text = fill(t.nextDay, { day, fresh: number.format(fresh), due: number.format(due + late) });
     next = text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
   }
 
-  let news: string | null = null;
-  if (entry.status === "tooLittleTime") {
-    news = fill(t.stayUnseen, { minutes: number.format(entry.goal.minutes ?? 0), unseen: number.format(entry.unseen), total });
-    const needed = Math.ceil(entry.minutesForAll);
-    if (needed <= MAX_GOAL_MINUTES) news += ` ${fill(t.reachAll, { minutes: number.format(needed) })}`;
-  } else if (entry.status === "missed") {
-    const values = { count: entry.missed, now: number.format(entry.newPerDay), before: number.format(entry.paceBefore), total, date };
-    news = fill(entry.newPerDay > entry.paceBefore ? t.missedMore : t.missedSame, values);
-  }
+  const change = changeText(entry, today, t, locale);
+  // The message says it for now, and the row again once it was read.
+  const news =
+    entry.status === "tooLittleTime" && change === null ? fill(t.stayUnseen, { unseen: number.format(entry.unseen), total, date }) : null;
 
-  const by = passed ? date : whole(fill(t.byDay, { date }));
+  const aim = name ?? (passed ? date : whole(fill(t.byDay, { date })));
+  const by = name && !passed ? `${name}, ${whole(fill(t.aroundDay, { date }))}` : aim;
   const time =
     entry.day !== "open" || entry.minutes === null
       ? null
@@ -196,7 +207,11 @@ export function goalText(entry: GoalEntry, today: string, t: Translations["goals
       : fill(t.cardsToday, { count: entry.today }),
     done: t.doneToday,
     off: t.dayOff,
-    passed: entry.seen >= entry.cards ? fill(t.overAll, { total }) : fill(t.overSeen, { seen: number.format(entry.seen), total }),
+    passed: name
+      ? fill(t.onLevel, { level: name })
+      : entry.seen >= entry.cards
+        ? fill(t.overAll, { total })
+        : fill(t.overSeen, { seen: number.format(entry.seen), total }),
   }[entry.day];
   const line = {
     open: joined(time, by),
@@ -210,9 +225,10 @@ export function goalText(entry: GoalEntry, today: string, t: Translations["goals
 
   return {
     date,
-    until: passed ? date : fill(t.until, { date }),
+    until: passed ? by : fill(name ? t.readyAround : t.until, { date }),
+    aim,
     by,
-    when: passed ? date : goalWhen(entry.daysLeft, locale),
+    when: passed ? by : goalWhen(entry.daysLeft, locale),
     today: part,
     time,
     line,
@@ -220,10 +236,13 @@ export function goalText(entry: GoalEntry, today: string, t: Translations["goals
     seen: fill(t.ofCards, { seen: number.format(entry.seen), total }),
     seenShare,
     kept,
-    sum: kept === null || passed ? fill(t.seenShare, { percent: seenShare }) : fill(t.seenKept, { seen: seenShare, kept }),
-    onTrack: news || passed ? null : entry.remembered === null ? t.onTrack : fill(t.onTrackFor, { percent: percent.format(entry.remembered) }),
+    sum: name
+      ? fill(t.levelSum, { seen: seenShare, held: percent.format(entry.cards > 0 ? entry.onLevel / entry.cards : 0), level: name })
+      : kept === null || passed ? fill(t.seenShare, { percent: seenShare }) : fill(t.seenKept, { seen: seenShare, kept }),
+    onTrack: entry.status === "tooLittleTime" || passed ? null : entry.remembered === null ? t.onTrack : fill(t.onTrackFor, { percent: percent.format(entry.remembered) }),
     news,
-    action: passed ? t.newDate : !startable ? null : entry.day !== "open" ? t.ahead : entry.studiedToday ? t.resume : t.start,
+    change,
+    action: passed ? (name ? t.newGoal : t.newDate) : !startable ? null : entry.day !== "open" ? t.ahead : entry.studiedToday ? t.resume : t.start,
   };
 }
 

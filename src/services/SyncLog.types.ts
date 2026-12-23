@@ -128,6 +128,10 @@ export interface StudyGoalOp {
     minutes: number | null;
     cards: number | null;
     at: string;
+    /** Missing from versions before levels, which only know goals by a date. */
+    level?: string | null;
+    /** How the days are filled; missing or null leaves what the receiver has. */
+    fill?: string | null;
   };
 }
 

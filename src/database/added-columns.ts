@@ -7,7 +7,8 @@ export function addedColumnStatements(
   flashcardColumns: readonly string[],
   profileColumns: readonly string[],
   aiSessionColumns: readonly string[] = [],
-  aiStagedColumns: readonly string[] = []
+  aiStagedColumns: readonly string[] = [],
+  goalColumns: readonly string[] = []
 ): string[] {
   const statements = noteOrderColumnStatements(flashcardColumns, profileColumns);
   if (profileColumns.length > 0 && !profileColumns.includes("cloze_group_by_line")) {
@@ -28,6 +29,9 @@ export function addedColumnStatements(
   if (aiStagedColumns.length > 0 && !aiStagedColumns.includes("source_key")) {
     statements.push("ALTER TABLE ai_staged_cards ADD COLUMN source_key TEXT");
   }
+  for (const column of ["level", "fill"]) {
+    if (goalColumns.length > 0 && !goalColumns.includes(column)) statements.push(`ALTER TABLE study_goals ADD COLUMN ${column} TEXT`);
+  }
   return statements;
 }
 
@@ -37,7 +41,8 @@ export function ensureAddedColumns(db: RawDatabase): void {
     columnsOf(db, "flashcards"),
     columnsOf(db, "deckprofiles"),
     columnsOf(db, "ai_sessions"),
-    columnsOf(db, "ai_staged_cards")
+    columnsOf(db, "ai_staged_cards"),
+    columnsOf(db, "study_goals")
   );
   for (const sql of statements) {
     db.run(sql);

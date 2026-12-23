@@ -4,7 +4,8 @@ import { groupDayCounts, newCardLimit } from "../utils/daily-limits";
 import { studyDayKey, studyDayStart, studyDayStartAfter } from "../utils/date-utils";
 import { findScope, type ScopeKind } from "../utils/stats-scope";
 import { loadDeckOpenCountsAt } from "./DeckNumbers";
-import { ASSUMED_SECONDS, daysBetween } from "./goal-planner";
+import { NO_CARDS, type DayCards } from "./goal-days";
+import { ASSUMED_SECONDS, daysBetween, lateBefore } from "./goal-planner";
 import { goalDeckIds, goalProgress, lastStudyDay, loadGoalEntriesOf, type GoalDayPlan, type GoalEntry } from "./goal-progress";
 import { StatisticsService } from "./StatisticsService";
 import { loadStudyGoals, type StudyGoal } from "./study-goal";
@@ -165,21 +166,28 @@ export async function loadReminderScopes(
   return out;
 }
 
-/** New cards the goal still asks for on `day`, when nothing is studied before then. */
-function goalNewLeft(entry: GoalEntry, plan: GoalDayPlan | null, day: string, today: string): number {
-  if (day === today) return entry.newLeft;
+/** The goal's part of `day`, when nothing is studied before then and these cards are open. */
+function goalPartOn(
+  entry: GoalEntry,
+  plan: GoalDayPlan | null,
+  day: string,
+  setOn: string,
+  studied: DayCards,
+  open: { due: number; late: number; fresh: number }
+): CardPart {
   const counts = {
     total: entry.total,
     seen: entry.seen,
-    learnedToday: 0,
-    studiedToday: false,
+    studied,
     done: 0,
-    due: 0,
-    late: 0,
+    due: Math.max(0, open.due - open.late),
+    late: Math.min(open.due, open.late),
+    onLevel: entry.onLevel,
     lastStudied: null,
     dueBy: [],
   };
-  return goalProgress(entry.goal, counts, day, day, plan).newLeft;
+  const { due, late, newLeft } = goalProgress(entry.goal, counts, day, setOn, plan);
+  return { reviews: due + late, newCards: Math.min(newLeft, open.fresh) };
 }
 
 interface LearnedRow {
@@ -221,11 +229,16 @@ export async function loadReminderParts(
   const rollover = settings.review.nextDayStartsAt;
   const today = studyDayKey(now, rollover);
   const days = at.map((instant) => studyDayKey(instant, rollover));
+  // A goal's late cards are those due before its own cutoff on that day, read as one more instant.
+  const cutoffs = scopes.map(({ goal }) =>
+    at.map((instant, i) => (goal ? studyDayStartAfter(instant, rollover, lateBefore(goal.goal.studyDays, days[i])) : null))
+  );
   // Counts are read at rising instants, whatever order they were asked for in.
-  const order = at.map((instant, i) => ({ iso: instant.toISOString(), i })).sort((a, b) => (a.iso < b.iso ? -1 : a.iso > b.iso ? 1 : 0));
-  const step = new Map(order.map(({ i }, position) => [i, position]));
+  const instants = [...at, ...cutoffs.flat().filter((cutoff): cutoff is Date => cutoff !== null)];
+  const order = [...new Set(instants.map((instant) => instant.toISOString()))].sort();
+  const step = new Map(order.map((iso, position) => [iso, position]));
   const [open, decks, studied, learned, studiedAll] = await Promise.all([
-    loadDeckOpenCountsAt(db, order.map(({ iso }) => iso)),
+    loadDeckOpenCountsAt(db, order),
     db.getAllDecksWithProfiles(),
     db.getDailyReviewCountsBatch(rollover),
     db.querySql<LearnedRow>(
@@ -246,25 +259,25 @@ export async function loadReminderParts(
   };
   const cap = settings.review.hasGlobalReviewCap && settings.review.globalReviewCapAmount > 0 ? settings.review.globalReviewCapAmount : Infinity;
 
-  return scopes.map((scope) => {
+  return scopes.map((scope, index) => {
     const perDay = newCardsPerDay(scope, learned, limitOf, dayOf, today);
     return days.map((day, i): CardPart => {
-      const at = step.get(i) ?? 0;
+      const now = step.get(at[i].toISOString()) ?? 0;
       const raw = new Map(
-        scope.deckIds.map((id) => [id, { dueCount: open.get(id)?.due[at] ?? 0, newCount: open.get(id)?.fresh[at] ?? 0 }])
+        scope.deckIds.map((id) => [id, { dueCount: open.get(id)?.due[now] ?? 0, newCount: open.get(id)?.fresh[now] ?? 0 }])
       );
-      const { goal } = scope;
-      if (goal && daysBetween(day, goal.goal.targetDate) >= 0) {
-        const all = [...raw.values()];
-        return {
-          reviews: all.reduce((sum, counts) => sum + counts.dueCount, 0),
-          newCards: Math.min(
-            goalNewLeft(goal, scope.plan, day, today),
-            all.reduce((sum, counts) => sum + counts.newCount, 0)
-          ),
-        };
-      }
       const isToday = day === today;
+      const { goal } = scope;
+      const cutoff = cutoffs[index][i];
+      if (goal && cutoff && daysBetween(day, goal.date) >= 0) {
+        const all = [...raw.values()];
+        const passed = step.get(cutoff.toISOString()) ?? 0;
+        return goalPartOn(goal, scope.plan, day, studyDayKey(new Date(goal.goal.modified), rollover), isToday ? goal.studied : NO_CARDS, {
+          due: all.reduce((sum, counts) => sum + counts.dueCount, 0),
+          late: scope.deckIds.reduce((sum, id) => sum + (open.get(id)?.due[passed] ?? 0), 0),
+          fresh: all.reduce((sum, counts) => sum + counts.newCount, 0),
+        });
+      }
       const offered = groupDayCounts({ deckIds: scope.deckIds }, raw, profiles, isToday ? studiedToday : new Map());
       const capLeft = Math.max(0, cap - (isToday ? studiedAll : 0));
       const reviews = Math.min(offered.dueCount, capLeft);

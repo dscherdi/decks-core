@@ -1,14 +1,14 @@
 import { dateAfter, planGoal, weekdayOf } from "../../services/goal-planner";
 import { goalCover, loadGoalScopes } from "../../services/goal-cover";
-import { GoalRecall, goalsToday, loadGoalEntries } from "../../services/goal-progress";
+import { GoalRecall, goalSession, goalsToday, loadGoalEntries } from "../../services/goal-progress";
 import { Scheduler } from "../../services/Scheduler";
 import { StatisticsService } from "../../services/StatisticsService";
-import { EVERY_WEEKDAY, loadStudyGoals, moveStudyGoal, writeStudyGoal, type GoalTerms } from "../../services/study-goal";
+import { DEFAULT_GOAL_FILL, EVERY_WEEKDAY, loadStudyGoals, moveStudyGoal, writeStudyGoal, type GoalFill, type GoalTerms } from "../../services/study-goal";
 import { applyOp } from "../../services/SyncLog.handlers";
 import { DEFAULT_SETTINGS } from "../../settings";
 import type { IDatabaseService, ILogger, SyncLogEntry } from "../../index";
 import { DEFAULT_DECK_PROFILE } from "../../database/types";
-import { studyDayKey } from "../../utils/date-utils";
+import { studyDayKey, studyDayStart } from "../../utils/date-utils";
 import { findScope } from "../../utils/stats-scope";
 import { type ConformanceHost, syncNote, testDeck } from "./harness";
 
@@ -24,6 +24,8 @@ const terms = (days: number, more: Partial<GoalTerms> = {}): GoalTerms => ({
   studyDays: EVERY_WEEKDAY,
   minutes: null,
   cards: null,
+  level: null,
+  fill: DEFAULT_GOAL_FILL,
   ...more,
 });
 
@@ -70,7 +72,16 @@ export function describeStudyGoals(host: ConformanceHost): void {
     it("stores a goal, changes it and removes it", async () => {
       await writeStudyGoal(db, scope, terms(50, { studyDays: [5, 1], minutes: 15, cards: 12 }), "2026-12-22T10:00:00.000Z");
       expect(await loadStudyGoals(db)).toEqual([
-        { scope, targetDate: dateAfter(TODAY, 50), studyDays: [1, 5], minutes: 15, cards: 12, modified: "2026-12-22T10:00:00.000Z" },
+        {
+          scope,
+          targetDate: dateAfter(TODAY, 50),
+          studyDays: [1, 5],
+          minutes: 15,
+          cards: 12,
+          level: null,
+          fill: DEFAULT_GOAL_FILL,
+          modified: "2026-12-22T10:00:00.000Z",
+        },
       ]);
       // Two changes in one millisecond: the second one holds.
       await writeStudyGoal(db, scope, terms(60), "2026-12-22T10:00:00.000Z");
@@ -86,6 +97,15 @@ export function describeStudyGoals(host: ConformanceHost): void {
       await applyOp(db, "remote-dev", goalEntry(scope, null, at(3)), quiet);
       await applyOp(db, "remote-dev", goalEntry(scope, "2099-04-01", at(2)), quiet);
       expect(await loadStudyGoals(db)).toEqual([]);
+    });
+
+    it("keeps a goal's level and how it fills the days", async () => {
+      const fill: GoalFill = { newCards: 12, dueCards: 80, lateDays: null, order: ["due", "new", "late"], together: false, newOrder: "random" };
+      await writeStudyGoal(db, scope, terms(50, { level: "mastered", fill }), "2026-12-22T10:00:00.000Z");
+      expect((await loadStudyGoals(db))[0]).toMatchObject({ level: "mastered", fill });
+      // A device from before levels says nothing about the fill, and has no levels.
+      await applyOp(db, "remote-dev", goalEntry(scope, "2099-03-01", "2099-01-01T00:00:00.000Z"), quiet);
+      expect((await loadStudyGoals(db))[0]).toMatchObject({ targetDate: "2099-03-01", level: null, fill });
     });
 
     it("moves with a renamed deck and frees the old scope", async () => {
@@ -188,7 +208,7 @@ export function describeStudyGoals(host: ConformanceHost): void {
       await writeStudyGoal(db, scope, terms(20), new Date(Date.now() - 5 * DAY).toISOString());
       await learn(1, 3);
       const [entry] = await loadGoalEntries(db, DEFAULT_SETTINGS, new Map(), NOW);
-      expect(entry).toMatchObject({ missed: 2, status: "missed" });
+      expect(entry).toMatchObject({ missed: 2, status: "onTrack" });
     });
 
     it("prepares a deck's cards for planning, suspended ones left out", async () => {
@@ -198,7 +218,7 @@ export function describeStudyGoals(host: ConformanceHost): void {
       const stats = new StatisticsService(db, DEFAULT_SETTINGS);
       const study = await stats.getGoalStudy([deckId], NOW);
       if (!study) throw new Error("nothing to plan");
-      expect(study).toMatchObject({ today: TODAY, total: 19, seen: 4, learnedToday: 4, studiedToday: true });
+      expect(study).toMatchObject({ today: TODAY, total: 19, seen: 4, learnedToday: 4, reviewedToday: [], newOrder: "created" });
       expect(study.decks.map((deck) => [deck.unseen, deck.deck.cards.length])).toEqual([[15, 4]]);
       expect(planGoal(study, terms(10), undefined, 1)).toMatchObject({ cards: 19, seen: 19, newPerDay: 3 });
       expect(await stats.getGoalStudy([], NOW)).toBeNull();
@@ -210,6 +230,90 @@ export function describeStudyGoals(host: ConformanceHost): void {
       // One weekday twice, another once.
       for (const ago of [8, 15, 12]) await learn(1, ago);
       expect(await stats.getStudyWeekdays(NOW)).toEqual([weekdayOf(dateAfter(TODAY, -8))]);
+    });
+
+    describe("in a session", () => {
+      let second: string;
+
+      /** Marks the deck's first `count` new cards as learned long ago and due `dueIn` days from now. */
+      async function due(id: string, count: number, dueIn: number): Promise<void> {
+        const at = new Date(NOW.getTime() + dueIn * DAY).toISOString();
+        const before = new Date(NOW.getTime() - 40 * DAY).toISOString();
+        const cards = (await db.getFlashcardsByDeck(id)).filter((card) => card.state === "new");
+        for (const card of cards.slice(0, count)) {
+          await db.executeSql("UPDATE flashcards SET state = 'review', stability = 10, difficulty = 5, last_reviewed = ?, due_date = ? WHERE id = ?", [before, at, card.id]);
+        }
+      }
+
+      /** Studies the goal's session to its end and gives each card's deck and kind in turn. */
+      async function study(fill: Partial<GoalFill>, minutes: number | null = null): Promise<{ deck: string; kind: string }[]> {
+        await writeStudyGoal(db, "folder:Maths", terms(20, { minutes, fill: { ...DEFAULT_GOAL_FILL, ...fill } }), NOW.toISOString());
+        const [entry] = await loadGoalEntries(db, DEFAULT_SETTINGS, new Map());
+        const options = goalSession(entry);
+        if (!options) throw new Error("nothing to study");
+        const [{ id: profileId }] = await db.getAllProfiles();
+        const profile = await db.getProfileById(profileId);
+        if (!profile) throw new Error("no profile");
+        const group = {
+          type: "group" as const,
+          tag: "",
+          name: "Maths",
+          deckIds: entry.deckIds,
+          profile,
+          lastReviewed: null,
+          created: NOW.toISOString(),
+          modified: NOW.toISOString(),
+        };
+        const scheduler = new Scheduler(db, DEFAULT_SETTINGS, { createBackup: async () => undefined });
+        const { sessionId } = await scheduler.startReviewSessionForDeckGroup(group, new Date(), 25, options);
+        scheduler.setCurrentSession(sessionId);
+        const seen: { deck: string; kind: string }[] = [];
+        for (let i = 0; i < 100; i++) {
+          const card = await scheduler.getNextForDeckGroup(new Date(), group);
+          if (!card) break;
+          const kind = card.state === "new" ? "new" : card.dueDate < entry.lateBefore ? "late" : "due";
+          seen.push({ deck: card.deckId === second ? "b" : "a", kind });
+          await scheduler.rate(card.id, "easy", 4000);
+        }
+        return seen;
+      }
+      const kinds = (seen: { kind: string }[]) => ["due", "late", "new"].map((kind) => seen.filter((card) => card.kind === kind).length);
+
+      beforeEach(async () => {
+        second = await db.createDeck(testDeck({ id: "deck_second", filepath: "Maths/Algebra.md" }));
+        await syncNote(db, second, note(40, "Rule"));
+        // Due this very study day, and three days before it.
+        const hours = (NOW.getTime() - studyDayStart(NOW, DEFAULT_SETTINGS.review.nextDayStartsAt).getTime()) / DAY;
+        await due(deckId, 4, -hours / 2);
+        await due(second, 28, -3);
+      });
+
+      it("brings today's part of each kind, in the goal's order", async () => {
+        // 28 late cards over 14 days, and 28 new cards over 18 days.
+        const seen = await study({});
+        expect(kinds(seen)).toEqual([4, 2, 2]);
+        expect(seen.map(({ kind }) => kind).join(" ")).toBe("due due due due late late new new");
+        const other = await loadGoalEntries(db, DEFAULT_SETTINGS, new Map());
+        expect(other[0]).toMatchObject({ day: "done", newLeft: 0, due: 0, late: 0, open: { late: 26 } });
+      });
+
+      it("puts new cards or late ones first when the goal says so", async () => {
+        const newFirst = await study({ order: ["due", "new", "late"] });
+        expect(newFirst.map(({ kind }) => kind).join(" ")).toBe("due due due due new new late late");
+      });
+
+      it("takes new cards from every deck in step, or from one after another", async () => {
+        const decksOf = (seen: { deck: string; kind: string }[]) => seen.filter(({ kind }) => kind === "new").map(({ deck }) => deck);
+        // 16 new cards in the first deck and 12 in the second one.
+        const together = decksOf(await study({ newCards: 7, lateDays: null }));
+        expect(["a", "b"].map((deck) => together.filter((each) => each === deck).length)).toEqual([4, 3]);
+      });
+
+      it("finishes one deck before the next when asked to", async () => {
+        const seen = await study({ newCards: 14, together: false });
+        const fresh = seen.filter(({ kind }) => kind === "new").map(({ deck }) => deck);
+        expect(new Set(fresh.slice(0, 12)).size).toBe(1);
+      });
     });
   });
 }

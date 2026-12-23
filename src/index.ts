@@ -30,11 +30,15 @@ export * from "./database/note-order";
 export * from "./database/added-columns";
 export * from "./services/deck-archive";
 export * from "./services/study-goal";
+export * from "./services/goal-days";
 export * from "./services/goal-planner";
+export * from "./services/goal-changes";
 export * from "./services/goal-progress";
 export * from "./services/goal-cover";
 export * from "./services/goal-plans";
 export * from "./services/goal-search";
+export * from "./utils/goal-form";
+export * from "./utils/goal-road";
 export * from "./utils/goal-view";
 export * from "./services/deck-reminders";
 export * from "./services/untagged-decks";
@@ -1195,7 +1199,19 @@ export { formatMessage, formatSegments } from "./i18n/message";
 export type { MessageParams, MessageSegment } from "./i18n/message";
 export { SUPPORTED_LANGUAGES } from "./i18n/locales";
 export type { LanguageCode, LanguagePreference, Translations } from "./i18n/locales";
-export { choiceCounts, choiceServes, splitDue, type SessionCards, type SessionCardCounts } from "./utils/session-choice";
+export {
+  choiceCounts,
+  choiceServes,
+  lengthChoices,
+  SESSION_STEPS,
+  sessionStart,
+  splitDue,
+  typedNumber,
+  type SessionCards,
+  type SessionCardCounts,
+  type SessionLimits,
+  type SessionNumbers,
+} from "./utils/session-choice";
 export {
   addReading,
   cardsCredits,

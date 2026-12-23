@@ -143,11 +143,12 @@ export async function loadDeckForecasts(
   return byDeck;
 }
 
-/** Due cards per deck that fell due before today's study day began, as the deck list counts due cards. */
+/** Due cards per deck that fell due before today's study day began, or before `before`, as the deck list counts due cards. */
 export async function loadDeckLateCounts(
   service: QueryService,
   now: Date,
-  nextDayStartsAt: number
+  nextDayStartsAt: number,
+  before: string = studyDayStart(now, nextDayStartsAt).toISOString()
 ): Promise<Map<string, number>> {
   const nowIso = now.toISOString();
   const rows = await service.querySql<{ deck_id: string; n: number }>(
@@ -155,7 +156,7 @@ export async function loadDeckLateCounts(
     WHERE state = 'review' AND suspended_at IS NULL AND ${NOT_ARCHIVED} AND due_date < ? AND due_date <= ?
       AND (buried_until IS NULL OR buried_until <= ?)
     GROUP BY deck_id`,
-    [studyDayStart(now, nextDayStartsAt).toISOString(), nowIso, nowIso],
+    [before, nowIso, nowIso],
     { asObject: true }
   );
   return new Map(rows.map((row) => [row.deck_id, row.n]));
