@@ -4,14 +4,13 @@
  * gradability check for type-in questions.
  */
 
+import type { TypedGradingMode } from "../database/types";
 import { scanClozeDeletions } from "../utils/cloze-scanner";
 import { levenshteinDistance, levenshteinSimilarityAbove } from "../utils/string";
 
 const TOLERANT_MIN_LENGTH = 4;
 const TOLERANT_SIMILARITY_PCT = 85;
 const MAX_GRADABLE_ANSWER_LENGTH = 120;
-/** Longest expected answer graded by meaning. */
-export const MAX_MEANING_ANSWER_LENGTH = 600;
 
 const EMBED_REGEX = /!\[\[[^\]]*\]\]|!\[[^\]]*\]\([^)]*\)/g;
 const WIKILINK_REGEX = /\[\[([^\]|]*)(?:\|([^\]]*))?\]\]/g;
@@ -115,15 +114,33 @@ export type TypeInGradability =
  * String modes only (callers skip this under self-grading): an embed-only
  * or over-long answer cannot be honestly string-graded.
  */
-export function checkTypeInGradability(
-  answerLine: string,
-  maxLength = MAX_GRADABLE_ANSWER_LENGTH
-): TypeInGradability {
+export function checkTypeInGradability(answerLine: string): TypeInGradability {
   const normalized = normalizeExamAnswer(answerLine);
-  if (normalized === "" || normalized.length > maxLength) {
+  if (normalized === "" || normalized.length > MAX_GRADABLE_ANSWER_LENGTH) {
     return { gradable: false, reason: "answer-too-long" };
   }
   return { gradable: true, answer: answerLine };
+}
+
+/** The whole answer as written: the cloze target, else the back. */
+export function wholeAnswerOf(back: string, clozeText: string | null | undefined): string {
+  return (clozeText?.trim() ? clozeText : back).trim();
+}
+
+/** What an answer is held against: by meaning the whole answer, else the line the string modes compare. */
+export function examExpectedAnswer(
+  back: string,
+  clozeText: string | null | undefined,
+  typedGrading: TypedGradingMode
+): string {
+  return typedGrading === "meaning" ? wholeAnswerOf(back, clozeText) : getTypeInAnswerLine(back, clozeText);
+}
+
+/** Whether a mode can mark against this answer; a back that is only a picture leaves no text to compare. */
+export function expectedAnswerFits(answer: string, typedGrading: TypedGradingMode): boolean {
+  if (typedGrading === "self") return true;
+  if (typedGrading === "meaning") return stripInlineMarkdown(answer).trim() !== "";
+  return checkTypeInGradability(answer).gradable;
 }
 
 const NUMBER_REGEX = /(?:(?<![\p{L}\p{N}])[-\u2212])?\d+(?:[ ,.\u00a0\u202f']\d{3})*(?:[.,]\d+)?/gu;
@@ -199,19 +216,37 @@ function answerWords(text: string): string {
     .replace(/^the /, "");
 }
 
+const PAIRED_EMPHASIS = [/(\*\*|__|==|~~)(?=\S)([^\n]*?\S)\1/g, /(?<![\p{L}\p{N}*_])([*_])(?=\S)([^*_\n]*?\S)\1(?![\p{L}\p{N}*_])/gu];
+
+/** The text without its bold, italic and highlight marks; a lone `_` or `*` stays, as in x_1 or a*b. */
+function withoutEmphasis(text: string): string {
+  return PAIRED_EMPHASIS.reduce((out, mark) => out.replace(mark, "$2"), text);
+}
+
+/** Marks that change a formula: operators, powers, indices, primes, a factorial, a minus that is no hyphen. */
+const SIGN_REGEX = /[\p{Sm}^_*/\\]|(?<!\p{L})-|-(?!\p{L})|(?<=\p{L})['\u2032](?!\p{L})|(?<=(?<![\p{L}\p{N}])[\p{L}\p{N}]|\))!/gu;
+
+function signsIn(text: string): string {
+  return (text.replace(/\u2212/g, "-").match(SIGN_REGEX) ?? []).join("");
+}
+
+/** Whitespace and the marks around code and maths do not count when an answer is compared as written. */
+function asWritten(text: string): string {
+  return text.replace(/[\s`$]+/g, "");
+}
+
 /**
- * What "By meaning" grading settles on the device: an empty answer, code typed
- * exactly, the same words, or the same value. No edit distance: one letter or
- * one "not" can change the meaning, so anything else goes to the backend (null).
+ * What "By meaning" settles on the device: an empty answer, the same text, words or value.
+ * One letter, one sign or one "not" can change the meaning, so the rest goes to the backend (null).
  */
 export function localMeaningVerdict(
   given: string,
   expected: string
 ): { correct: boolean; method: "meaning" | "exact" | "numeric" } | null {
   if (given.trim() === "") return { correct: false, method: "meaning" };
-  if (looksLikeCodeAnswer(expected)) {
-    return given.replace(/\s+/g, "") === expected.replace(/\s+/g, "") ? { correct: true, method: "exact" } : null;
-  }
-  if (answerWords(given) === answerWords(expected)) return { correct: true, method: "exact" };
-  return numericAnswerVerdict(given, expected) === true ? { correct: true, method: "numeric" } : null;
+  const plain = withoutEmphasis(expected);
+  if (asWritten(given) === asWritten(plain)) return { correct: true, method: "exact" };
+  if (looksLikeCodeAnswer(plain) || signsIn(given) !== signsIn(plain)) return null;
+  if (answerWords(given) === answerWords(plain)) return { correct: true, method: "exact" };
+  return numericAnswerVerdict(given, plain) === true ? { correct: true, method: "numeric" } : null;
 }

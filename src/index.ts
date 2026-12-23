@@ -187,7 +187,6 @@ export {
   numericAnswerVerdict,
   localMeaningVerdict,
   looksLikeCodeAnswer,
-  MAX_MEANING_ANSWER_LENGTH,
 } from "./services/ExamGrading";
 export type { TypeInGradability } from "./services/ExamGrading";
 export { shuffleInPlace, sampleWithoutReplacement } from "./utils/sampling";
@@ -216,16 +215,28 @@ export {
   buildExamSetupPool,
   drawExamQuestions,
   examQuestionText,
+  examAnswerMarkdown,
   examUnits,
   sampleExamUnits,
   groupExamExercises,
   EXAM_TARGET_BLANK,
   EXAM_INERT_BLANK,
+  MAX_EXAM_ANSWER_LENGTH,
 } from "./services/ExamAttempt";
+export {
+  answerFromDraft,
+  answerImageUrl,
+  emptyAnswerDraft,
+  isDrawnAnswer,
+} from "./services/exam-answer-draft";
+export type { ExamAnswerDraft, ExamAnswerWay } from "./services/exam-answer-draft";
+export { drawInkStroke, hasInk, inkFrame, paintInk } from "./utils/ink";
+export type { InkPoint, InkStroke, InkTool } from "./utils/ink";
 export type {
   ExamExercise,
   ExamMaterial,
   ExamQuestion,
+  ExamAnswerImage,
   ExamGivenAnswer,
   ExamQuestionOutcome,
   ExamSkipReason,
@@ -280,8 +291,8 @@ export {
 } from "./services/DeckNumbers";
 export type { DeckLevels, LevelCounts, OpenCountsAt, RecentDeck } from "./services/DeckNumbers";
 export { studyStreak, type StudyStreak } from "./utils/streak";
-export { judgePending } from "./services/ExamJudging";
-export type { ExamJudge, ExamJudgeVerdict, JudgeOutcome } from "./services/ExamJudging";
+export { judgePending, judgeTimeoutMs } from "./services/ExamJudging";
+export type { ExamJudge, ExamJudgement, ExamJudgeVerdict, JudgeOutcome } from "./services/ExamJudging";
 export { FsrsOptimizationService, type TrainedWeights, type WeightModel, type WeightTrainer } from "./services/FsrsOptimizationService";
 export { createWasmTrainer, FsrsTrainerError } from "./services/fsrs-wasm-trainer";
 export { allMemoryReviews, cardMemoryReviews, memoryReviewOf, type MemoryReviewRow } from "./services/memory-history";
@@ -453,12 +464,8 @@ export {
   DECKS_PRO_DEFAULT_BASE_URL,
   DECKS_PRO_SITE_URL,
   PROVIDER_MODELS,
-  DECKS_TIER_FAST,
-  DECKS_TIER_QUALITY,
-  ocrSentinelForTier,
-  critiqueSentinelForTier,
-  DECKS_CRITIQUE_FAST,
-  DECKS_CRITIQUE_QUALITY,
+  DECKS_PRO_MODEL,
+  DECKS_OCR,
   DECKS_CHAT,
   DECKS_GRADE,
   DECKS_CONCEPT_MAP,
@@ -466,8 +473,7 @@ export {
   DECKS_EMBED,
   DECKS_CONCEPTS,
   DECKS_DOCUMENT_MAP,
-  DECKS_CARD_CHECK,
-  DECKS_QUALITY_CHECK,
+  DECKS_CARD_REVIEW,
   DECKS_OCCLUSION,
 } from "./services/ai/models";
 export type { AiModelOption } from "./services/ai/models";
@@ -484,10 +490,10 @@ export type {
   WholeSource,
 } from "./services/ai/AiGenerationService";
 export { AiCardCheckService } from "./services/ai/AiCardCheckService";
-export type { CardCheckResult } from "./services/ai/AiCardCheckService";
-export { checkBatches, checkBatchesOver, findingOf, findingVerdict, mayBeWrong, parseCardCheck, suggestedCard } from "./services/ai/card-check";
-export type { CardFinding, CheckBatch, CheckedCard } from "./services/ai/card-check";
-export { NEEDS_LOOK_SQL, joinVerdicts, parseQualityCheck, qualityVerdict, wordingOf, worthOf } from "./services/ai/quality-check";
+export type { CardCheckJob, CardOutcome } from "./services/ai/AiCardCheckService";
+export { checkBatchesFor, findingOf, mayBeWrong, suggestedCard } from "./services/ai/card-check";
+export type { CardFinding, CheckBatch, CheckedCard, CheckSource } from "./services/ai/card-check";
+export { NEEDS_LOOK_SQL, wordingOf, worthOf } from "./services/ai/quality-check";
 export type { QualityFinding } from "./services/ai/quality-check";
 export type { ChunkContext } from "./services/ai/document-context";
 export {
@@ -668,7 +674,7 @@ export {
   type SourceUnit,
 } from "./services/ai/source-units";
 export { AiCritiqueService } from "./services/ai/AiCritiqueService";
-export { AiGradingService, GRADE_CHUNK_SIZE } from "./services/ai/AiGradingService";
+export { AiGradingService } from "./services/ai/AiGradingService";
 export {
   AiOcclusionService,
   OCCLUSION_IMAGE_EDGE,
@@ -1212,6 +1218,7 @@ export {
   type SessionLimits,
   type SessionNumbers,
 } from "./utils/session-choice";
+export { splitBreadcrumb, titleMarkdown } from "./utils/title-markdown";
 export {
   addReading,
   cardsCredits,

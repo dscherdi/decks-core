@@ -16,14 +16,13 @@ import type {
 } from "../database/types";
 import { classifyExamBody, type ExamBodyClassification, type ExamOption } from "./ExamClassifier";
 import {
-  checkTypeInGradability,
-  getTypeInAnswerLine,
+  examExpectedAnswer,
+  expectedAnswerFits,
   isCodeCloze,
   indexSetsEqual,
   isTypedAnswerCorrect,
   localMeaningVerdict,
-  MAX_MEANING_ANSWER_LENGTH,
-  stripInlineMarkdown,
+  wholeAnswerOf,
 } from "./ExamGrading";
 import { sampleWithoutReplacement, shuffleInPlace } from "../utils/sampling";
 import { lineAlone, replaceClozeDeletions, scanClozeDeletions } from "../utils/cloze-scanner";
@@ -53,6 +52,8 @@ export interface ExamQuestion {
   options: ExamOption[] | null; // file order — grading indices
   displayOrder: number[] | null; // presentation permutation
   expectedAnswer: string | null;
+  /** The whole answer as written, for the student to compare their own with; null for options. */
+  wholeAnswer: string | null;
   /** The answer is code: shown as written, not as markdown. */
   answerInCode?: boolean;
   isCloze: boolean;
@@ -64,16 +65,31 @@ export interface ExamQuestion {
   material: ExamMaterial | null;
 }
 
+/** A drawn or photographed answer. */
+export interface ExamAnswerImage {
+  mimeType: string;
+  dataBase64: string;
+}
+
 export type ExamGivenAnswer =
   | { kind: "options"; selected: number[] }
-  | { kind: "typed"; text: string; selfVerdict: boolean | null };
+  | { kind: "typed"; text: string; selfVerdict: boolean | null }
+  /** `label` names the picture ("Drawing") where nothing was read from it. */
+  | { kind: "picture"; image: ExamAnswerImage; label: string; selfVerdict: boolean | null };
 
 export interface ExamQuestionOutcome {
   index: number;
   isCorrect: boolean;
   gradingMethod: ExamGradingMethod;
   correctAnswerText: string;
+  /** The typed text or chosen options; for a picture, what was read from it. */
   givenAnswerText: string;
+  /** What was wrong or missing, for the results on screen. */
+  note?: string;
+  /** Text was read from the picture. */
+  read?: boolean;
+  /** The picture itself, for the results on screen. */
+  image?: ExamAnswerImage;
 }
 
 export type ExamSkipReason =
@@ -82,7 +98,7 @@ export type ExamSkipReason =
   | "invalid-question"
   | "answer-too-long";
 
-/** A typed answer for the backend to judge by meaning. */
+/** An answer for the backend to judge by meaning: typed, or a picture with `given` empty. */
 export interface ExamJudgeItem {
   /** The question index, as a string. */
   id: string;
@@ -90,13 +106,36 @@ export interface ExamJudgeItem {
   expected: string;
   given: string;
   context?: string;
+  image?: ExamAnswerImage;
 }
 
-const JUDGE_CONTEXT_LENGTH = 1000;
+/** What a judged answer came back with. */
+export interface ExamJudgeRemarks {
+  /** What was wrong or missing. */
+  note?: string;
+  /** What was read from a picture. */
+  read?: string;
+}
+
+/** The longest typed answer that is judged, in characters. */
+export const MAX_EXAM_ANSWER_LENGTH = 6000;
+const JUDGE_LIMITS = { prompt: 4000, expected: 6000, context: 1500 };
 
 export interface ExamPool {
   eligible: ExamQuestion[];
   skipped: Array<{ card: Flashcard; reason: ExamSkipReason }>;
+}
+
+/** An answer key as markdown: a blank inside code stays code. */
+export function examAnswerMarkdown(question: Pick<ExamQuestion, "answerInCode">, text: string): string {
+  if (!question.answerInCode || !text.trim()) return text;
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  if (text.includes("\n")) {
+    const fence = "`".repeat(Math.max(3, longest + 1));
+    return `${fence}\n${text}\n${fence}`;
+  }
+  const ticks = "`".repeat(longest + 1);
+  return longest > 0 ? `${ticks} ${text} ${ticks}` : `${ticks}${text}${ticks}`;
 }
 
 function truncatePrompt(text: string): string {
@@ -126,16 +165,17 @@ function buildClozeContext(
   return showContext ? blanked : lineAlone(blanked, targetLineIndex);
 }
 
-/** A typed answer that string grading cannot judge honestly is left out. */
-function typedAnswerFits(answer: string, typedGrading: TypedGradingMode): boolean {
-  if (typedGrading === "self") return true;
-  const maxLength = typedGrading === "meaning" ? MAX_MEANING_ANSWER_LENGTH : undefined;
-  return checkTypeInGradability(answer, maxLength).gradable;
+/** A blanked sentence cut to the limit around its target, which must stay in view. */
+function cutAroundBlank(sentence: string, blank: string, limit: number): string {
+  if (sentence.length <= limit) return sentence;
+  const middle = sentence.indexOf(blank) + Math.floor(blank.length / 2);
+  const start = Math.min(Math.max(0, middle - Math.floor(limit / 2)), sentence.length - limit);
+  return sentence.slice(start, start + limit);
 }
 
 type ExerciseDraft = Pick<
   ExamQuestion,
-  "kind" | "stem" | "options" | "expectedAnswer" | "answerInCode" | "isCloze" | "clozeContext" | "notes"
+  "kind" | "stem" | "options" | "expectedAnswer" | "wholeAnswer" | "answerInCode" | "isCloze" | "clozeContext" | "notes"
 >;
 
 /** An exercise card as its questions: one per checklist or typed answer, one per blank. */
@@ -151,18 +191,18 @@ function exerciseQuestions(
   for (const item of exercise.items) {
     const typed = { kind: "type-in" as const, options: null, notes: item.notes };
     if (item.kind === "choice") {
-      drafts.push({ kind: "multiple-choice", stem: item.stem, options: item.options, expectedAnswer: null, isCloze: false, clozeContext: null, notes: item.notes });
+      drafts.push({ kind: "multiple-choice", stem: item.stem, options: item.options, expectedAnswer: null, wholeAnswer: null, isCloze: false, clozeContext: null, notes: item.notes });
     } else if (item.kind === "typed") {
-      const answer = getTypeInAnswerLine(item.answer, null);
-      if (typedAnswerFits(answer, typedGrading)) {
-        drafts.push({ ...typed, stem: item.stem, expectedAnswer: answer, isCloze: false, clozeContext: null });
+      const answer = examExpectedAnswer(item.answer, null, typedGrading);
+      if (expectedAnswerFits(answer, typedGrading)) {
+        drafts.push({ ...typed, stem: item.stem, expectedAnswer: answer, wholeAnswer: wholeAnswerOf(item.answer, null), isCloze: false, clozeContext: null });
       } else {
         tooLong = true;
       }
     } else {
       for (const deletion of scanClozeDeletions(item.text)) {
-        const answer = getTypeInAnswerLine(item.text, deletion.text);
-        if (!typedAnswerFits(answer, typedGrading)) {
+        const answer = examExpectedAnswer(item.text, deletion.text, typedGrading);
+        if (!expectedAnswerFits(answer, typedGrading)) {
           tooLong = true;
           continue;
         }
@@ -170,6 +210,7 @@ function exerciseQuestions(
           ...typed,
           stem: item.stem,
           expectedAnswer: answer,
+          wholeAnswer: wholeAnswerOf(item.text, deletion.text),
           answerInCode: deletion.inCode,
           isCloze: true,
           clozeContext: buildClozeContext(item.text, deletion.order, showClozeContext),
@@ -217,6 +258,7 @@ function buildQuestions(
         stem: classified.stem ? `${card.front}\n\n${classified.stem}` : card.front,
         options: classified.options,
         expectedAnswer: null,
+        wholeAnswer: null,
         isCloze: false,
         clozeContext: null,
       }],
@@ -239,19 +281,16 @@ function buildQuestions(
     const isCloze = card.type === "cloze";
     // A cloze written in the front has no back; the front is the sentence to blank.
     const frontCloze = isCloze && card.back.trim() === "";
-    const answerLine = getTypeInAnswerLine(card.back, isCloze ? card.clozeText : null);
-    if (typedGrading !== "self") {
-      const maxLength = typedGrading === "meaning" ? MAX_MEANING_ANSWER_LENGTH : undefined;
-      const gradability = checkTypeInGradability(answerLine, maxLength);
-      if (!gradability.gradable) return { questions: [], skip: "answer-too-long" };
-    }
+    const answer = examExpectedAnswer(card.back, isCloze ? card.clozeText : null, typedGrading);
+    if (!expectedAnswerFits(answer, typedGrading)) return { questions: [], skip: "answer-too-long" };
     return {
       questions: [{
         ...base,
         kind: "type-in",
         stem: frontCloze ? "" : card.front,
         options: null,
-        expectedAnswer: answerLine,
+        expectedAnswer: answer,
+        wholeAnswer: wholeAnswerOf(card.back, isCloze ? card.clozeText : null),
         answerInCode: isCloze && isCodeCloze(card.back, card.clozeText),
         isCloze,
         clozeContext: isCloze
@@ -442,8 +481,8 @@ export class ExamAttempt {
   private readonly startedAt: Date;
   private readonly answers = new Map<number, ExamGivenAnswer>();
   private readonly locked = new Map<number, ExamQuestionOutcome>();
-  /** Meaning verdicts, bound to the text they judged. */
-  private readonly judgements = new Map<number, { text: string; correct: boolean }>();
+  /** Meaning verdicts, bound to the answer they judged; `correct` is null where the check was unsure. */
+  private readonly judgements = new Map<number, ExamJudgeRemarks & { answer: string; correct: boolean | null }>();
   private readonly screenTimeMs = new Map<number, number>();
 
   constructor(input: {
@@ -489,7 +528,7 @@ export class ExamAttempt {
   setSelfVerdict(i: number, correct: boolean): void {
     if (this.locked.has(i)) return;
     const given = this.answers.get(i);
-    if (given?.kind === "typed") {
+    if (given && given.kind !== "options") {
       this.answers.set(i, { ...given, selfVerdict: correct });
     }
   }
@@ -498,6 +537,7 @@ export class ExamAttempt {
     const given = this.answers.get(i);
     if (!given) return false;
     if (given.kind === "options") return given.selected.length > 0;
+    if (given.kind === "picture") return true;
     return given.text.trim() !== "" || given.selfVerdict !== null;
   }
 
@@ -534,18 +574,29 @@ export class ExamAttempt {
   private localVerdict(i: number): { correct: boolean; method: ExamGradingMethod } | null {
     const question = this.questions[i];
     const given = this.answers.get(i);
+    if (given?.kind === "picture") return null;
     const text = given?.kind === "typed" ? given.text : "";
     const expected = question.expectedAnswer ?? "";
     return localMeaningVerdict(text, expected);
   }
 
-  private judgementFor(i: number): boolean | null {
+  /** The answer as the backend is sent it, which a verdict is tied to. */
+  private judgedAnswer(i: number): string | null {
     const given = this.answers.get(i);
-    const judged = this.judgements.get(i);
-    return given?.kind === "typed" && judged && judged.text === given.text ? judged.correct : null;
+    if (given?.kind === "typed") return given.text.slice(0, MAX_EXAM_ANSWER_LENGTH);
+    return given?.kind === "picture" ? given.image.dataBase64 : null;
   }
 
-  /** Typed answers under meaning grading that still need the backend's verdict. */
+  private judgementFor(i: number): (ExamJudgeRemarks & { correct: boolean | null }) | null {
+    const judged = this.judgements.get(i);
+    return judged && judged.answer === this.judgedAnswer(i) ? judged : null;
+  }
+
+  private judgedCorrect(i: number): boolean | null {
+    return this.judgementFor(i)?.correct ?? null;
+  }
+
+  /** Answers under meaning grading that still need the backend's verdict. */
   pendingJudgements(indices?: readonly number[]): ExamJudgeItem[] {
     if (this.settings.typedGrading !== "meaning") return [];
     const items: ExamJudgeItem[] = [];
@@ -553,48 +604,44 @@ export class ExamAttempt {
       const question = this.questions[i];
       const given = this.answers.get(i);
       if (!question || question.kind !== "type-in" || this.locked.has(i)) continue;
-      if (given?.kind !== "typed" || given.selfVerdict !== null) continue;
-      if (this.localVerdict(i) !== null || this.judgementFor(i) !== null) continue;
-      items.push({ id: String(i), ...this.judgePayload(question), given: given.text });
+      if (!given || given.kind === "options" || given.selfVerdict !== null) continue;
+      if (this.localVerdict(i) !== null || this.judgedCorrect(i) !== null) continue;
+      const item = { id: String(i), ...this.judgePayload(question) };
+      if (given.kind === "typed") {
+        items.push({ ...item, given: given.text.slice(0, MAX_EXAM_ANSWER_LENGTH) });
+      } else if (given.image.dataBase64) {
+        items.push({ ...item, given: "", image: { mimeType: given.image.mimeType, dataBase64: given.image.dataBase64 } });
+      }
     }
     return items;
   }
 
   private judgePayload(question: ExamQuestion): { prompt: string; expected: string; context?: string } {
-    const expected = question.expectedAnswer ?? "";
+    const expected = (question.expectedAnswer ?? "").slice(0, JUDGE_LIMITS.expected);
     if (question.isCloze && question.clozeContext) {
-      const sentence = question.clozeContext
-        .split(EXAM_TARGET_BLANK)
-        .map((part) => part.split(EXAM_INERT_BLANK).map(stripInlineMarkdown).join(EXAM_INERT_BLANK))
-        .join("[____]");
-      return { prompt: `${question.stem}\n\n${sentence}`.trim(), expected };
+      const blank = "[____]";
+      const sentence = `${question.stem}\n\n${question.clozeContext.split(EXAM_TARGET_BLANK).join(blank)}`.trim();
+      return { prompt: cutAroundBlank(sentence, blank, JUDGE_LIMITS.prompt), expected };
     }
-    const rest = stripInlineMarkdown(question.material ? question.material.body : question.card.back)
-      .split("\n")
-      .map((l) => l.trim())
-      .filter((l) => l !== "" && l !== expected)
-      .join("\n")
-      .slice(0, JUDGE_CONTEXT_LENGTH);
-    return { prompt: question.stem, expected, ...(rest ? { context: rest } : {}) };
+    const context = question.material?.body.trim().slice(0, JUDGE_LIMITS.context);
+    return { prompt: question.stem.slice(0, JUDGE_LIMITS.prompt), expected, ...(context ? { context } : {}) };
   }
 
-  /** Record the backend's verdict for the text it judged; ignored once the answer changed. */
-  applyJudgement(i: number, text: string, correct: boolean): void {
-    if (this.locked.has(i)) return;
-    const given = this.answers.get(i);
-    if (given?.kind !== "typed" || given.text !== text) return;
-    this.judgements.set(i, { text, correct });
+  /** Record the verdict (null: unsure) and remarks for the text or picture data that was judged; ignored once the answer changed. */
+  applyJudgement(i: number, answer: string, correct: boolean | null, remarks: ExamJudgeRemarks = {}): void {
+    if (this.locked.has(i) || this.judgedAnswer(i) !== answer) return;
+    this.judgements.set(i, { ...remarks, answer, correct });
   }
 
   /** Whether the student must grade this answer themselves. */
   needsSelfVerdict(i: number): boolean {
     const question = this.questions[i];
     const given = this.answers.get(i);
-    if (!question || question.kind !== "type-in" || given?.kind !== "typed") return false;
+    if (!question || question.kind !== "type-in" || !given || given.kind === "options") return false;
     if (this.locked.has(i) || given.selfVerdict !== null) return false;
     if (this.settings.typedGrading === "self") return true;
     if (this.settings.typedGrading !== "meaning") return false;
-    return this.localVerdict(i) === null && this.judgementFor(i) === null;
+    return this.localVerdict(i) === null && this.judgedCorrect(i) === null;
   }
 
   private grade(i: number): ExamQuestionOutcome {
@@ -618,24 +665,26 @@ export class ExamAttempt {
 
     const expected = question.expectedAnswer ?? "";
     const typedText = given?.kind === "typed" ? given.text : "";
+    const selfVerdict = given && given.kind !== "options" ? given.selfVerdict : null;
+    const judgement = this.judgementFor(i);
     const mode = this.settings.typedGrading;
     let isCorrect: boolean;
     let gradingMethod: ExamGradingMethod;
     if (mode === "self") {
       gradingMethod = "self";
-      isCorrect = given?.kind === "typed" && given.selfVerdict === true;
+      isCorrect = selfVerdict === true;
     } else if (mode === "meaning") {
       const local = this.localVerdict(i);
-      const judged = this.judgementFor(i);
+      const judged = judgement?.correct ?? null;
       if (local) {
         gradingMethod = local.method;
         isCorrect = local.correct;
       } else if (judged !== null) {
         gradingMethod = "meaning";
         isCorrect = judged;
-      } else if (given?.kind === "typed" && given.selfVerdict !== null) {
+      } else if (selfVerdict !== null) {
         gradingMethod = "self";
-        isCorrect = given.selfVerdict;
+        isCorrect = selfVerdict;
       } else {
         gradingMethod = "meaning";
         isCorrect = false;
@@ -648,8 +697,10 @@ export class ExamAttempt {
       index: i,
       isCorrect,
       gradingMethod,
-      correctAnswerText: expected,
-      givenAnswerText: typedText,
+      correctAnswerText: mode === "self" ? (question.wholeAnswer ?? expected) : expected,
+      givenAnswerText: given?.kind === "picture" ? (judgement?.read ?? given.label) : typedText,
+      ...(judgement?.note && gradingMethod === "meaning" && !isCorrect ? { note: judgement.note } : {}),
+      ...(given?.kind === "picture" ? { image: given.image, read: !!judgement?.read } : {}),
     };
   }
 
