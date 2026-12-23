@@ -25,8 +25,8 @@ export interface CritiqueResult {
   debug?: CritiqueDebugInfo;
 }
 
-/** The second pass over generated cards: one batched call per round,
- *  non-streaming. */
+/** The second pass over generated cards on the person's own key: one batched
+ *  call per round, non-streaming. */
 export class AiCritiqueService {
   constructor(
     private readonly http: HttpClient,
@@ -44,18 +44,13 @@ export class AiCritiqueService {
     }
 
     const provider = createProvider(config, this.http);
-    const serverSide = provider.buildsPromptServerSide?.() === true;
-    const { system, user } = serverSide
-      ? { system: "", user: "" }
-      : buildCritiqueMessages(req);
+    const { system, user } = buildCritiqueMessages(req);
 
     this.logger?.debug(`AI critique of ${req.cards.length} cards`);
 
     const raw = await provider.complete({
       system,
       user,
-      rawCritique: serverSide ? req.cards : undefined,
-      rawCardType: req.cardType,
       // Labelled delimited text, as the cards use: two providers refuse a JSON
       // response format outright.
       json: false,

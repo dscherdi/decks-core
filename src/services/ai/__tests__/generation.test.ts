@@ -188,7 +188,6 @@ describe("Decks Pro server-side prompt", () => {
         prompt: "go",
         sourceContext: "Paris is the capital.",
         generatedSoFar: [card("Q1", "A1")],
-        category: "stem",
       },
       { onCard: () => {} },
     );
@@ -199,7 +198,6 @@ describe("Decks Pro server-side prompt", () => {
     expect(body.source).toBe("Paris is the capital.");
     expect(body.prompt).toBe("go");
     expect(body.generatedSoFar).toEqual([{ front: "Q1", back: "A1", notes: "" }]);
-    expect(body.category).toBe("stem");
     expect(body.format).toBe("markdown");
     expect(body.stream).toBe(true);
   });

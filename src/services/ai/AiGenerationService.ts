@@ -180,7 +180,6 @@ export class AiGenerationService {
           rawGeneratedSoFar: req.generatedSoFar,
           rawRefining: req.refining,
           rawCardType: req.cardType,
-          category: req.category,
           images: req.images,
           json: false,
         }

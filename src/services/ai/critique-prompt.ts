@@ -30,7 +30,7 @@ export const RUBRIC_CODES = [
   // Scenario faults: questions that share a case can fail together.
   "case_not_needed",
   "cross_cue",
-  // From the checks beside the rubric, never from the rubric; see card-check.ts and quality-check.ts.
+  // Never from the rubric; see card-check.ts and quality-check.ts.
   "wrong_fact",
   "misleading",
   "ambiguous",
@@ -110,7 +110,7 @@ export function serializeForCritique(cards: readonly CritiqueCard[]): string {
     .join("\n\n");
 }
 
-/** Messages for a bring-your-own-key critique. The backend builds its own. */
+/** Messages for a critique on the person's own key. */
 export function buildCritiqueMessages(req: CritiqueRequest): {
   system: string;
   user: string;

@@ -7,7 +7,7 @@ import {
   diffFields,
   buildMessages,
 } from "../refactor-prompt";
-import { DECKS_TIER_FAST } from "../models";
+import { DECKS_PRO_MODEL } from "../models";
 import { AiError } from "../types";
 import type { AiProviderConfig, RefactorFieldSet } from "../types";
 
@@ -211,7 +211,7 @@ describe("DecksProProvider", () => {
       ),
     );
     const provider = createProvider(
-      { provider: "decks-pro", model: DECKS_TIER_FAST, apiKey: "DECKS-abc" },
+      { provider: "decks-pro", model: DECKS_PRO_MODEL, apiKey: "DECKS-abc" },
       http,
     );
     await provider.complete({ system: "system", user: "user" });
@@ -220,7 +220,7 @@ describe("DecksProProvider", () => {
     expect(req.headers["Authorization"]).toBe("Bearer DECKS-abc");
     const body = JSON.parse(req.body ?? "{}");
     // The tier sentinel travels as-is; the backend decides what to run.
-    expect(body.model).toBe(DECKS_TIER_FAST);
+    expect(body.model).toBe(DECKS_PRO_MODEL);
     expect(body.response_format).toBeUndefined();
   });
 
@@ -231,7 +231,7 @@ describe("DecksProProvider", () => {
     const provider = createProvider(
       {
         provider: "decks-pro",
-        model: DECKS_TIER_FAST,
+        model: DECKS_PRO_MODEL,
         apiKey: "DECKS-abc",
         baseUrl: "http://localhost:8787",
       },
@@ -535,7 +535,7 @@ describe("AiRefactoringService.refactorCard", () => {
     );
     const svc = new AiRefactoringService(http);
     await svc.refactorCard(
-      { provider: "decks-pro", model: "decks-tier-quality", apiKey: "k" },
+      { provider: "decks-pro", model: "decks-tier-fast", apiKey: "k" },
       { current: headerParaCard, instructions: "shorten" },
     );
     const body = JSON.parse(http.requests[0].body ?? "{}");

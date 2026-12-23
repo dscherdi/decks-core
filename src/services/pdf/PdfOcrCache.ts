@@ -39,7 +39,7 @@ export interface OcrProgress {
 /** Per-page OCR exchange surfaced to the debug panel (only on a cache miss). */
 export interface OcrDebugEntry {
   page: number;
-  /** OCR sentinel (`decks-ocr-*`) sent to the backend. */
+  /** The model the page was read with. */
   model: string;
   system: string;
   user: string;
@@ -50,8 +50,8 @@ export interface OcrDebugEntry {
 
 /**
  * Per-page OCR text store. Renders selected PDF pages to images and transcribes
- * them, caching each page's text under `<pdfHash>/<ocrModel>/<page>.md` — so each
- * tier caches separately and a repeat run reads from disk without a model call.
+ * them, caching each page's text under `<pdfHash>/<ocrModel>/<page>.md`, so a
+ * repeat run reads from disk without a model call.
  */
 export class PdfOcrCache {
   /** Pages being transcribed now, so a second reader waits instead of asking again. */
@@ -110,7 +110,7 @@ export class PdfOcrCache {
     }
   }
 
-  /** OCR a single image via the tier's OCR model, retrying transient errors. */
+  /** OCR a single image, retrying transient errors. */
   private async ocrImage(
     image: RefactorImage,
     ocrModel: string,

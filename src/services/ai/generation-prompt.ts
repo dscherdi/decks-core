@@ -44,8 +44,6 @@ export interface GenerateRequest {
   refining?: GeneratedCard[];
   /** When true, the built messages + raw response are attached for debugging. */
   debug?: boolean;
-  /** Optional routing-category hint forwarded to the backend (Decks Pro). */
-  category?: string;
   /** What to generate. Omitted or "basic" produces ordinary flashcards. */
   cardType?: GenerationForm;
   /** What a part of a long document is told about the rest of it; hosted provider only. */

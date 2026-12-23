@@ -1,7 +1,6 @@
-import { labelledText, numberedBlocks } from "./check-reply";
+import { labelledText } from "./check-reply";
 import type { CardVerdict } from "./critique-prompt";
 import type { GeneratedCard, GenerationForm } from "./generation-prompt";
-import { repairCardFormat } from "./format-check";
 import { checkGeneratedMcq } from "./mcq";
 import { pageMarker, type PageText } from "../pdf/pdf";
 
@@ -9,6 +8,8 @@ import { pageMarker, type PageText } from "../pdf/pdf";
 export interface CheckedCard {
   id: string;
   card: GeneratedCard;
+  /** What it was made as. */
+  form: GenerationForm;
 }
 
 /** A card that may not match its page: what is wrong, and the corrected text where one came back. */
@@ -21,7 +22,10 @@ export interface CardFinding {
   excerpt?: string;
 }
 
-/** Cards and the part of the source they are compared with, sent in one request. */
+/** What cards are compared with: pages, which the cards name, or one text without any. */
+export type CheckSource = { pages: readonly PageText[] } | { text: string };
+
+/** Cards and the part of the source they are from, sent in one request. */
 export interface CheckBatch {
   cards: CheckedCard[];
   source: string;
@@ -104,29 +108,6 @@ export function markedExcerpt(source: string, quote: string): string | undefined
   return `${cutBefore ? "… " : ""}${join(start, first)}==${marked.trim()}==${gap}${join(last + 1, end + 1).trimEnd()}${cutAfter ? " …" : ""}`.trim();
 }
 
-/** The findings in a reply that numbers cards from 1. Anything unreadable is left out, as is a quote the source does not hold. */
-export function parseCardCheck(reply: string, { cards, source }: CheckBatch): CardFinding[] {
-  const found = new Map<string, CardFinding>();
-  for (const { n, lines } of numberedBlocks(reply)) {
-    const asked = cards[n - 1];
-    const read = asked ? readBlock(lines) : null;
-    if (!asked || !read || found.has(asked.id)) continue;
-    const { front, back } = asked.card;
-    const fixed = repairCardFormat({ front: read.front ?? "", back: read.back ?? "", notes: read.wrong });
-    const newFront = fixed.front && fixed.front !== front.trim() ? fixed.front : undefined;
-    const newBack = fixed.back && fixed.back !== back.trim() ? fixed.back : undefined;
-    const excerpt = read.excerpt ? markedExcerpt(source, read.excerpt) : undefined;
-    found.set(asked.id, {
-      id: asked.id,
-      wrong: fixed.notes,
-      ...(newFront ? { front: newFront } : {}),
-      ...(newBack ? { back: newBack } : {}),
-      ...(excerpt ? { excerpt } : {}),
-    });
-  }
-  return [...found.values()];
-}
-
 /** Cards with a page, batched with their pages and one either side; cards without one are left out. */
 export function checkBatches(cards: readonly CheckedCard[], pages: readonly PageText[]): CheckBatch[] {
   const texts = new Map(pages.map((p) => [p.page, p.text]));
@@ -168,15 +149,27 @@ export function checkBatchesOver(cards: readonly CheckedCard[], text: string): C
   return out;
 }
 
-/** A finding as the verdict a staged card stores: its own code, and the reply's text as the fix. */
-export function findingVerdict(finding: CardFinding): CardVerdict {
-  const fix = [
-    `WRONG: ${finding.wrong}`,
-    ...(finding.excerpt ? [`QUOTE: ${finding.excerpt}`] : []),
-    ...(finding.front ? [`FRONT: ${finding.front}`] : []),
-    ...(finding.back ? [`BACK: ${finding.back}`] : []),
+/** Every card in some batch: with its part of the source where it has one, and without any otherwise. */
+export function checkBatchesFor(cards: readonly CheckedCard[], source: CheckSource | null): CheckBatch[] {
+  const sourced = !source ? [] : "text" in source ? checkBatchesOver(cards, source.text) : checkBatches(cards, source.pages);
+  const placed = new Set(sourced.flatMap((b) => b.cards));
+  const rest = cards.filter((c) => !placed.has(c));
+  const alone: CheckBatch[] = [];
+  for (let i = 0; i < rest.length; i += BATCH_CARDS) alone.push({ cards: rest.slice(i, i + BATCH_CARDS), source: "" });
+  return [...sourced, ...alone];
+}
+
+/** A stored remark whose quote is shown inside the text it is from, and left out when the source does not hold it. */
+export function withExcerpt(fix: string, source: string): string {
+  const said = readBlock(fix.split("\n"));
+  if (!said?.excerpt) return fix;
+  const excerpt = markedExcerpt(source, said.excerpt);
+  return [
+    `WRONG: ${said.wrong}`,
+    ...(excerpt ? [`QUOTE: ${excerpt}`] : []),
+    ...(said.front ? [`FRONT: ${said.front}`] : []),
+    ...(said.back ? [`BACK: ${said.back}`] : []),
   ].join("\n");
-  return { id: finding.id, verdict: "flagged", codes: ["wrong_fact"], fix };
 }
 
 /** What the check said about a card, read back from its verdict; null when it said nothing. */

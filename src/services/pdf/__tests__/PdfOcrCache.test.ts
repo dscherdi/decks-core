@@ -3,7 +3,6 @@ import type { HttpClient } from "../../ai/HttpClient";
 import type { RefactorImage } from "../../ai/types";
 import { PdfOcrCache, type FileStore, type PageRenderer } from "../PdfOcrCache";
 import { hashImage, type PdfDoc } from "../pdf";
-import { ocrSentinelForTier, DECKS_TIER_FAST, DECKS_TIER_QUALITY } from "../../ai/models";
 
 /** In-memory FileStore for exercising the cache's file I/O. */
 function fakeFiles(): { files: FileStore; store: Map<string, string> } {
@@ -28,7 +27,7 @@ const make = (folder: string, files: FileStore): PdfOcrCache =>
   new PdfOcrCache(files, () => folder, noConfig, noHttp, noRender);
 
 describe("PdfOcrCache get/set", () => {
-  const OCR = "decks-ocr-fast";
+  const OCR = "decks-ocr";
 
   it("returns null on a miss and the stored text after a set", async () => {
     const { files } = fakeFiles();
@@ -45,23 +44,10 @@ describe("PdfOcrCache get/set", () => {
     expect(store.get(`cache/pdf/abc/${OCR}/7.md`)).toBe("hello");
   });
 
-  // Transcription does not vary with the generation tier, so both tiers now
-  // resolve to one sentinel and share one cached page rather than paying twice
-  // for identical text.
-  it("gives both tiers the same page", async () => {
-    const { files } = fakeFiles();
-    const cache = make("pdf-ocr", files);
-    const forFlash = ocrSentinelForTier(DECKS_TIER_FAST);
-    const forThinking = ocrSentinelForTier(DECKS_TIER_QUALITY);
-
-    expect(forFlash).toBe(forThinking);
-    await cache.set("h", forFlash, 1, "page text");
-    expect(await cache.get("h", forThinking, 1)).toBe("page text");
-  });
 });
 
 describe("PdfOcrCache.ocrImageToText", () => {
-  const OCR = "decks-ocr-fast";
+  const OCR = "decks-ocr";
   const image = { mimeType: "image/jpeg", dataBase64: "QUJDREVG" };
 
   it("returns cached text without invoking the model", async () => {
@@ -73,7 +59,7 @@ describe("PdfOcrCache.ocrImageToText", () => {
 });
 
 describe("PdfOcrCache.runOcr", () => {
-  const OCR = "decks-ocr-fast";
+  const OCR = "decks-ocr";
 
   it("serves fully-cached pages without invoking the model", async () => {
     const { files } = fakeFiles();

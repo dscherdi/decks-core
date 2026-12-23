@@ -1,6 +1,6 @@
 import type { Flashcard, FlashcardType, TypedGradingMode } from "../database/types";
 import { classifyExamBody, type ExamInvalidReason } from "./ExamClassifier";
-import { checkTypeInGradability, getTypeInAnswerLine, MAX_MEANING_ANSWER_LENGTH } from "./ExamGrading";
+import { examExpectedAnswer, expectedAnswerFits } from "./ExamGrading";
 
 export interface CardHealthThresholds {
   leechThreshold: number;
@@ -41,10 +41,8 @@ function computeExamIssue(
     }
   }
   if (examContext.typedGrading !== "self" && TYPE_IN_TYPES.has(card.type)) {
-    const answer = getTypeInAnswerLine(card.back ?? "", card.clozeText ?? null);
-    const maxLength = examContext.typedGrading === "meaning" ? MAX_MEANING_ANSWER_LENGTH : undefined;
-    const gradability = checkTypeInGradability(answer, maxLength);
-    if (!gradability.gradable) return { kind: "answer-too-long" };
+    const answer = examExpectedAnswer(card.back ?? "", card.clozeText ?? null, examContext.typedGrading);
+    if (!expectedAnswerFits(answer, examContext.typedGrading)) return { kind: "answer-too-long" };
   }
   return null;
 }

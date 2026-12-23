@@ -11,7 +11,7 @@ import type { AiProviderConfig } from "../types";
 // the request, refusals that are not mistaken for a transport without streaming.
 
 const openai: AiProviderConfig = { provider: "openai", model: "m", apiKey: "k" };
-const pro: AiProviderConfig = { provider: "decks-pro", model: "decks-tier-quality", apiKey: "k" };
+const pro: AiProviderConfig = { provider: "decks-pro", model: "decks-tier-fast", apiKey: "k" };
 
 const sse = (...chunks: object[]): string => chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join("") + "data: [DONE]\n\n";
 const content = (text: string) => ({ choices: [{ delta: { content: text } }] });

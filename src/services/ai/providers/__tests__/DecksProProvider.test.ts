@@ -1,6 +1,6 @@
 import type { HttpClient, HttpRequest } from "../../HttpClient";
 import { createProvider } from "../index";
-import { ocrSentinelForTier, DECKS_TIER_FAST, DECKS_TIER_QUALITY } from "../../models";
+import { DECKS_PRO_MODEL } from "../../models";
 import type { AiProviderConfig } from "../../types";
 
 /**
@@ -49,32 +49,9 @@ function providerFor(model: string, http: HttpClient) {
 const image = { mimeType: "image/jpeg", dataBase64: "QUJDREVG" };
 
 describe("DecksProProvider OCR payload", () => {
-  // The tier is derived from the generation choice, so every tier must produce
-  // the same OCR shape.
-  it.each([DECKS_TIER_FAST, DECKS_TIER_QUALITY])(
-    "sends images for the sentinel derived from %s",
-    async (tier) => {
-      const { http, last } = capture();
-      const sentinel = ocrSentinelForTier(tier);
-      await providerFor(sentinel, http).complete({
-        system: "",
-        user: "",
-        images: [image],
-        json: false,
-      });
-
-      const sent = last();
-      expect(sent.model).toBe(sentinel);
-      expect(sent.images).toEqual([image]);
-      // The server builds the OCR messages; sending our own would be ignored.
-      expect(sent.messages).toBeUndefined();
-    },
-  );
-
-  // Older plugin builds still send the tiered sentinels, and the backend still
-  // accepts them. The client must keep producing the images-only shape for them.
+  // The older names may still be saved, and get the same images-only shape.
   it.each(["decks-ocr", "decks-ocr-fast", "decks-ocr-quality"])(
-    "recognises the legacy sentinel %s",
+    "sends only the images for %s",
     async (sentinel) => {
       const { http, last } = capture();
       await providerFor(sentinel, http).complete({
@@ -91,7 +68,7 @@ describe("DecksProProvider OCR payload", () => {
   // mistaken for OCR, or the source text would be dropped.
   it("keeps the raw generation shape for a generation sentinel", async () => {
     const { http, last } = capture();
-    await providerFor(DECKS_TIER_FAST, http).complete({
+    await providerFor(DECKS_PRO_MODEL, http).complete({
       system: "",
       user: "",
       rawSource: "some source",
@@ -112,7 +89,7 @@ describe("error bodies reach the user as sentences", () => {
     return { request: async () => ({ status, headers: {}, text }) };
   }
   const run = (http: HttpClient) =>
-    providerFor(DECKS_TIER_FAST, http).complete({ system: "s", user: "u", json: false });
+    providerFor(DECKS_PRO_MODEL, http).complete({ system: "s", user: "u", json: false });
 
   it("turns our rate-limit body into a message, not JSON", async () => {
     const http = failing(429, '{"error":"too many requests — slow down","code":"rate_limited"}');

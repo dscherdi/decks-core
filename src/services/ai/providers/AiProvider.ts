@@ -1,5 +1,4 @@
 import type { AiProviderId, RefactorImage, RefactorRequest } from "../types";
-import type { CritiqueCard } from "../critique-prompt";
 import type { GeneratedCard } from "../generation-prompt";
 import type { ExamJudgeItem } from "../../ExamAttempt";
 import type { ChatAnswerOptions } from "../chat";
@@ -43,18 +42,14 @@ export interface ProviderCompleteRequest {
   rawRefining?: GeneratedCard[];
   /** Raw refactor request sent when the server assembles the refactor prompt. */
   rawRefactor?: RefactorRequest;
-  /** Cards to be judged, for the server-side critique pass. */
-  rawCritique?: CritiqueCard[];
   /** What the run is producing, for the server-side prompt. */
   rawCardType?: string;
   /** What a part of a long document is told about the rest of it. */
   rawContext?: ChunkContext;
   /** A page-labelled document for the backend to put in brief. */
   rawDocumentMap?: string;
-  /** Finished cards and their pages, for the backend to compare. */
-  rawCardCheck?: { source: string; cards: Array<{ front: string; back: string; notes: string; page?: number }> };
-  /** Finished cards alone, for the backend to judge their wording and worth. */
-  rawQualityCheck?: { cards: Array<{ front: string; back: string; notes: string }> };
+  /** Finished cards and the text they are from, for the backend to look over. */
+  rawCardReview?: { form: string; source: string; cards: Array<{ front: string; back: string; notes: string; page?: number }> };
   /** Page-labelled source for the server-side concept extraction. */
   rawConceptSource?: string;
   /** A question and its grounding, for the server-side answer. */
@@ -69,7 +64,7 @@ export interface ProviderCompleteRequest {
     earlier?: string[];
     answers?: ChatAnswerOptions;
   };
-  /** Typed exam answers for the backend to judge by meaning. */
+  /** Exam answers, typed or pictured, for the backend to judge by meaning. */
   rawGrade?: ExamJudgeItem[];
   /** For the backend to embed: a source's parts, one question, or PDF pages as text and image. */
   rawEmbed?:
@@ -84,8 +79,6 @@ export interface ProviderCompleteRequest {
   rawOverlap?: Array<{ id: string; a: { front: string; back: string }; b: { front: string; back: string } }>;
   /** An image's mask request for the backend; the image travels in `images`. */
   rawOcclusion?: { mode: "labels" | "parts"; terms: string[]; width: number; height: number };
-  /** Optional routing-category hint passed through with the request. */
-  category?: string;
 }
 
 export interface CompleteResult {
