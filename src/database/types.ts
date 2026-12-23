@@ -675,7 +675,7 @@ export interface Statistics {
 export const MATURE_STABILITY_DAYS = 21;
 
 /** Lowest stability in days of each level a reviewed card can reach. */
-export const MATURITY_LEVEL_DAYS = { young: 1, mature: MATURE_STABILITY_DAYS, strong: 90, mastered: 365 } as const;
+export const MATURITY_LEVEL_DAYS = { young: 1, mature: MATURE_STABILITY_DAYS, strong: 90, mastered: 180 } as const;
 
 export type MaturityLevel = "new" | "learning" | "young" | "mature" | "strong" | "mastered";
 
@@ -701,14 +701,14 @@ export function isCardMature(flashcard: Pick<Flashcard, "state" | "stability">):
   return flashcard.state === "review" && flashcard.stability >= MATURE_STABILITY_DAYS;
 }
 
-/** Stabilities at which the mastery curve is exactly log(1 + days) over log(1 + a year); straight between them. */
-const MASTERY_KNOTS = [0, 0.25, 0.5, 1, 1.5, 2, 3, 4, 5.5, 7, 10, 14, 21, 30, 45, 60, 90, 135, 180, 270, 365] as const;
+/** Stabilities at which the mastery curve is exactly log(1 + days) over log(1 + 180); straight between them. */
+const MASTERY_KNOTS = [0, 0.25, 0.5, 1, 1.5, 2, 3, 4, 5.5, 7, 10, 14, 21, 30, 45, 60, 90, 135, 180] as const;
 
 const MASTERY_FULL_DAYS = MATURITY_LEVEL_DAYS.mastered;
 
 const masteryAtKnot = (days: number): number => Math.log1p(days) / Math.log1p(MASTERY_FULL_DAYS);
 
-/** How far a stability has come on the way to a year, from 0 to 1. */
+/** How far a stability has come on the way to mastered, from 0 to 1. */
 export function masteryOfStability(stability: number): number {
   if (!(stability > 0)) return 0;
   if (stability >= MASTERY_FULL_DAYS) return 1;

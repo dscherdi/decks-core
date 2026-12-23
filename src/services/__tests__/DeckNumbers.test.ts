@@ -64,7 +64,7 @@ describe("deck numbers", () => {
     const levels = (await loadDeckLevels(service)).get("bio");
     expect(levels?.count).toEqual({ new: 2, learning: 1, young: 1, mature: 1, strong: 1, mastered: 1 });
     expect(levels?.mastery.young).toBeCloseTo(cardMastery({ state: "review", stability: 5 }), 9);
-    expect(levels && masteryPercent(levels)).toBe(38);
+    expect(levels && masteryPercent(levels)).toBe(41);
   });
 
   it("spreads review cards over the study days, overdue on today, suspended and new left out", async () => {

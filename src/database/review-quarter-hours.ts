@@ -2,7 +2,7 @@ import { keptSums, type KeptSumsBuild, type KeptSumsState } from "./kept-sums";
 import { HELD_LEVELS, MATURITY_LEVEL_DAYS, type HeldLevel } from "./types";
 
 /** Bumped whenever a sum, the key or the rule behind them changes, so every database rebuilds the table. */
-export const REVIEW_QUARTER_HOURS_VERSION = 1;
+export const REVIEW_QUARTER_HOURS_VERSION = 2;
 export const QUARTER_HOUR_MS = 15 * 60 * 1000;
 
 const TABLE = "review_quarter_hours";

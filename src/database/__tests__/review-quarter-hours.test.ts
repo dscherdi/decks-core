@@ -29,7 +29,7 @@ const COLUMNS =
 const LABELS = ["again", "hard", "good", "easy"];
 const DECKS = ["deck_a", "deck_b", "deck_c"];
 // Stabilities either side of each level's bounds, and new.
-const STABILITIES = [0, 0.5, 1, 3, 20.9, 21, 50, 89.9, 90, 200, 365, 900];
+const STABILITIES = [0, 0.5, 1, 3, 20.9, 21, 50, 89.9, 90, 179.9, 180, 900];
 
 let db: Database;
 let seed = 1;
@@ -365,5 +365,5 @@ function fingerprint(text: string): string {
 
 it("change only with a new version", () => {
   const rules = [...REVIEW_QUARTER_HOURS_TRIGGER_SQL, ...REVIEW_QUARTER_HOURS_BUILD_TRIGGER_SQL, REVIEW_QUARTER_HOURS_FROM_LOGS_SQL].join("\n");
-  expect({ version: REVIEW_QUARTER_HOURS_VERSION, rules: fingerprint(rules) }).toEqual({ version: 1, rules: "992f4e38" });
+  expect({ version: REVIEW_QUARTER_HOURS_VERSION, rules: fingerprint(rules) }).toEqual({ version: 2, rules: "e5976a96" });
 });

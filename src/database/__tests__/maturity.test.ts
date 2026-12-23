@@ -12,8 +12,8 @@ describe("maturity levels", () => {
     expect(maturityLevelOf(card("review", 21))).toBe("mature");
     expect(maturityLevelOf(card("review", 89.9))).toBe("mature");
     expect(maturityLevelOf(card("review", 90))).toBe("strong");
-    expect(maturityLevelOf(card("review", 364))).toBe("strong");
-    expect(maturityLevelOf(card("review", 365))).toBe("mastered");
+    expect(maturityLevelOf(card("review", 179.9))).toBe("strong");
+    expect(maturityLevelOf(card("review", 180))).toBe("mastered");
   });
 
   it("counts a card as mature from 21 days of stability, whatever its interval", () => {
@@ -31,28 +31,29 @@ describe("maturity levels", () => {
 });
 
 describe("mastery score", () => {
-  const exact = (days: number) => Math.log1p(days) / Math.log1p(365);
+  const exact = (days: number) => Math.log1p(days) / Math.log1p(180);
 
-  it("is log(1 + stability) over log(1 + a year) at its fixed points", () => {
-    for (const days of [1, 7, 21, 90, 180]) expect(masteryOfStability(days)).toBeCloseTo(exact(days), 10);
-    expect(masteryOfStability(21)).toBeCloseTo(0.524, 3);
-    expect(masteryOfStability(90)).toBeCloseTo(0.764, 3);
+  it("is log(1 + stability) over log(1 + 180) at its fixed points", () => {
+    for (const days of [1, 7, 21, 90, 135]) expect(masteryOfStability(days)).toBeCloseTo(exact(days), 10);
+    expect(masteryOfStability(21)).toBeCloseTo(0.595, 3);
+    expect(masteryOfStability(90)).toBeCloseTo(0.868, 3);
   });
 
   it("stays within half a point of the log curve between them", () => {
-    for (let days = 0.05; days < 365; days *= 1.07) {
+    for (let days = 0.05; days < 180; days *= 1.07) {
       expect(Math.abs(masteryOfStability(days) - exact(days))).toBeLessThan(0.005);
     }
   });
 
-  it("rises with stability from 0 to 1 and stops at a year", () => {
+  it("rises with stability from 0 to 1 and stops at 180 days", () => {
     let last = 0;
     for (let days = 0; days <= 400; days += 0.25) {
       const value = masteryOfStability(days);
       expect(value).toBeGreaterThanOrEqual(last);
       last = value;
     }
-    expect(masteryOfStability(365)).toBe(1);
+    expect(masteryOfStability(179)).toBeLessThan(1);
+    expect(masteryOfStability(180)).toBe(1);
     expect(masteryOfStability(2000)).toBe(1);
     expect(masteryOfStability(0)).toBe(0);
     expect(masteryOfStability(-3)).toBe(0);
@@ -68,7 +69,7 @@ describe("mastery score", () => {
     const SQL = await initSqlJs();
     const db = new SQL.Database();
     db.run("CREATE TABLE cards (stability REAL)");
-    const samples = [null, -1, 0, 0.3, 0.5, 1, 1.7, 6.5, 21, 33.3, 89.9, 90, 200, 364.9, 365, 900];
+    const samples = [null, -1, 0, 0.3, 0.5, 1, 1.7, 6.5, 21, 33.3, 89.9, 90, 150, 179.9, 180, 900];
     for (const s of samples) db.run("INSERT INTO cards VALUES (?)", [s]);
     const rows = db.exec(`SELECT stability, ${masterySql("stability")} FROM cards`)[0].values;
     for (const [stability, value] of rows) {
