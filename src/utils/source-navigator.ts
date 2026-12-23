@@ -2,6 +2,7 @@ import type { Flashcard } from "../database/types";
 import { FlashcardParser } from "../services/FlashcardParser";
 import { splitTableLine, unescapeTableCell } from "./markdown-table";
 import { stripAnchorTokens } from "./anchors";
+import { fencedLines } from "./comments";
 
 const HEADER_REGEX = /^(#{1,6})\s+(.+)$/;
 const TABLE_ROW_REGEX = /^\|.*\|$/;
@@ -15,8 +16,15 @@ interface HeaderInfo {
   text: string;
 }
 
-function matchHeader(line: string): HeaderInfo | null {
-  const m = line.match(HEADER_REGEX);
+export interface LineRange {
+  start: number;
+  /** Exclusive. */
+  end: number;
+}
+
+/** The heading on line `i`; the parser reads none inside fenced code. */
+function matchHeader(lines: string[], fenced: boolean[], i: number): HeaderInfo | null {
+  const m = fenced[i] ? null : lines[i].match(HEADER_REGEX);
   if (!m) return null;
   return {
     level: m[1].length,
@@ -46,7 +54,8 @@ function matchTableRowFront(line: string, target: string): boolean {
 export function findBreadcrumbSection(
   lines: string[],
   breadcrumb: string,
-): { start: number; end: number } | null {
+  fenced = fencedLines(lines),
+): LineRange | null {
   const trimmed = breadcrumb.trim();
   if (trimmed === "") {
     return { start: 0, end: lines.length };
@@ -67,7 +76,7 @@ export function findBreadcrumbSection(
   for (const segment of segments) {
     let found = false;
     for (let i = cursor; i < lines.length; i++) {
-      const h = matchHeader(lines[i]);
+      const h = matchHeader(lines, fenced, i);
       if (h && h.text === segment) {
         cursor = i + 1;
         deepestLevel = h.level;
@@ -80,7 +89,7 @@ export function findBreadcrumbSection(
 
   let end = lines.length;
   for (let i = cursor; i < lines.length; i++) {
-    const h = matchHeader(lines[i]);
+    const h = matchHeader(lines, fenced, i);
     if (h && h.level <= deepestLevel) {
       end = i;
       break;
@@ -100,6 +109,7 @@ export function findFlashcardLineInRange(
   start: number,
   end: number,
   flashcard: Pick<Flashcard, "type" | "front">,
+  fenced = fencedLines(lines),
 ): number | null {
   const front = flashcard.front.trim();
   const clampedStart = Math.max(0, start);
@@ -111,14 +121,14 @@ export function findFlashcardLineInRange(
     flashcard.type === "cloze"
   ) {
     for (let i = clampedStart; i < clampedEnd; i++) {
-      const h = matchHeader(lines[i]);
+      const h = matchHeader(lines, fenced, i);
       if (h && h.text === front) return i;
     }
   }
 
   if (flashcard.type === "table" || flashcard.type === "cloze") {
     for (let i = clampedStart; i < clampedEnd; i++) {
-      if (matchTableRowFront(lines[i], front)) return i;
+      if (!fenced[i] && matchTableRowFront(lines[i], front)) return i;
     }
   }
 
@@ -138,23 +148,25 @@ export function findFlashcardLineInRange(
 export function findFlashcardLine(
   lines: string[],
   flashcard: Pick<Flashcard, "type" | "front" | "breadcrumb">,
+  fenced = fencedLines(lines),
 ): number | null {
   if (flashcard.type === "image-occlusion") {
-    return findImageOcclusionLine(lines, flashcard.breadcrumb);
+    return findImageOcclusionLine(lines, flashcard.breadcrumb, fenced);
   }
 
-  const section = findBreadcrumbSection(lines, flashcard.breadcrumb);
+  const section = findBreadcrumbSection(lines, flashcard.breadcrumb, fenced);
   if (section) {
     const hit = findFlashcardLineInRange(
       lines,
       section.start,
       section.end,
       flashcard,
+      fenced,
     );
     if (hit !== null) return hit;
   }
 
-  return findFlashcardLineInRange(lines, 0, lines.length, flashcard);
+  return findFlashcardLineInRange(lines, 0, lines.length, flashcard, fenced);
 }
 
 /**
@@ -173,38 +185,37 @@ export function findFlashcardLine(
 export function findFlashcardSegment(
   lines: string[],
   flashcard: Pick<Flashcard, "type" | "front" | "breadcrumb" | "clozeOrder">,
-): { start: number; end: number } | null {
+): LineRange | null {
+  const fenced = fencedLines(lines);
   if (flashcard.type === "image-occlusion") {
     return findImageOcclusionItemSegment(
       lines,
       flashcard.breadcrumb,
       flashcard.front,
       flashcard.clozeOrder ?? 0,
+      fenced,
     );
   }
 
-  const anchor = findFlashcardLine(lines, flashcard);
+  const anchor = findFlashcardLine(lines, flashcard, fenced);
   if (anchor === null) return null;
 
-  const headerHit = matchHeader(lines[anchor]);
-  if (headerHit) {
-    const end = findHeaderBlockEnd(lines, anchor, headerHit.level);
-    return { start: anchor, end };
-  }
-
-  return { start: anchor, end: anchor + 1 };
+  return findHeadingBlock(lines, anchor, fenced) ?? { start: anchor, end: anchor + 1 };
 }
 
-function findHeaderBlockEnd(
+/** The heading on line `index` with everything under it, up to the next one at its level or above. */
+export function findHeadingBlock(
   lines: string[],
-  headerIndex: number,
-  headerLevel: number,
-): number {
-  for (let i = headerIndex + 1; i < lines.length; i++) {
-    const h = matchHeader(lines[i]);
-    if (h && h.level <= headerLevel) return i;
+  index: number,
+  fenced = fencedLines(lines),
+): LineRange | null {
+  const heading = matchHeader(lines, fenced, index);
+  if (!heading) return null;
+  for (let i = index + 1; i < lines.length; i++) {
+    const h = matchHeader(lines, fenced, i);
+    if (h && h.level <= heading.level) return { start: index, end: i };
   }
-  return lines.length;
+  return { start: index, end: lines.length };
 }
 
 function findImageOcclusionItemSegment(
@@ -212,17 +223,14 @@ function findImageOcclusionItemSegment(
   breadcrumb: string,
   imageEmbed: string,
   clozeOrder: number,
-): { start: number; end: number } | null {
-  const parentHeaderIndex = findImageOcclusionLine(lines, breadcrumb);
+  fenced: boolean[],
+): LineRange | null {
+  const parentHeaderIndex = findImageOcclusionLine(lines, breadcrumb, fenced);
   if (parentHeaderIndex === null) return null;
 
-  const headerHit = matchHeader(lines[parentHeaderIndex]);
-  if (!headerHit) return null;
-  const blockEnd = findHeaderBlockEnd(
-    lines,
-    parentHeaderIndex,
-    headerHit.level,
-  );
+  const block = findHeadingBlock(lines, parentHeaderIndex, fenced);
+  if (!block) return null;
+  const blockEnd = block.end;
 
   const targetEmbed = imageEmbed.trim();
   let imageLineIndex = -1;
@@ -251,6 +259,7 @@ function findImageOcclusionItemSegment(
 function findImageOcclusionLine(
   lines: string[],
   breadcrumb: string,
+  fenced: boolean[],
 ): number | null {
   const segments = breadcrumb
     .trim()
@@ -263,18 +272,18 @@ function findImageOcclusionLine(
   const target = segments[segments.length - 1];
   const parentBreadcrumb = segments.slice(0, -1).join(BREADCRUMB_SEPARATOR);
   const section =
-    findBreadcrumbSection(lines, parentBreadcrumb) ?? {
+    findBreadcrumbSection(lines, parentBreadcrumb, fenced) ?? {
       start: 0,
       end: lines.length,
     };
 
   for (let i = section.start; i < section.end; i++) {
-    const h = matchHeader(lines[i]);
+    const h = matchHeader(lines, fenced, i);
     if (h && h.text === target) return i;
   }
 
   for (let i = 0; i < lines.length; i++) {
-    const h = matchHeader(lines[i]);
+    const h = matchHeader(lines, fenced, i);
     if (h && h.text === target) return i;
   }
 

@@ -32,6 +32,7 @@ import {
   scanDeletionsByLine,
   scanLineDeletions,
 } from "../utils/cloze-scanner";
+import { fencedLines } from "../utils/comments";
 import { splitTableLine, unescapeTableCell } from "../utils/markdown-table";
 import { parseHeaderLevels } from "../database/types";
 import { findFlashcardSegment } from "../utils/source-navigator";
@@ -999,10 +1000,11 @@ export class AnchorStamper {
 
   /** Whole-file count of table rows whose cleaned first cell equals `front`. */
   private countTableRowMatches(lines: string[], front: string): number {
+    const fenced = fencedLines(lines);
     let count = 0;
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!TABLE_ROW_REGEX.test(trimmed)) continue;
+    for (let i = 0; i < lines.length; i++) {
+      const trimmed = lines[i].trim();
+      if (fenced[i] || !TABLE_ROW_REGEX.test(trimmed)) continue;
       const cells = splitTableLine(trimmed.slice(1, -1));
       if (cells.length === 0) continue;
       const first = unescapeTableCell(stripAnchorTokens(cells[0]).trim());
@@ -1012,9 +1014,10 @@ export class AnchorStamper {
   }
 
   private countHeaderMatches(lines: string[], front: string): number {
+    const fenced = fencedLines(lines);
     let count = 0;
-    for (const line of lines) {
-      const match = HEADER_LINE_REGEX.exec(line);
+    for (let i = 0; i < lines.length; i++) {
+      const match = fenced[i] ? null : HEADER_LINE_REGEX.exec(lines[i]);
       if (!match) continue;
       const { cleaned } = FlashcardParser.extractAndStripTags(
         stripAnchorTokens(match[2])

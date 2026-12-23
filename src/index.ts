@@ -1127,6 +1127,8 @@ export {
   findFlashcardLineInRange,
   findFlashcardLine,
   findFlashcardSegment,
+  findHeadingBlock,
+  type LineRange,
 } from "./utils/source-navigator";
 export type { CardFieldDef } from "./utils/card-fields";
 export { CODE_CLOZE_CLOSE, CODE_CLOZE_OPEN, prepareClozeMath } from "./utils/clozeMath";
