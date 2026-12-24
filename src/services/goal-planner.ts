@@ -10,9 +10,9 @@ export const MAX_GOAL_DAYS = 1096;
 export const ASSUMED_SECONDS = 6;
 /** The longest time a day the planner suggests. */
 export const MAX_GOAL_MINUTES = 240;
-/** How many of a goal's cards have to be on its level. */
-export function cardsForLevel(cards: number, share: number): number {
-  return Math.ceil(cards * share - 1e-9);
+/** Whether enough of a goal's cards are on its level; `held` may be an average of simulations. */
+export function levelReached(held: number, cards: number, share: number): boolean {
+  return held >= cards * share - 1e-9;
 }
 
 /** What planning needs about a scope's cards; suspended and archived ones are left out. */
@@ -211,7 +211,6 @@ function* followed(study: GoalStudy, terms: GoalTerms, pace?: number, runs = run
   const following = Array.from({ length: runs }, (_, index) => new GoalRun(setup, index + 1));
   const mean = (of: (index: number) => number): number => following.reduce((sum, _, index) => sum + of(index), 0) / runs;
 
-  const wanted = cardsForLevel(cards, terms.levelShare);
   const ahead: { cards: DayCards; answers: DayCards }[] = [];
   let lateLeft = Infinity;
   let caughtUp = -1;
@@ -219,7 +218,7 @@ function* followed(study: GoalStudy, terms: GoalTerms, pace?: number, runs = run
   let unseen = setup.left;
   let slice = Date.now();
   let days = 0;
-  for (; days < horizon && !(byLevel && mean((index) => following[index].held) >= wanted); days++) {
+  for (; days < horizon && !(byLevel && levelReached(mean((index) => following[index].held), cards, terms.levelShare)); days++) {
     if (Date.now() - slice > SLICE_MS) {
       yield;
       slice = Date.now();

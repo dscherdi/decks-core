@@ -387,6 +387,16 @@ describe("a goal up to a level", () => {
     }
   });
 
+  it("asks no more of a few cards than of many: the runs' average, not a whole number of cards", async () => {
+    for (const cards of [5, 7, 9, 12, 15]) {
+      const plan = (await solveGoal(study(cards, 0, 0), upTo({ level: "strong", levelShare: 0.9, minutes: 5 })))?.plan;
+      if (!plan) throw new Error("no plan");
+      const share = (plan.levels.strong + plan.levels.mastered) / cards;
+      expect([cards, plan.reached, share >= 0.9 - 1e-9]).toEqual([cards, true, true]);
+      expect(plan.days).toBeLessThan(700);
+    }
+  });
+
   it("is hardly ever later with more time a day", async () => {
     const fresh = study(1080, 0, 20, { secondsPerReview: 6 });
     let sooner = Infinity;

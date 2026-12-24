@@ -8,13 +8,13 @@ import { forecastBounds, loadDeckForecasts, loadDeckLateCounts } from "./DeckNum
 import { NO_CARDS, wantedToday, withinSeconds, levelDays, type DayCards } from "./goal-days";
 import {
   ASSUMED_SECONDS,
-  cardsForLevel,
   dateAfter,
   daysBetween,
   goalNeed,
   goalPace,
   lateBefore,
   lateDaysLeft,
+  levelReached,
   secondsLeft,
   weekdayOf,
   type SolvedGoal,
@@ -174,7 +174,7 @@ export function goalProgress(
   plan: GoalDayPlan | null = null
 ): GoalProgress {
   const { cards, need } = goalNeed(goal, { ...counts, learnedToday: counts.studied.fresh });
-  const reached = goal.level !== null && counts.onLevel >= cardsForLevel(cards, goal.levelShare);
+  const reached = goal.level !== null && levelReached(counts.onLevel, cards, goal.levelShare);
   // A level has no date of its own, so one that went by only waits to be worked out again.
   const expected = goal.level === null ? goal.targetDate : (plan?.date ?? goal.targetDate);
   const date = goal.level !== null && !reached && expected <= today ? dateAfter(today, 1) : expected;
