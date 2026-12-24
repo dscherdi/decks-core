@@ -14,6 +14,7 @@ import {
   goalDraft,
   leastMinutes,
   farText,
+  thereText,
   levelShares,
   longToday,
   minuteChoices,
@@ -169,6 +170,14 @@ describe("what a plan comes to", () => {
       "At 30 min a day, this level takes longer than three years. By then about 89% of cards are Strong."
     );
     expect(far({ young: 0, mature: 0, strong: 0, mastered: 0 }, { level: null })).toBeNull();
+  });
+
+  it("names the share a level has already, not the one asked for", () => {
+    const there = (share: number, of: Partial<GoalPlan["terms"]> = {}) =>
+      thereText({ levels: { young: 1, mature: 2, strong: 37, mastered: 20 }, cards: 60, terms: { ...terms, level: "strong", levelShare: share, ...of } }, t, "en-GB");
+    expect(there(0.5)).toBe("95% of cards are on this level already.");
+    expect(there(0.95)).toBe("95% of cards are on this level already.");
+    expect(there(0.5, { level: null })).toBeNull();
   });
 
   it("splits the cards into levels that add up to 100", () => {

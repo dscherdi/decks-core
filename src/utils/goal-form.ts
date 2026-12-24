@@ -281,11 +281,22 @@ export function planHeadline(plan: GoalPlan, today: string, t: Translations["goa
 export function farText({ terms, levels, cards }: Pick<GoalPlan, "terms" | "levels" | "cards">, t: Translations, locale: string): string | null {
   const { level, minutes } = terms;
   if (level === null) return null;
-  const percent = new Intl.NumberFormat(locale, { style: "percent" });
-  const there = GOAL_LEVELS.slice(GOAL_LEVELS.indexOf(level)).reduce((sum, at) => sum + levels[at], 0);
-  const held = percent.format(cards > 0 ? Math.floor((there / cards) * 100) / 100 : 0);
+  const held = heldShare(level, { levels, cards }, locale);
   const number = new Intl.NumberFormat(locale);
   return formatMessage(t.goals.levelFar, { minutes: number.format(minutes ?? LEVEL_MINUTES), held, level: levelName(level, t) }, locale);
+}
+
+/** That a level is reached before any study, with the share that is on it today. */
+export function thereText({ terms, levels, cards }: Pick<GoalPlan, "terms" | "levels" | "cards">, t: Translations, locale: string): string | null {
+  if (terms.level === null) return null;
+  return formatMessage(t.goals.levelThere, { share: heldShare(terms.level, { levels, cards }, locale) }, locale);
+}
+
+/** The cards on `level` or above, rounded down to a whole percent. */
+function heldShare(level: GoalLevel, { levels, cards }: Pick<GoalPlan, "levels" | "cards">, locale: string): string {
+  const there = GOAL_LEVELS.slice(GOAL_LEVELS.indexOf(level)).reduce((sum, at) => sum + levels[at], 0);
+  const share = cards > 0 ? Math.floor((there / cards) * 100 + 1e-9) / 100 : 0;
+  return new Intl.NumberFormat(locale, { style: "percent" }).format(share);
 }
 
 /** The levels of the cards seen by the date, in whole percent that add up to 100; mastered only once some are. */
