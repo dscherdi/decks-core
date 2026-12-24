@@ -50,7 +50,7 @@ import {
   type SimulationCard,
 } from "./study-simulation";
 import { EVERY_WEEKDAY } from "./study-goal";
-import { levelShareOf, MAX_GOAL_DAYS, weekdayOf, type GoalStudy } from "./goal-planner";
+import { MAX_GOAL_DAYS, weekdayOf, type GoalStudy } from "./goal-planner";
 import { fsrs7Recall, type Fsrs7MemoryState } from "../algorithm/fsrs7";
 import { activeModelSets, deckModel, type ActiveModelSets, type DeckModel } from "../algorithm/deck-model";
 import { fsrs7FromS90, fsrs7MemoryFromHistory, type Fsrs7Memory, type MemoryReview } from "../algorithm/fsrs7-memory";
@@ -2329,9 +2329,6 @@ export class StatisticsService {
       reviewedToday: reviewed.map(dueDay),
       ...times,
       newOrder: inputs.decks[0]?.profile.newCardOrder ?? "created",
-      levelShare: levelShareOf(
-        inputs.decks.map(({ deck, newCards, profile }) => ({ cards: deck.cards.length + newCards, retention: profile.fsrs.requestRetention }))
-      ),
     };
   }
 

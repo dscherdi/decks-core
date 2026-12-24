@@ -1,5 +1,5 @@
 import { goalProgress, goalSession, goalShare, goalsToday, type GoalCounts, type GoalDayPlan, type GoalEntry, type GoalProgress } from "../goal-progress";
-import { DEFAULT_GOAL_FILL, EVERY_WEEKDAY, type StudyGoal } from "../study-goal";
+import { DEFAULT_GOAL_FILL, DEFAULT_LEVEL_SHARE, EVERY_WEEKDAY, type StudyGoal } from "../study-goal";
 
 const goal: StudyGoal = {
   scope: "deck:a",
@@ -8,6 +8,7 @@ const goal: StudyGoal = {
   minutes: null,
   cards: null,
   level: null,
+  levelShare: DEFAULT_LEVEL_SHARE,
   fill: DEFAULT_GOAL_FILL,
   modified: "2026-12-22T09:00:00.000Z",
 };
@@ -21,7 +22,6 @@ const counts = (more: Partial<GoalCounts> = {}): GoalCounts => ({
   seen: 170,
   studied: studied(0),
   onLevel: 0,
-  levelShare: 0.9,
   done: 0,
   due: 22,
   late: 0,
@@ -118,7 +118,8 @@ describe("goalProgress", () => {
     expect(goalProgress(mature, counts({ onLevel: 120 }), TUESDAY, TUESDAY, later)).toMatchObject({ date: "2027-02-24", onLevel: 120, newPerDay: 14, day: "open" });
     expect(goalProgress(mature, counts({ onLevel: 431 }), TUESDAY, TUESDAY, later).day).toBe("open");
     expect(goalProgress(mature, counts({ onLevel: 432 }), TUESDAY, TUESDAY, later).day).toBe("passed");
-    expect(goalProgress(mature, counts({ onLevel: 432, levelShare: 0.95 }), TUESDAY, TUESDAY, later)).toMatchObject({ day: "open", levelShare: 0.95 });
+    const share = (levelShare: number, onLevel: number) => goalProgress({ ...mature, levelShare }, counts({ onLevel }), TUESDAY, TUESDAY, later).day;
+    expect([share(0.5, 239), share(0.5, 240), share(1, 479), share(1, 480)]).toEqual(["open", "passed", "open", "passed"]);
     // A date that went by before the plan was worked out again ends nothing.
     expect(goalProgress(mature, counts(), "2027-03-02", TUESDAY, later)).toMatchObject({ daysLeft: 1, day: "open" });
   });

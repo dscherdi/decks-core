@@ -1,6 +1,6 @@
 import { goalChange } from "../goal-changes";
 import { goalProgress, type GoalCounts, type GoalDayPlan, type GoalEntry } from "../goal-progress";
-import { DEFAULT_GOAL_FILL, EVERY_WEEKDAY, type StudyGoal } from "../study-goal";
+import { DEFAULT_GOAL_FILL, DEFAULT_LEVEL_SHARE, EVERY_WEEKDAY, type StudyGoal } from "../study-goal";
 
 const TODAY = "2027-01-10";
 const goal: StudyGoal = {
@@ -10,6 +10,7 @@ const goal: StudyGoal = {
   minutes: 45,
   cards: null,
   level: null,
+  levelShare: DEFAULT_LEVEL_SHARE,
   fill: DEFAULT_GOAL_FILL,
   modified: "2026-12-23T09:00:00.000Z",
 };
@@ -35,7 +36,6 @@ function entry(missed: number, more: Partial<GoalCounts> = {}, over: Partial<Stu
     seen: 1500,
     studied: { due: 0, late: 0, fresh: 0 },
     onLevel: 0,
-    levelShare: 0.9,
     done: 0,
     due: 60,
     late: 0,

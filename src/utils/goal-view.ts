@@ -208,7 +208,7 @@ export function goalText(entry: GoalEntry, today: string, words: Translations, l
     done: t.doneToday,
     off: t.dayOff,
     passed: name
-      ? fill(t.onLevel, { share: percent.format(entry.levelShare), level: name })
+      ? fill(t.onLevel, { share: percent.format(entry.goal.levelShare), level: name })
       : entry.seen >= entry.cards
         ? fill(t.overAll, { total })
         : fill(t.overSeen, { seen: number.format(entry.seen), total }),

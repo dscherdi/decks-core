@@ -1,7 +1,7 @@
 import { loadReminderParts, loadReminderScopes, type ReminderScope } from "../../services/deck-reminders";
 import { dateAfter } from "../../services/goal-planner";
 import { Scheduler } from "../../services/Scheduler";
-import { DEFAULT_GOAL_FILL, EVERY_WEEKDAY, writeStudyGoal, type GoalTerms } from "../../services/study-goal";
+import { DEFAULT_GOAL_FILL, DEFAULT_LEVEL_SHARE, EVERY_WEEKDAY, writeStudyGoal, type GoalTerms } from "../../services/study-goal";
 import { DEFAULT_SETTINGS } from "../../settings";
 import type { DecksSettings, IDatabaseService } from "../../index";
 import { studyDayKey, studyDayStartAfter } from "../../utils/date-utils";
@@ -21,6 +21,7 @@ const goal = (days: number): GoalTerms => ({
   minutes: null,
   cards: null,
   level: null,
+  levelShare: DEFAULT_LEVEL_SHARE,
   fill: DEFAULT_GOAL_FILL,
 });
 

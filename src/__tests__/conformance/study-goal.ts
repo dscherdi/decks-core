@@ -3,7 +3,7 @@ import { goalCover, loadGoalScopes } from "../../services/goal-cover";
 import { GoalRecall, goalSession, goalsToday, loadGoalEntries } from "../../services/goal-progress";
 import { Scheduler } from "../../services/Scheduler";
 import { StatisticsService } from "../../services/StatisticsService";
-import { DEFAULT_GOAL_FILL, EVERY_WEEKDAY, loadStudyGoals, moveStudyGoal, writeStudyGoal, type GoalFill, type GoalTerms } from "../../services/study-goal";
+import { DEFAULT_GOAL_FILL, DEFAULT_LEVEL_SHARE, EVERY_WEEKDAY, LEVEL_SHARES, loadStudyGoals, moveStudyGoal, writeStudyGoal, type GoalFill, type GoalTerms } from "../../services/study-goal";
 import { applyOp } from "../../services/SyncLog.handlers";
 import { DEFAULT_SETTINGS } from "../../settings";
 import type { IDatabaseService, ILogger, SyncLogEntry } from "../../index";
@@ -25,6 +25,7 @@ const terms = (days: number, more: Partial<GoalTerms> = {}): GoalTerms => ({
   minutes: null,
   cards: null,
   level: null,
+  levelShare: DEFAULT_LEVEL_SHARE,
   fill: DEFAULT_GOAL_FILL,
   ...more,
 });
@@ -79,6 +80,7 @@ export function describeStudyGoals(host: ConformanceHost): void {
           minutes: 15,
           cards: 12,
           level: null,
+          levelShare: 0.9,
           fill: DEFAULT_GOAL_FILL,
           modified: "2026-12-22T10:00:00.000Z",
         },
@@ -106,6 +108,18 @@ export function describeStudyGoals(host: ConformanceHost): void {
       // A device from before levels says nothing about the fill, and has no levels.
       await applyOp(db, "remote-dev", goalEntry(scope, "2099-03-01", "2099-01-01T00:00:00.000Z"), quiet);
       expect((await loadStudyGoals(db))[0]).toMatchObject({ targetDate: "2099-03-01", level: null, fill });
+    });
+
+    it("keeps the share of the cards a level is for, and starts from the usual one", async () => {
+      const shareOf = async () => (await loadStudyGoals(db))[0].levelShare;
+      for (const levelShare of LEVEL_SHARES) {
+        await writeStudyGoal(db, scope, terms(50, { level: "mastered", levelShare }), "2026-12-22T10:00:00.000Z");
+        expect(await shareOf()).toBe(levelShare);
+      }
+      for (const fill of ['{"share":37}', '{"share":"80"}', '{"new":5}', "{", ""]) {
+        await db.executeSql("UPDATE study_goals SET fill = ? WHERE scope = ?", [fill, scope]);
+        expect(await shareOf()).toBe(DEFAULT_LEVEL_SHARE);
+      }
     });
 
     it("moves with a renamed deck and frees the old scope", async () => {
@@ -218,7 +232,7 @@ export function describeStudyGoals(host: ConformanceHost): void {
       const stats = new StatisticsService(db, DEFAULT_SETTINGS);
       const study = await stats.getGoalStudy([deckId], NOW);
       if (!study) throw new Error("nothing to plan");
-      expect(study).toMatchObject({ today: TODAY, total: 19, seen: 4, learnedToday: 4, reviewedToday: [], newOrder: "created", levelShare: 0.9 });
+      expect(study).toMatchObject({ today: TODAY, total: 19, seen: 4, learnedToday: 4, reviewedToday: [], newOrder: "created" });
       expect(study.decks.map((deck) => [deck.unseen, deck.deck.cards.length])).toEqual([[15, 4]]);
       expect(planGoal(study, terms(10), undefined, 1)).toMatchObject({ cards: 19, seen: 19, newPerDay: 3 });
       expect(await stats.getGoalStudy([], NOW)).toBeNull();
@@ -240,12 +254,23 @@ export function describeStudyGoals(host: ConformanceHost): void {
       expect(await at(5)).toEqual({ onLevel: 20, passed: true, there: true });
     });
 
-    it("asks a level of as many cards as the decks' retention expects to be remembered", async () => {
-      await db.executeSql("UPDATE deckprofiles SET fsrs_request_retention = 0.85", []);
-      await writeStudyGoal(db, scope, terms(20, { level: "young", minutes: 30 }), NOW.toISOString());
-      const study = await new StatisticsService(db, DEFAULT_SETTINGS).getGoalStudy([deckId], NOW);
-      const [entry] = await loadGoalEntries(db, DEFAULT_SETTINGS, new Map(), NOW);
-      expect([study?.levelShare, entry.levelShare]).toEqual([0.85, 0.85]);
+    it("reaches a level with the goal's own share of the cards, whatever the decks' retention", async () => {
+      await learn(12);
+      await db.executeSql("UPDATE flashcards SET stability = 5 WHERE deck_id = ? AND state <> 'new'", [deckId]);
+      const reached = async (levelShare: number, retention: number) => {
+        await db.executeSql("UPDATE deckprofiles SET fsrs_request_retention = ?", [retention]);
+        const goal = terms(20, { level: "young", levelShare, minutes: 30 });
+        await writeStudyGoal(db, scope, goal, NOW.toISOString());
+        const study = await new StatisticsService(db, DEFAULT_SETTINGS).getGoalStudy([deckId], NOW);
+        if (!study) throw new Error("nothing to plan");
+        const [entry] = await loadGoalEntries(db, DEFAULT_SETTINGS, new Map(), NOW);
+        return [entry.day === "passed", planGoal(study, goal, undefined, 1).load.length === 0];
+      };
+      // 12 of 20 cards are on the level.
+      for (const retention of [0.8, 0.95]) {
+        expect(await reached(0.6, retention)).toEqual([true, true]);
+        expect(await reached(0.65, retention)).toEqual([false, false]);
+      }
     });
 
     it("reads the usual study days from the last four weeks", async () => {

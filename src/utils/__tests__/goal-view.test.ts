@@ -4,7 +4,7 @@ import type { GoalChange } from "../../services/goal-changes";
 import { dateAfter, MAX_GOAL_DAYS } from "../../services/goal-planner";
 import type { GoalCover } from "../../services/goal-cover";
 import type { GoalEntry } from "../../services/goal-progress";
-import { DEFAULT_GOAL_FILL } from "../../services/study-goal";
+import { DEFAULT_GOAL_FILL, DEFAULT_LEVEL_SHARE } from "../../services/study-goal";
 import type { TreeNode } from "../deck-tree";
 import {
   goalDate,
@@ -34,7 +34,7 @@ const node: TreeNode = {
 };
 
 const entry = (over: Partial<GoalEntry> = {}): GoalEntry => ({
-  goal: { scope: "deck:a", targetDate: "2027-02-12", studyDays: [1, 2, 3, 4, 5], minutes: null, cards: null, level: null, fill: DEFAULT_GOAL_FILL, modified: "2026-12-22T10:00:00.000Z" },
+  goal: { scope: "deck:a", targetDate: "2027-02-12", studyDays: [1, 2, 3, 4, 5], minutes: null, cards: null, level: null, levelShare: DEFAULT_LEVEL_SHARE, fill: DEFAULT_GOAL_FILL, modified: "2026-12-22T10:00:00.000Z" },
   name: "Analysis I",
   kind: "deck",
   course: null,
@@ -45,7 +45,6 @@ const entry = (over: Partial<GoalEntry> = {}): GoalEntry => ({
   date: "2027-02-12",
   daysLeft: 52,
   onLevel: 0,
-  levelShare: 0.9,
   open: { due: 7, late: 0, fresh: 310 },
   studied: { due: 0, late: 0, fresh: 0 },
   total: 480,
@@ -177,6 +176,7 @@ describe("a goal up to a level", () => {
 
   it("is reached rather than over, and asks for a new goal", () => {
     expect(text({ goal, day: "passed", onLevel: 400 })).toMatchObject({ line: "90% of cards are Mature", until: "Mature", action: "Set a new goal" });
+    expect(text({ goal: { ...goal, levelShare: 0.6 }, day: "passed", onLevel: 300 }).line).toBe("60% of cards are Mature");
   });
 });
 

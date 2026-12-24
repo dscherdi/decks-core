@@ -1,6 +1,6 @@
 import type { GoalDayPlan, GoalEntry } from "../goal-progress";
 import { goalPlans as goalPlansIn, stalePlans, type GoalPlans, type PlanStorage } from "../goal-plans";
-import { DEFAULT_GOAL_FILL, type StudyGoal } from "../study-goal";
+import { DEFAULT_GOAL_FILL, DEFAULT_LEVEL_SHARE, type StudyGoal } from "../study-goal";
 
 const kept = new Map<string, string>();
 const storage: PlanStorage = {
@@ -16,6 +16,7 @@ const goal: StudyGoal = {
   minutes: 10,
   cards: null,
   level: null,
+  levelShare: DEFAULT_LEVEL_SHARE,
   fill: DEFAULT_GOAL_FILL,
   modified: "2026-12-22T10:00:00.000Z",
 };
@@ -45,7 +46,6 @@ const entry = (over: Partial<GoalEntry> = {}): GoalEntry => ({
   date: "2027-02-12",
   daysLeft: 52,
   onLevel: 0,
-  levelShare: 0.9,
   open: { due: 7, late: 0, fresh: 310 },
   studied: { due: 0, late: 0, fresh: 0 },
   total: 480,

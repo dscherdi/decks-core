@@ -122,7 +122,7 @@ export class GoalSearch {
 export function sameTerms(a: GoalTerms, b: GoalTerms): boolean {
   return (
     a.level === b.level &&
-    (a.level !== null || a.targetDate === b.targetDate) &&
+    (a.level !== null ? a.levelShare === b.levelShare : a.targetDate === b.targetDate) &&
     a.minutes === b.minutes &&
     a.cards === b.cards &&
     a.studyDays.length === b.studyDays.length &&

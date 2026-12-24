@@ -1,5 +1,5 @@
 import { dateAfter, type GoalDayLoad, type GoalPlan } from "../../services/goal-planner";
-import { DEFAULT_GOAL_FILL, EVERY_WEEKDAY } from "../../services/study-goal";
+import { DEFAULT_GOAL_FILL, DEFAULT_LEVEL_SHARE, EVERY_WEEKDAY } from "../../services/study-goal";
 import { LOCALES } from "../../i18n/locales";
 import { goalRoad, roadParts, roadView, type RoadView } from "../goal-road";
 
@@ -15,6 +15,7 @@ function plan(days: number, load: (day: number) => Partial<GoalDayLoad>, more: P
       minutes: null,
       cards: null,
       level: null,
+      levelShare: DEFAULT_LEVEL_SHARE,
       fill: DEFAULT_GOAL_FILL,
       ...more,
     },

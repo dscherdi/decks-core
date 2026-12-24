@@ -14,6 +14,7 @@ import {
 import {
   DAY_ORDERS,
   DEFAULT_GOAL_FILL,
+  DEFAULT_LEVEL_SHARE,
   EVERY_WEEKDAY,
   GOAL_LEVELS,
   LATE_DAYS,
@@ -32,6 +33,7 @@ export interface GoalDraft {
   by: "date" | "level";
   date: string;
   level: GoalLevel;
+  levelShare: number;
   studyDays: readonly number[];
   /** Null is no limit; a level is then planned with `LEVEL_MINUTES`. */
   minutes: number | null;
@@ -44,6 +46,7 @@ export function newGoalDraft(today: string): GoalDraft {
     by: "date",
     date: dateAfter(today, FIRST_DAYS),
     level: "mature",
+    levelShare: DEFAULT_LEVEL_SHARE,
     studyDays: EVERY_WEEKDAY,
     minutes: null,
     cards: null,
@@ -52,12 +55,13 @@ export function newGoalDraft(today: string): GoalDraft {
 }
 
 export function goalDraft(goal: GoalTerms, today: string): GoalDraft {
-  const { targetDate, level, studyDays, minutes, cards, fill } = goal;
+  const { targetDate, level, levelShare, studyDays, minutes, cards, fill } = goal;
   const first = newGoalDraft(today);
   return {
     by: level === null ? "date" : "level",
     date: targetDate > today ? targetDate : first.date,
     level: level ?? first.level,
+    levelShare,
     studyDays,
     minutes,
     cards,
@@ -66,10 +70,10 @@ export function goalDraft(goal: GoalTerms, today: string): GoalDraft {
 }
 
 /** The terms a form asks for; a level's date is only known once its plan is worked out. */
-export function draftTerms({ by, date, level, studyDays, minutes, cards, fill }: GoalDraft): GoalTerms {
-  if (by === "date") return { targetDate: date, level: null, studyDays, minutes, cards, fill };
+export function draftTerms({ by, date, level, levelShare, studyDays, minutes, cards, fill }: GoalDraft): GoalTerms {
+  if (by === "date") return { targetDate: date, level: null, levelShare, studyDays, minutes, cards, fill };
   const lateDays = fill.lateDays ?? LONGEST_LATE_DAYS;
-  return { targetDate: date, level, studyDays, minutes: minutes ?? LEVEL_MINUTES, cards, fill: { ...fill, lateDays } };
+  return { targetDate: date, level, levelShare, studyDays, minutes: minutes ?? LEVEL_MINUTES, cards, fill: { ...fill, lateDays } };
 }
 
 /** What keeps a form's terms from being planned; null when nothing does. */
@@ -271,6 +275,17 @@ export function planHeadline(plan: GoalPlan, today: string, t: Translations["goa
           ? say(t.loadLongest, { minutes, longest: number.format(longest) })
           : say(t.load, { minutes }),
   };
+}
+
+/** What to say when a level takes longer than a goal may; rounded down, so it never names the share that was asked for. */
+export function farText({ terms, levels, cards }: Pick<GoalPlan, "terms" | "levels" | "cards">, t: Translations, locale: string): string | null {
+  const { level, minutes } = terms;
+  if (level === null) return null;
+  const percent = new Intl.NumberFormat(locale, { style: "percent" });
+  const there = GOAL_LEVELS.slice(GOAL_LEVELS.indexOf(level)).reduce((sum, at) => sum + levels[at], 0);
+  const held = percent.format(cards > 0 ? Math.floor((there / cards) * 100) / 100 : 0);
+  const number = new Intl.NumberFormat(locale);
+  return formatMessage(t.goals.levelFar, { minutes: number.format(minutes ?? LEVEL_MINUTES), held, level: levelName(level, t) }, locale);
 }
 
 /** The levels of the cards seen by the date, in whole percent that add up to 100; mastered only once some are. */

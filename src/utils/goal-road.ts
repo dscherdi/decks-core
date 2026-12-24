@@ -152,7 +152,7 @@ export interface RoadView {
   bars: { when: string; minutes: string; load: string; longest: string; parts: { kind: keyof DayCards; name: string; minutes: string }[] }[];
 }
 
-export function roadView(road: GoalRoad, plan: Pick<GoalPlan, "terms" | "levelShare">, today: string, words: Translations, locale: string): RoadView {
+export function roadView(road: GoalRoad, plan: Pick<GoalPlan, "terms">, today: string, words: Translations, locale: string): RoadView {
   const t = words.goals;
   const number = new Intl.NumberFormat(locale);
   const percent = new Intl.NumberFormat(locale, { style: "percent" });
@@ -168,7 +168,7 @@ export function roadView(road: GoalRoad, plan: Pick<GoalPlan, "terms" | "levelSh
   const marks: Record<RoadMarkKind, string> = {
     caughtUp: t.caughtUp,
     seen: t.allSeenThen,
-    level: level === null ? "" : say(t.onLevel, { share: percent.format(plan.levelShare), level: levelName(level, words) }),
+    level: level === null ? "" : say(t.onLevel, { share: percent.format(plan.terms.levelShare), level: levelName(level, words) }),
   };
   const bars = road.bars.map((bar): RoadView["bars"][number] => ({
     when: bar.from === bar.to ? range.format(at(bar.from)) : range.formatRange(at(bar.from), at(bar.to)),

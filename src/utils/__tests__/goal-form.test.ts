@@ -13,6 +13,7 @@ import {
   firstMinutes,
   goalDraft,
   leastMinutes,
+  farText,
   levelShares,
   longToday,
   minuteChoices,
@@ -49,7 +50,6 @@ const study: GoalStudy = {
   usualMinutes: 12,
   longestMinutes: 20,
   newOrder: "note",
-  levelShare: 0.9,
 };
 const draft = (more: Partial<GoalDraft> = {}): GoalDraft => ({ ...newGoalDraft(TODAY), date: "2027-02-02", ...more });
 const plan = (more: Partial<GoalDraft> = {}): GoalPlan => planGoal(study, draftTerms(draft(more)), undefined, 1);
@@ -59,6 +59,7 @@ describe("a goal's form", () => {
     expect(draftTerms(newGoalDraft(TODAY))).toEqual({
       targetDate: "2027-01-21",
       level: null,
+      levelShare: 0.9,
       studyDays: EVERY_WEEKDAY,
       minutes: null,
       cards: null,
@@ -67,8 +68,8 @@ describe("a goal's form", () => {
   });
 
   it("opens a stored goal as it is, with a date still ahead", () => {
-    const stored = { ...draftTerms(draft({ by: "level", level: "strong", minutes: 45 })), targetDate: "2027-06-01" };
-    expect(goalDraft(stored, TODAY)).toMatchObject({ by: "level", level: "strong", date: "2027-06-01", minutes: 45 });
+    const stored = { ...draftTerms(draft({ by: "level", level: "strong", levelShare: 0.75, minutes: 45 })), targetDate: "2027-06-01" };
+    expect(goalDraft(stored, TODAY)).toMatchObject({ by: "level", level: "strong", levelShare: 0.75, date: "2027-06-01", minutes: 45 });
     expect(goalDraft({ ...stored, level: null, targetDate: "2026-12-01" }, TODAY)).toMatchObject({ by: "date", date: "2027-01-21" });
   });
 
@@ -158,6 +159,16 @@ describe("what a plan comes to", () => {
     const level = { ...terms, level: "mature" as const, targetDate: "2027-02-23", minutes: 30 };
     const found = headline({ terms: level, days: 63, averageMinutes: 28 });
     expect([plain(found.title), plain(found.load)]).toEqual(["Ready around 23 Feb", "In 63 days, about 28 min a day"]);
+  });
+
+  it("says how far a level gets when three years are too short", () => {
+    const far = (levels: GoalPlan["levels"], of: Partial<GoalPlan["terms"]> = {}) =>
+      farText({ levels, cards: 1000, terms: { ...terms, level: "strong", minutes: 30, ...of } }, t, "en-GB");
+    // Never rounded up to the share that was missed.
+    expect(far({ young: 60, mature: 43, strong: 397, mastered: 499 })).toBe(
+      "At 30 min a day, this level takes longer than three years. By then about 89% of cards are Strong."
+    );
+    expect(far({ young: 0, mature: 0, strong: 0, mastered: 0 }, { level: null })).toBeNull();
   });
 
   it("splits the cards into levels that add up to 100", () => {

@@ -2,10 +2,10 @@ import { getMaxIntervalDaysForProfile, getMinMinutesForProfile } from "../../alg
 import { FSRS7_DEFAULT_WEIGHTS } from "../../algorithm/fsrs7";
 import { planGoal, type GoalPlan, type GoalStudy } from "../goal-planner";
 import { GoalSearch, sameTerms, type GoalSearchState } from "../goal-search";
-import { DEFAULT_GOAL_FILL, EVERY_WEEKDAY, type GoalTerms } from "../study-goal";
+import { DEFAULT_GOAL_FILL, DEFAULT_LEVEL_SHARE, EVERY_WEEKDAY, type GoalTerms } from "../study-goal";
 import { DEFAULT_GRADE_SPLIT, fsrs7SimulationModel } from "../study-simulation";
 
-const terms: GoalTerms = { targetDate: "2027-02-12", studyDays: [1, 2, 3], minutes: null, cards: null, level: null, fill: DEFAULT_GOAL_FILL };
+const terms: GoalTerms = { targetDate: "2027-02-12", studyDays: [1, 2, 3], minutes: null, cards: null, level: null, levelShare: DEFAULT_LEVEL_SHARE, fill: DEFAULT_GOAL_FILL };
 const study: GoalStudy = {
   today: "2026-12-22",
   setOn: "2026-12-22",
@@ -20,7 +20,6 @@ const study: GoalStudy = {
   usualMinutes: null,
   longestMinutes: null,
   newOrder: "note",
-  levelShare: 0.9,
 };
 
 describe("sameTerms", () => {
@@ -38,6 +37,8 @@ describe("sameTerms", () => {
     const level: GoalTerms = { ...terms, level: "mature" };
     expect(sameTerms(level, { ...level, targetDate: "2027-03-01" })).toBe(true);
     expect(sameTerms(level, { ...level, level: "strong" })).toBe(false);
+    expect(sameTerms(level, { ...level, levelShare: 0.8 })).toBe(false);
+    expect(sameTerms(terms, { ...terms, levelShare: 0.8 })).toBe(true);
   });
 });
 

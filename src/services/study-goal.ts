@@ -8,6 +8,10 @@ import type { StudyGoalOp } from "./SyncLog.types";
 export type GoalLevel = "young" | "mature" | "strong" | "mastered";
 export const GOAL_LEVELS: readonly GoalLevel[] = ["young", "mature", "strong", "mastered"];
 
+/** The shares of its cards a level can be meant for. */
+export const LEVEL_SHARES: readonly number[] = [0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1];
+export const DEFAULT_LEVEL_SHARE = 0.9;
+
 /** The kinds of cards a day holds. */
 export type DayKind = "due" | "late" | "new";
 
@@ -57,8 +61,10 @@ export interface GoalTerms {
   minutes: number | null;
   /** Only this many of the cards, those already seen included; null for all of them. */
   cards: number | null;
-  /** The level most cards should reach, whenever that is; null for a goal by a date. */
+  /** The level the cards should reach, whenever that is; null for a goal by a date. */
   level: GoalLevel | null;
+  /** The share of the cards that has to be on the level, one of `LEVEL_SHARES`. */
+  levelShare: number;
   fill: GoalFill;
 }
 
@@ -114,8 +120,8 @@ function levelOf(value: string | null): GoalLevel | null {
   return GOAL_LEVELS.find((level) => level === value) ?? null;
 }
 
-/** A fill as it is stored, with short names; what matches the default is left out. */
-export function fillText(fill: GoalFill): string {
+/** The stored parts of a fill, with short names; what matches the default is left out. */
+function fillParts(fill: GoalFill): Record<string, string | number | null> {
   const { newCards, dueCards, lateDays, order, together, newOrder } = fill;
   const kept: Record<string, string | number | null> = {};
   if (positive(newCards) !== null) kept.new = positive(newCards);
@@ -124,18 +130,39 @@ export function fillText(fill: GoalFill): string {
   if (order.join() !== DEFAULT_GOAL_FILL.order.join()) kept.order = order.join();
   if (!together) kept.decks = "apart";
   if (newOrder !== null) kept.from = newOrder;
+  return kept;
+}
+
+export function fillText(fill: GoalFill): string {
+  return JSON.stringify(fillParts(fill));
+}
+
+/** A goal's fill as it is stored, together with its share in percent. */
+function storedFill({ fill, levelShare }: Pick<GoalTerms, "fill" | "levelShare">): string {
+  const kept = fillParts(fill);
+  if (levelShare !== DEFAULT_LEVEL_SHARE) kept.share = Math.round(levelShare * 100);
   return JSON.stringify(kept);
 }
 
-/** A stored fill; whatever is missing or unknown is the default. */
-export function parseFill(text: string | null | undefined): GoalFill {
+function storedValues(text: string | null | undefined): Map<string, unknown> {
   let kept: unknown = null;
   try {
     kept = JSON.parse(text || "{}");
   } catch {
     // Unreadable text means the defaults.
   }
-  const values = new Map<string, unknown>(typeof kept === "object" && kept !== null ? Object.entries(kept) : []);
+  return new Map<string, unknown>(typeof kept === "object" && kept !== null ? Object.entries(kept) : []);
+}
+
+/** The share stored with a fill; the default when it is missing or unknown. */
+export function parseLevelShare(text: string | null | undefined): number {
+  const percent = storedValues(text).get("share");
+  return LEVEL_SHARES.find((share) => Math.round(share * 100) === percent) ?? DEFAULT_LEVEL_SHARE;
+}
+
+/** A stored fill; whatever is missing or unknown is the default. */
+export function parseFill(text: string | null | undefined): GoalFill {
+  const values = storedValues(text);
   const count = (name: string): number | null => {
     const value = values.get(name);
     return typeof value === "number" ? positive(value) : null;
@@ -162,6 +189,7 @@ function goalOfRow(row: GoalRow): StudyGoal | null {
     minutes: positive(row.minutes),
     cards: positive(row.cards),
     level: levelOf(row.level),
+    levelShare: parseLevelShare(row.fill),
     fill: parseFill(row.fill),
     modified: row.modified,
   };
@@ -193,7 +221,7 @@ export async function writeStudyGoal(db: GoalStore, scope: string, terms: GoalTe
       cards: terms ? positive(terms.cards) : null,
       at,
       level: terms?.level ?? null,
-      fill: terms ? fillText(terms.fill) : null,
+      fill: terms ? storedFill(terms) : null,
     },
   };
   await applyStudyGoal(db, op);

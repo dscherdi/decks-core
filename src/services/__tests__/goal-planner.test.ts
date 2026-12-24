@@ -11,7 +11,6 @@ import {
   goalWays,
   lateBefore,
   lateDaysLeft,
-  levelShareOf,
   MAX_GOAL_DAYS,
   minutesOf,
   otherLimits,
@@ -21,7 +20,7 @@ import {
   type GoalPlan,
   type GoalStudy,
 } from "../goal-planner";
-import { DEFAULT_GOAL_FILL, EVERY_WEEKDAY, type GoalFill, type GoalTerms } from "../study-goal";
+import { DEFAULT_GOAL_FILL, DEFAULT_LEVEL_SHARE, EVERY_WEEKDAY, type GoalFill, type GoalTerms } from "../study-goal";
 import { DEFAULT_GRADE_SPLIT, fsrs6SimulationModel, fsrs7SimulationModel, type SimulationCard } from "../study-simulation";
 
 const modelFor = (retention: number) =>
@@ -72,7 +71,6 @@ function study(total: number, seen: number, span: number, more: Partial<GoalStud
     usualMinutes: null,
     longestMinutes: null,
     newOrder: "note",
-    levelShare: 0.9,
     ...more,
   };
 }
@@ -95,6 +93,7 @@ const terms = (targetDate: string, more: Partial<GoalTerms> = {}): GoalTerms => 
   minutes: null,
   cards: null,
   level: null,
+  levelShare: DEFAULT_LEVEL_SHARE,
   fill: DEFAULT_GOAL_FILL,
   ...more,
 });
@@ -374,15 +373,18 @@ describe("a goal up to a level", () => {
     expect(planGoal(old, terms(TUESDAY)).levels).toMatchObject({ strong: 99, mastered: 1 });
   });
 
-  it("asks for as many cards as the decks' retention expects to be remembered", async () => {
-    expect(levelShareOf([{ cards: 100, retention: 0.9 }])).toBe(0.9);
-    expect(levelShareOf([{ cards: 100, retention: 0.29 }, { cards: 0, retention: 0.8 }])).toBe(0.9);
-    expect(levelShareOf([{ cards: 300, retention: 0.95 }, { cards: 100, retention: 0.8 }])).toBe(0.91);
-    expect(levelShareOf([{ cards: 5, retention: 0.995 }])).toBe(0.99);
-    const days = async (levelShare: number) => (await solveGoal({ ...anatomy, levelShare }, upTo(), { runs: 1 }))?.plan;
-    const [less, more] = [await days(0.8), await days(0.95)];
-    expect(more?.days).toBeGreaterThan(less?.days ?? Infinity);
-    expect(more?.levelShare).toBe(0.95);
+  it("takes longer for a larger share of the cards, whatever the decks' retention", async () => {
+    const plan = async (levelShare: number, retention = 0.9) => {
+      const decks = [deckOf(known(40, 20), 160, modelFor(retention))];
+      return (await solveGoal({ ...anatomy, decks }, upTo({ levelShare }), { runs: 1 }))?.plan;
+    };
+    const [half, most, strict] = [await plan(0.5), await plan(0.9), await plan(0.5, 0.95)];
+    expect(half?.days).toBeLessThan(most?.days ?? 0);
+    for (const [found, share] of [[half, 0.5], [most, 0.9], [strict, 0.5]] as const) {
+      expect(found?.reached).toBe(true);
+      const held = (found?.levels.mature ?? 0) + (found?.levels.strong ?? 0) + (found?.levels.mastered ?? 0);
+      expect(held).toBeGreaterThanOrEqual(200 * share - 1);
+    }
   });
 
   it("is hardly ever later with more time a day", async () => {
