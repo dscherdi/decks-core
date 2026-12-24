@@ -45,6 +45,7 @@ const entry = (over: Partial<GoalEntry> = {}): GoalEntry => ({
   date: "2027-02-12",
   daysLeft: 52,
   onLevel: 0,
+  levelShare: 0.9,
   open: { due: 7, late: 0, fresh: 310 },
   studied: { due: 0, late: 0, fresh: 0 },
   total: 480,
@@ -175,7 +176,7 @@ describe("a goal up to a level", () => {
   });
 
   it("is reached rather than over, and asks for a new goal", () => {
-    expect(text({ goal, day: "passed", onLevel: 400 })).toMatchObject({ line: "8 in 10 cards are Mature", until: "Mature", action: "Set a new goal" });
+    expect(text({ goal, day: "passed", onLevel: 400 })).toMatchObject({ line: "90% of cards are Mature", until: "Mature", action: "Set a new goal" });
   });
 });
 
@@ -234,7 +235,7 @@ describe("what changed in the plan", () => {
 describe("the goal texts of every language", () => {
   const values = {
     name: "A", weekday: "B", when: "C", minutes: "4", count: 3, total: 480, seen: "170", busy: "9", date: "D", percent: "94%", seconds: "7",
-    perDay: "5", weeks: 2, limit: "45", longest: "39", level: "Mature", held: "20%", day: "E", fresh: "6", due: "8", now: "11", before: "10", unseen: "152", decks: 2, done: "14", kept: "29%", percentSeen: "1",
+    perDay: "5", weeks: 2, limit: "45", longest: "39", level: "Mature", held: "20%", day: "E", fresh: "6", due: "8", now: "11", before: "10", unseen: "152", decks: 2, done: "14", kept: "29%", percentSeen: "1", share: "90%",
   };
   it.each(Object.keys(LOCALES) as (keyof typeof LOCALES)[])("%s fills every placeholder", (code) => {
     const goals = LOCALES[code].goals;

@@ -8,13 +8,14 @@ import { forecastBounds, loadDeckForecasts, loadDeckLateCounts } from "./DeckNum
 import { NO_CARDS, wantedToday, withinSeconds, levelDays, type DayCards } from "./goal-days";
 import {
   ASSUMED_SECONDS,
+  cardsForLevel,
   dateAfter,
   daysBetween,
   goalNeed,
   goalPace,
   lateBefore,
   lateDaysLeft,
-  LEVEL_SHARE,
+  levelShareOf,
   secondsLeft,
   weekdayOf,
   type SolvedGoal,
@@ -76,8 +77,9 @@ export interface GoalCounts {
   /** Cards due now; late are those a planned study day has passed over. */
   due: number;
   late: number;
-  /** Cards on the goal's level or above it. */
+  /** Cards on the goal's level or above it, and the share of them that has to be. */
   onLevel: number;
+  levelShare: number;
   /** The last day before today with a review, as `YYYY-MM-DD`; null when none since the goal was set. */
   lastStudied: string | null;
   /** Cards due by the end of each day from today, those before it included. */
@@ -93,8 +95,9 @@ export interface GoalProgress {
   /** Cards the goal is about, and how many of them are seen. */
   cards: number;
   seen: number;
-  /** How many of them are on the goal's level; 0 for a goal by a date. */
+  /** How many of them are on the goal's level, 0 for a goal by a date; and the share that has to be. */
   onLevel: number;
+  levelShare: number;
   /** New cards on a study day now, and what is left of them today. */
   newPerDay: number;
   newLeft: number;
@@ -174,7 +177,7 @@ export function goalProgress(
   plan: GoalDayPlan | null = null
 ): GoalProgress {
   const { cards, need } = goalNeed(goal, { ...counts, learnedToday: counts.studied.fresh });
-  const reached = goal.level !== null && counts.onLevel >= Math.ceil(cards * LEVEL_SHARE - 1e-9);
+  const reached = goal.level !== null && counts.onLevel >= cardsForLevel(cards, counts.levelShare);
   // A level has no date of its own, so one that went by only waits to be worked out again.
   const expected = goal.level === null ? goal.targetDate : (plan?.date ?? goal.targetDate);
   const date = goal.level !== null && !reached && expected <= today ? dateAfter(today, 1) : expected;
@@ -209,6 +212,7 @@ export function goalProgress(
     cards,
     seen: Math.min(cards, counts.seen),
     onLevel: goal.level === null ? 0 : Math.min(cards, counts.onLevel),
+    levelShare: counts.levelShare,
     newPerDay: pace,
     newLeft: left.fresh,
     due: left.due,
@@ -409,6 +413,7 @@ export async function loadGoalEntriesOf(
     loadDeckForecasts(db, forecastBounds(now, rollover, NEXT_DAYS)),
   ]);
   const totalOf = new Map(totals.map((row) => [row.deck_id, row]));
+  const retentionOf = new Map(decks.map((deck) => [deck.id, deck.profile.fsrs.requestRetention]));
   const openOf = new Map(open.map((row) => [row.deckId, row.dueCount]));
   const studiedOf = new Map(studied.map((row) => [row.deckId, row]));
   const finishedOf = new Map(finished.map((row) => [row.deck_id, row.n]));
@@ -442,6 +447,9 @@ export async function loadGoalEntriesOf(
       seen: sum((id) => totalOf.get(id)?.seen ?? 0),
       studied: { due: Math.max(0, reviewed - lateDone), late: lateDone, fresh: sum((id) => studiedOf.get(id)?.newCount ?? 0) },
       onLevel: level === null ? 0 : sum((id) => totalOf.get(id)?.[level] ?? 0),
+      levelShare: levelShareOf(
+        deckIds.map((id) => ({ cards: totalOf.get(id)?.total ?? 0, retention: retentionOf.get(id) ?? 0 }))
+      ),
       done: sum((id) => finishedOf.get(id) ?? 0),
       due: sum((id) => openOf.get(id) ?? 0) - lateNow,
       late: lateNow,

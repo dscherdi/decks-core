@@ -49,6 +49,7 @@ const study: GoalStudy = {
   usualMinutes: 12,
   longestMinutes: 20,
   newOrder: "note",
+  levelShare: 0.9,
 };
 const draft = (more: Partial<GoalDraft> = {}): GoalDraft => ({ ...newGoalDraft(TODAY), date: "2027-02-02", ...more });
 const plan = (more: Partial<GoalDraft> = {}): GoalPlan => planGoal(study, draftTerms(draft(more)), undefined, 1);

@@ -31,6 +31,8 @@ export interface SimulationCard<S = ReviewState> {
   lastReview: number;
   /** The study day it is due on: negative when overdue. */
   dueDay: number;
+  /** Days it holds as its last review saved them, which its level goes by until the next one; the model's own without it. */
+  stability?: number;
 }
 
 /** How often each grade is given, as weights: on a new card's first review, and on a remembered review. */
@@ -186,7 +188,9 @@ export interface SimulatedCard<S> extends CardTimes {
   state: S;
   /** The first day `remembered` counts the card on its current state. */
   countFrom: number;
-  /** Its state holds for as long as the run's level asks. */
+  /** Days it holds as saved before the run; null once the run has reviewed it. */
+  saved: number | null;
+  /** It holds for as long as the run's level asks. */
   held: boolean;
 }
 
@@ -233,6 +237,7 @@ export class DeckRun<S> {
         lastReview: Number.isFinite(input.lastReview) ? input.lastReview : Math.min(0, Math.floor(input.dueDay)),
         dueDay: Math.floor(input.dueDay),
         countFrom: 0,
+        saved: input.stability ?? null,
         held: false,
       };
       this.cards.push(card);
@@ -279,7 +284,7 @@ export class DeckRun<S> {
     const grade = 1 + pick(split.first, random());
     if (out) out[day].learned++;
     const state = this.model.first(grade);
-    const card: SimulatedCard<S> = { state, lastReview: day, dueDay: day, countFrom: day + 1, held: false };
+    const card: SimulatedCard<S> = { state, lastReview: day, dueDay: day, countFrom: day + 1, saved: null, held: false };
     this.cards.push(card);
     return 1 + this.settle(card, state, grade, day);
   }
@@ -300,7 +305,7 @@ export class DeckRun<S> {
   }
 
   private holds(card: SimulatedCard<S>, days: number): boolean {
-    return this.model.recall(card.state, days) >= LEVEL_RECALL;
+    return card.saved !== null ? card.saved >= days : this.model.recall(card.state, days) >= LEVEL_RECALL;
   }
 
   private hold(card: SimulatedCard<S>): void {
@@ -343,6 +348,7 @@ export class DeckRun<S> {
     const { out } = this.options;
     if (out) out[day].repeats += returns;
     card.state = next;
+    card.saved = null;
     card.lastReview = day;
     card.dueDay = day + (studyDays ?? 1);
     card.countFrom = day + 1;

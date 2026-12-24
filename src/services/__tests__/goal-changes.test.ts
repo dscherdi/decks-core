@@ -35,6 +35,7 @@ function entry(missed: number, more: Partial<GoalCounts> = {}, over: Partial<Stu
     seen: 1500,
     studied: { due: 0, late: 0, fresh: 0 },
     onLevel: 0,
+    levelShare: 0.9,
     done: 0,
     due: 60,
     late: 0,

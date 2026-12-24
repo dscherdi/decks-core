@@ -218,10 +218,34 @@ export function describeStudyGoals(host: ConformanceHost): void {
       const stats = new StatisticsService(db, DEFAULT_SETTINGS);
       const study = await stats.getGoalStudy([deckId], NOW);
       if (!study) throw new Error("nothing to plan");
-      expect(study).toMatchObject({ today: TODAY, total: 19, seen: 4, learnedToday: 4, reviewedToday: [], newOrder: "created" });
+      expect(study).toMatchObject({ today: TODAY, total: 19, seen: 4, learnedToday: 4, reviewedToday: [], newOrder: "created", levelShare: 0.9 });
       expect(study.decks.map((deck) => [deck.unseen, deck.deck.cards.length])).toEqual([[15, 4]]);
       expect(planGoal(study, terms(10), undefined, 1)).toMatchObject({ cards: 19, seen: 19, newPerDay: 3 });
       expect(await stats.getGoalStudy([], NOW)).toBeNull();
+    });
+
+    it("puts cards on the level their last review saved, for the plan as for the list", async () => {
+      await learn(20);
+      const at = async (stability: number) => {
+        await db.executeSql("UPDATE flashcards SET stability = ? WHERE deck_id = ?", [stability, deckId]);
+        const goal = terms(20, { level: "young", minutes: 30 });
+        await writeStudyGoal(db, scope, goal, NOW.toISOString());
+        const study = await new StatisticsService(db, DEFAULT_SETTINGS).getGoalStudy([deckId], NOW);
+        if (!study) throw new Error("nothing to plan");
+        const [entry] = await loadGoalEntries(db, DEFAULT_SETTINGS, new Map(), NOW);
+        return { onLevel: entry.onLevel, passed: entry.day === "passed", there: planGoal(study, goal, undefined, 1).load.length === 0 };
+      };
+      // The history alone would put these on the level.
+      expect(await at(0.5)).toEqual({ onLevel: 0, passed: false, there: false });
+      expect(await at(5)).toEqual({ onLevel: 20, passed: true, there: true });
+    });
+
+    it("asks a level of as many cards as the decks' retention expects to be remembered", async () => {
+      await db.executeSql("UPDATE deckprofiles SET fsrs_request_retention = 0.85", []);
+      await writeStudyGoal(db, scope, terms(20, { level: "young", minutes: 30 }), NOW.toISOString());
+      const study = await new StatisticsService(db, DEFAULT_SETTINGS).getGoalStudy([deckId], NOW);
+      const [entry] = await loadGoalEntries(db, DEFAULT_SETTINGS, new Map(), NOW);
+      expect([study?.levelShare, entry.levelShare]).toEqual([0.85, 0.85]);
     });
 
     it("reads the usual study days from the last four weeks", async () => {

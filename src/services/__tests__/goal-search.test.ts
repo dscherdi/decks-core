@@ -20,6 +20,7 @@ const study: GoalStudy = {
   usualMinutes: null,
   longestMinutes: null,
   newOrder: "note",
+  levelShare: 0.9,
 };
 
 describe("sameTerms", () => {

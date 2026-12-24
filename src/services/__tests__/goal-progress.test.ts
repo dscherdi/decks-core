@@ -21,6 +21,7 @@ const counts = (more: Partial<GoalCounts> = {}): GoalCounts => ({
   seen: 170,
   studied: studied(0),
   onLevel: 0,
+  levelShare: 0.9,
   done: 0,
   due: 22,
   late: 0,
@@ -115,8 +116,9 @@ describe("goalProgress", () => {
     const mature: StudyGoal = { ...goal, level: "mature", targetDate: "2027-02-20", minutes: 30 };
     const later = { ...plan, date: "2027-02-24" };
     expect(goalProgress(mature, counts({ onLevel: 120 }), TUESDAY, TUESDAY, later)).toMatchObject({ date: "2027-02-24", onLevel: 120, newPerDay: 14, day: "open" });
-    expect(goalProgress(mature, counts({ onLevel: 383 }), TUESDAY, TUESDAY, later).day).toBe("open");
-    expect(goalProgress(mature, counts({ onLevel: 384 }), TUESDAY, TUESDAY, later).day).toBe("passed");
+    expect(goalProgress(mature, counts({ onLevel: 431 }), TUESDAY, TUESDAY, later).day).toBe("open");
+    expect(goalProgress(mature, counts({ onLevel: 432 }), TUESDAY, TUESDAY, later).day).toBe("passed");
+    expect(goalProgress(mature, counts({ onLevel: 432, levelShare: 0.95 }), TUESDAY, TUESDAY, later)).toMatchObject({ day: "open", levelShare: 0.95 });
     // A date that went by before the plan was worked out again ends nothing.
     expect(goalProgress(mature, counts(), "2027-03-02", TUESDAY, later)).toMatchObject({ daysLeft: 1, day: "open" });
   });

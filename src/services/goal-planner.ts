@@ -1,5 +1,6 @@
 import { yieldToUI } from "../utils/ui";
 import type { NewCardOrder } from "../database/types";
+import { DEFAULT_FSRS_PARAMETERS, validateRequestRetention } from "../algorithm/fsrs-weights";
 import { GoalRun, NO_CARDS, wantedToday, withinSeconds, type DayCards, type GoalRunDay, type GoalRunSetup } from "./goal-days";
 import { LONGEST_LATE_DAYS, type GoalLevel, type GoalTerms } from "./study-goal";
 import type { AnySimulationDeck, GradeSplit } from "./study-simulation";
@@ -10,8 +11,21 @@ export const MAX_GOAL_DAYS = 1096;
 export const ASSUMED_SECONDS = 6;
 /** The longest time a day the planner suggests. */
 export const MAX_GOAL_MINUTES = 240;
-/** The share of a goal's cards its level is meant for; forgotten cards keep the last few below it. */
-export const LEVEL_SHARE = 0.8;
+/**
+ * The share of a goal's cards its level is meant for, in whole percent: as many as the decks' own retention expects to
+ * be remembered. Forgotten cards keep the rest below it.
+ */
+export function levelShareOf(decks: readonly { cards: number; retention: number }[]): number {
+  const usual = DEFAULT_FSRS_PARAMETERS.requestRetention;
+  const cards = decks.reduce((sum, deck) => sum + deck.cards, 0);
+  const kept = decks.reduce((sum, deck) => sum + deck.cards * (validateRequestRetention(deck.retention) ? deck.retention : usual), 0);
+  return cards > 0 ? Math.floor((kept / cards) * 100 + 1e-6) / 100 : usual;
+}
+
+/** How many of a goal's cards have to be on its level. */
+export function cardsForLevel(cards: number, share: number): number {
+  return Math.ceil(cards * share - 1e-9);
+}
 
 /** What planning needs about a scope's cards; suspended and archived ones are left out. */
 export interface GoalStudy {
@@ -36,6 +50,8 @@ export interface GoalStudy {
   longestMinutes: number | null;
   /** The order the decks' own profiles take new cards in. */
   newOrder: NewCardOrder;
+  /** The share of the cards a level is meant for. */
+  levelShare: number;
 }
 
 /** Minutes of one day by kind; late are only the cards that were late when the goal began. */
@@ -62,6 +78,8 @@ export interface GoalPlan {
   seen: number;
   /** How many of those are expected to be remembered on the date. */
   remembered: number;
+  /** The share of them a level is meant for. */
+  levelShare: number;
   /** Cards seen by the date, by the level they are on then; learning ones count as young. */
   levels: Record<GoalLevel, number>;
   /** Minutes on an average study day, and on the longest one. */
@@ -209,7 +227,7 @@ function* followed(study: GoalStudy, terms: GoalTerms, pace?: number, runs = run
   const following = Array.from({ length: runs }, (_, index) => new GoalRun(setup, index + 1));
   const mean = (of: (index: number) => number): number => following.reduce((sum, _, index) => sum + of(index), 0) / runs;
 
-  const wanted = Math.ceil(cards * LEVEL_SHARE - 1e-9);
+  const wanted = cardsForLevel(cards, study.levelShare);
   const ahead: { cards: DayCards; answers: DayCards }[] = [];
   let lateLeft = Infinity;
   let caughtUp = -1;
@@ -278,6 +296,7 @@ function* followed(study: GoalStudy, terms: GoalTerms, pace?: number, runs = run
     newOnAverage: Math.abs(newOnAverage - newPerDay) <= 1 ? newPerDay : newOnAverage,
     cards,
     seen,
+    levelShare: study.levelShare,
     remembered: Math.min(cards, mean((index) => standing[index].remembered)),
     levels: { young: Math.max(0, seen - mature), mature: Math.max(0, mature - strong), strong: Math.max(0, strong - mastered), mastered },
     averageMinutes: whole.length > 0 ? whole.reduce((all, minutes) => all + minutes, 0) / whole.length : 0,

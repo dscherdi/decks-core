@@ -213,6 +213,7 @@ function goalPartOn(
     due: Math.max(0, open.due - open.late),
     late: Math.min(open.due, open.late),
     onLevel: entry.onLevel,
+    levelShare: entry.levelShare,
     lastStudied: null,
     dueBy: [],
   };

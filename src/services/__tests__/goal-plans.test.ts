@@ -45,6 +45,7 @@ const entry = (over: Partial<GoalEntry> = {}): GoalEntry => ({
   date: "2027-02-12",
   daysLeft: 52,
   onLevel: 0,
+  levelShare: 0.9,
   open: { due: 7, late: 0, fresh: 310 },
   studied: { due: 0, late: 0, fresh: 0 },
   total: 480,

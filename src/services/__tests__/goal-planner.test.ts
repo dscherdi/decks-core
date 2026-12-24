@@ -11,7 +11,7 @@ import {
   goalWays,
   lateBefore,
   lateDaysLeft,
-  LEVEL_SHARE,
+  levelShareOf,
   MAX_GOAL_DAYS,
   minutesOf,
   otherLimits,
@@ -72,6 +72,7 @@ function study(total: number, seen: number, span: number, more: Partial<GoalStud
     usualMinutes: null,
     longestMinutes: null,
     newOrder: "note",
+    levelShare: 0.9,
     ...more,
   };
 }
@@ -339,7 +340,7 @@ describe("a goal up to a level", () => {
     expect(solved.fits).toBe(true);
     expect(plan.days).toBeGreaterThan(21);
     expect(plan.terms.targetDate).toBe(dateAfter(TUESDAY, plan.days));
-    expect(plan.levels.mature + plan.levels.strong).toBeGreaterThanOrEqual(200 * LEVEL_SHARE - 1);
+    expect(plan.levels.mature + plan.levels.strong).toBeGreaterThanOrEqual(200 * 0.9 - 1);
     expect(plan.busiestMinutes).toBeLessThan(21);
   });
 
@@ -358,8 +359,30 @@ describe("a goal up to a level", () => {
     };
     const [known, forgotten] = [await plan(0.95, 120), await plan(0.8, 3)];
     expect(known?.reached).toBe(true);
-    expect(known?.levels.mastered).toBeGreaterThanOrEqual(100 * LEVEL_SHARE - 1);
+    expect(known?.levels.mastered).toBeGreaterThanOrEqual(100 * 0.9 - 1);
     expect(forgotten).toMatchObject({ reached: false, days: MAX_GOAL_DAYS });
+  });
+
+  it("goes by the days a card's last review saved until it is reviewed again", async () => {
+    // A history replayed with other weights can hold these for months; the statistics still call them strong.
+    const state = fsrs7FromS90(250, 5, FSRS7_DEFAULT_WEIGHTS);
+    const cards = Array.from({ length: 100 }, (_, i) => ({ state, lastReview: -60, dueDay: 1 + (i % 30), stability: i === 0 ? 200 : 140 }));
+    const old = { ...study(100, 100, 0), decks: [deckOf(cards, 0)] };
+    const plan = (await solveGoal(old, upTo({ level: "mastered" }), { runs: 1 }))?.plan;
+    expect(plan?.load.length).toBeGreaterThan(20);
+    expect(plan?.reached).toBe(true);
+    expect(planGoal(old, terms(TUESDAY)).levels).toMatchObject({ strong: 99, mastered: 1 });
+  });
+
+  it("asks for as many cards as the decks' retention expects to be remembered", async () => {
+    expect(levelShareOf([{ cards: 100, retention: 0.9 }])).toBe(0.9);
+    expect(levelShareOf([{ cards: 100, retention: 0.29 }, { cards: 0, retention: 0.8 }])).toBe(0.9);
+    expect(levelShareOf([{ cards: 300, retention: 0.95 }, { cards: 100, retention: 0.8 }])).toBe(0.91);
+    expect(levelShareOf([{ cards: 5, retention: 0.995 }])).toBe(0.99);
+    const days = async (levelShare: number) => (await solveGoal({ ...anatomy, levelShare }, upTo(), { runs: 1 }))?.plan;
+    const [less, more] = [await days(0.8), await days(0.95)];
+    expect(more?.days).toBeGreaterThan(less?.days ?? Infinity);
+    expect(more?.levelShare).toBe(0.95);
   });
 
   it("is hardly ever later with more time a day", async () => {
@@ -372,11 +395,11 @@ describe("a goal up to a level", () => {
       expect(plan.busiestMinutes).toBeLessThan(minutes + 1.5);
       sooner = Math.min(sooner, plan.days);
     }
-    expect(sooner).toBeLessThan(32);
+    expect(sooner).toBeLessThan(55);
   });
 
   it("is over at once when the cards are there already", async () => {
-    const there = { ...study(20, 20, 10), decks: [deckOf(known(20, 10).map((card) => ({ ...card, state: model.step(card.state, 4, 200, false), dueDay: 90 })), 0)] };
+    const there = { ...study(20, 20, 10), decks: [deckOf(known(20, 10).map((card) => ({ ...card, state: model.step(card.state, 4, 200, false), dueDay: 90, stability: 30 })), 0)] };
     const solved = await solveGoal(there, upTo(), { runs: 1 });
     expect(solved?.fits).toBe(true);
     expect(solved?.plan.load).toHaveLength(0);
